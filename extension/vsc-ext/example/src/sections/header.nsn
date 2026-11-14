@@ -12,7 +12,7 @@
             <h1 class="text-2xl ">Norsa</h1>
         </div>
         <nav class="relative">
-            <ul class="flex {menuShow ? 'max-md:absolute max-md:flex-col max-md:top-11 max-md:px-5 max-md:h-screen max-md:py-5 -right-5 max-md:w-50 max-md:gap-6 max-md:bg-gray-700 text-gray-50' : 'max-md:hidden text-gray-50 items-center space-x-4'}  ">
+            <ul class="flex md:items-center md:space-x-4 {menuShow ? 'max-md:absolute max-md:flex-col max-md:top-11 max-md:px-5 max-md:h-100% max-md:py-5 -right-5 max-md:w-50 max-md:gap-6 max-md:bg-gray-700 text-gray-50' : 'max-md:hidden text-gray-50 '}  ">
                 <li><a href="#" class="hover:text-gray-400">Home</a></li>
                 <li><a href="#" class="hover:text-gray-400">About</a></li>
                 <li><a href="#" class="hover:text-gray-400">Contact</a></li>
