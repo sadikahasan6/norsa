@@ -1,16 +1,29 @@
-<header class=" bg-gray-800 text-white shadow-md">
-    <div class="flex justify-between items-center px-4 h-15">
+<norsa:script>
+    let menuShow = false;
+    fn toggleMenu() {
+        menuShow = !menuShow;
+    }
+</norsa:script>
+
+<header class="z-10  text-white ">
+    <div class="flex bg-gray-800 shadow-md justify-between items-center px-4 h-15">
         <div class="flex items-center space-x-2">
             <img src="/favicon.svg" alt="Norsa Logo" class="h-8 w-8" />
             <h1 class="text-2xl ">Norsa</h1>
         </div>
-        <nav>
-            <ul class="flex items-center space-x-4">
-                <li><a href="#" class="text-gray-100 hover:text-gray-400">Home</a></li>
-                <li><a href="#" class="text-gray-100 hover:text-gray-400">About</a></li>
-                <li><a href="#" class="text-gray-100 hover:text-gray-400">Contact</a></li>
-                <li><a href="#" class="text-gray-100 flex items-center rounded-lg gap-2 border py-1.5 px-3 hover:bg-white/20 hover:text-gray-50">Source<img src="https://codeberg.org/assets/img/svg/cb-logo-mono.svg" alt="Codeberg" class="h-4.5 w-4.5" /></a></li>
+        <nav class="relative">
+            <ul class="flex {menuShow ? 'max-md:absolute max-md:flex-col max-md:top-11 max-md:px-5 max-md:h-screen max-md:py-5 -right-5 max-md:w-50 max-md:gap-6 max-md:bg-gray-700 text-gray-50' : 'max-md:hidden text-gray-50 items-center space-x-4'}  ">
+                <li><a href="#" class="hover:text-gray-400">Home</a></li>
+                <li><a href="#" class="hover:text-gray-400">About</a></li>
+                <li><a href="#" class="hover:text-gray-400">Contact</a></li>
+                <li><a href="#" class="flex items-center justify-between rounded-lg gap-2 border py-1.5 px-3 hover:bg-white/20 hover:text-gray-50">Source<img src="https://codeberg.org/assets/img/svg/cb-logo-mono.svg" alt="Codeberg" class="h-4.5 w-4.5" /></a></li>
             </ul>
+            <button onclick={toggleMenu} class="md:hidden text-gray-100 hover:text-gray-400 focus:outline-none">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                </svg>
+            </button>
+            
         </nav>
     </div>
 </header>

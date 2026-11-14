@@ -370,6 +370,7 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     var props: std.ArrayList(ComponentProp) = .empty;
     var declarations: std.ArrayList(u8) = .empty;
     var exports: std.ArrayList([]const u8) = .empty;
+    var mutable_exports: std.ArrayList([]const u8) = .empty;
     var lines = std.mem.splitScalar(u8, component_script, '\n');
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r");
@@ -378,7 +379,10 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
         } else {
             try declarations.appendSlice(a, line);
             try declarations.append(a, '\n');
-            if (declaredName(trimmed)) |name| try appendUniqueName(a, &exports, name);
+            if (declaredName(trimmed)) |name| {
+                try appendUniqueName(a, &exports, name);
+                if (std.mem.startsWith(u8, trimmed, "let ")) try appendUniqueName(a, &mutable_exports, name);
+            }
         }
     }
 
@@ -418,7 +422,15 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
         };
         if (is_prop) continue;
         if (has_export) try javascript.append(a, ',');
-        try javascript.appendSlice(a, name);
+        if (hasName(mutable_exports.items, name)) {
+            try javascript.appendSlice(a, "get ");
+            try javascript.appendSlice(a, name);
+            try javascript.appendSlice(a, "() { return ");
+            try javascript.appendSlice(a, name);
+            try javascript.appendSlice(a, "; }");
+        } else {
+            try javascript.appendSlice(a, name);
+        }
         has_export = true;
     }
     for (props.items) |prop| {
@@ -452,30 +464,109 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     }
     try javascript.appendSlice(a, "};\n})();\n");
 
-    var rewritten = try allocator.dupe(u8, static_markup);
+    const rewritten = try rewriteComponentBindingsAlloc(allocator, static_markup, exports.items, instance_name);
     errdefer allocator.free(rewritten);
-    for (exports.items) |name| {
-        const binding = try std.fmt.allocPrint(a, "{{{s}}}", .{name});
-        const replacement = try std.fmt.allocPrint(a, "{{{s}.{s}}}", .{ instance_name, name });
-        const next = try replaceAllAlloc(a, rewritten, binding, replacement);
-        allocator.free(rewritten);
-        rewritten = try allocator.dupe(u8, next);
-        const if_binding = try std.fmt.allocPrint(a, "{{#if {s}}}", .{name});
-        const if_replacement = try std.fmt.allocPrint(a, "{{#if {s}.{s}}}", .{ instance_name, name });
-        const with_if = try replaceAllAlloc(a, rewritten, if_binding, if_replacement);
-        allocator.free(rewritten);
-        rewritten = try allocator.dupe(u8, with_if);
-        const else_if_binding = try std.fmt.allocPrint(a, "{{:else if {s}}}", .{name});
-        const else_if_replacement = try std.fmt.allocPrint(a, "{{:else if {s}.{s}}}", .{ instance_name, name });
-        const with_else_if = try replaceAllAlloc(a, rewritten, else_if_binding, else_if_replacement);
-        allocator.free(rewritten);
-        rewritten = try allocator.dupe(u8, with_else_if);
-    }
     return .{
         .markup = rewritten,
         .javascript = try allocator.dupe(u8, javascript.items),
         .forwarded_attrs = try allocator.dupe(u8, forwarded.items),
     };
+}
+
+fn rewriteComponentBindingsAlloc(allocator: std.mem.Allocator, source: []const u8, exports: []const []const u8, instance_name: []const u8) ![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+
+    var cursor: usize = 0;
+    var scan: usize = 0;
+    while (scan < source.len) {
+        if (source[scan] != '{') {
+            scan += 1;
+            continue;
+        }
+        const expression = bindings.readExpr(source, scan) catch {
+            scan += 1;
+            continue;
+        };
+        try output.appendSlice(allocator, source[cursor .. scan + 1]);
+        try appendScopedIdentifiers(allocator, &output, expression.inner, exports, instance_name);
+        try output.append(allocator, '}');
+        cursor = expression.end;
+        scan = expression.end;
+    }
+    try output.appendSlice(allocator, source[cursor..]);
+    return try output.toOwnedSlice(allocator);
+}
+
+fn appendScopedIdentifiers(allocator: std.mem.Allocator, output: *std.ArrayList(u8), expression: []const u8, exports: []const []const u8, instance_name: []const u8) !void {
+    var quote: u8 = 0;
+    var line_comment = false;
+    var block_comment = false;
+    var i: usize = 0;
+    while (i < expression.len) {
+        const c = expression[i];
+        if (line_comment) {
+            try output.append(allocator, c);
+            if (c == '\n') line_comment = false;
+            i += 1;
+            continue;
+        }
+        if (block_comment) {
+            if (c == '*' and i + 1 < expression.len and expression[i + 1] == '/') {
+                try output.appendSlice(allocator, "*/");
+                i += 2;
+                block_comment = false;
+            } else {
+                try output.append(allocator, c);
+                i += 1;
+            }
+            continue;
+        }
+        if (quote != 0) {
+            try output.append(allocator, c);
+            if (c == '\\' and i + 1 < expression.len) {
+                try output.append(allocator, expression[i + 1]);
+                i += 2;
+                continue;
+            }
+            if (c == quote) quote = 0;
+            i += 1;
+            continue;
+        }
+        if (c == '/' and i + 1 < expression.len and expression[i + 1] == '/') {
+            try output.appendSlice(allocator, "//");
+            i += 2;
+            line_comment = true;
+            continue;
+        }
+        if (c == '/' and i + 1 < expression.len and expression[i + 1] == '*') {
+            try output.appendSlice(allocator, "/*");
+            i += 2;
+            block_comment = true;
+            continue;
+        }
+        if (c == '\'' or c == '"' or c == '`') {
+            quote = c;
+            try output.append(allocator, c);
+            i += 1;
+            continue;
+        }
+        if (std.ascii.isAlphabetic(c) or c == '_' or c == '$') {
+            const start = i;
+            i += 1;
+            while (i < expression.len and (std.ascii.isAlphanumeric(expression[i]) or expression[i] == '_' or expression[i] == '$')) : (i += 1) {}
+            const name = expression[start..i];
+            const property_access = start > 0 and expression[start - 1] == '.';
+            if (!property_access and hasName(exports, name)) {
+                try output.appendSlice(allocator, instance_name);
+                try output.append(allocator, '.');
+            }
+            try output.appendSlice(allocator, name);
+            continue;
+        }
+        try output.append(allocator, c);
+        i += 1;
+    }
 }
 
 fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8, props: []const ComponentProp, attrs: []const bindings.Attribute, depth: usize) anyerror![]const u8 {
@@ -941,6 +1032,25 @@ test "component type declarations provide default and usage props to bindings" {
     defer allocator.free(template_literal.javascript);
     defer allocator.free(template_literal.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, template_literal.javascript, "get variant() { return variants[open ? 'secondary' : 'primary'] ?? variants['primary']; }") != null);
+}
+
+test "mutable component state exports a live getter" {
+    const allocator = std.testing.allocator;
+    const prepared = try prepareComponentAlloc(
+        allocator,
+        "<ul class=\"{menuShow ? 'bg-blue-500' : 'bg-green-500'}\"></ul><button onclick={toggleMenu}></button>",
+        "let menuShow = false;\nfunction toggleMenu() { menuShow = !menuShow; }",
+        "",
+        1,
+    );
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
+
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "get menuShow() { return menuShow; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "toggleMenu") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "__n_component_1.menuShow ? 'bg-blue-500' : 'bg-green-500'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "{__n_component_1.toggleMenu}") != null);
 }
 
 test "conditional component href prop selects link branch and binds href" {

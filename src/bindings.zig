@@ -119,7 +119,7 @@ const Block = struct {
     conds: std.ArrayList(?[]const u8),
 };
 
-const Expr = struct { inner: []const u8, end: usize };
+pub const Expr = struct { inner: []const u8, end: usize };
 
 const Compiler = struct {
     a: Allocator,
@@ -566,7 +566,7 @@ fn isCloseTagAt(source: []const u8, at: usize, name: []const u8) bool {
 
 /// Reads the expression of a `{ … }` starting at `start`, skipping strings and
 /// nested braces. Returns the inner text and the index just past the `}`.
-fn readExpr(source: []const u8, start: usize) !Expr {
+pub fn readExpr(source: []const u8, start: usize) !Expr {
     if (start >= source.len or source[start] != '{') return error.NotABinding;
     var depth: usize = 1;
     var quote: u8 = 0;
