@@ -1,0 +1,263 @@
+"use strict";
+
+// Hover + completion documentation for Norsa keywords:
+//   * script declarations (let/const/fn) and JavaScript control flow inside
+//     <norsa:script>
+//   * template directives ({#if ...} {:else ...} {/if})
+//   * on* event attributes (onclick={handler})
+// Shared by the hover provider and the completion provider in extension.js.
+
+const KEYWORDS = {
+  let: {
+    insert: "let ${1:name} = ${2:value};$0",
+    doc: [
+      "**`let`** — declares reactive state (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    let count = 0;",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Reassign it from a handler (`fn increment() { count += 1; }`) and every `{count}` binding in the template updates the DOM.",
+      "- The value persists for the lifetime of the page.",
+    ].join("\n"),
+  },
+  const: {
+    insert: "const ${1:name} = ${2:value};$0",
+    doc: [
+      "**`const`** — declares state like `let` (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    const title = \"Norsa\";",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Norsa compiles `const` to `let` at build time so event handlers can reassign bound state without throwing.",
+      "- Use it freely for state; `{title}` bindings read it.",
+    ].join("\n"),
+  },
+  fn: {
+    insert: "fn ${1:name}($2) {\n    $0\n}",
+    doc: [
+      "**`fn`** — Norsa function declaration (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    fn increment() {",
+      "        count += 1;",
+      "    }",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Compiles to a standard JavaScript `function`.",
+      "- Reference it from the template as an event handler: `onclick={increment}`.",
+    ].join("\n"),
+  },
+  if: {
+    insert: "if (${1:condition}) {\n    $0\n}",
+    doc: [
+      "**`if`** — JavaScript conditional (inside `<norsa:script>`)",
+      "",
+      "- Evaluated in the browser exactly like standard JavaScript.",
+      "- To show or hide **markup**, use the template directive instead: `{#if condition}` … `{/if}`.",
+    ].join("\n"),
+  },
+  ifelse: {
+    insert: "if (${1:condition}) {\n    $2\n} else {\n    $0\n}",
+    doc: [
+      "**`if` / `else`** — JavaScript conditional with a fallback branch (inside `<norsa:script>`)",
+      "",
+      "- For markup-level branching use `{#if condition}` … `{:else}` … `{/if}` in the template instead.",
+    ].join("\n"),
+  },
+  else: {
+    insert: "else {\n    $0\n}",
+    doc: [
+      "**`else`** — JavaScript else branch (inside `<norsa:script>`)",
+      "",
+      "- Pairs with an `if` statement in the same script.",
+      "- Template conditionals use `{:else}` inside an `{#if}` block instead.",
+    ].join("\n"),
+  },
+  return: {
+    insert: "return ${1:value};$0",
+    doc: [
+      "**`return`** — returns a value from the current `fn` (inside `<norsa:script>`)",
+      "",
+      "- Works like standard JavaScript; use it when a handler needs to produce a value.",
+    ].join("\n"),
+  },
+  type: {
+    insert: "type ${1:name} = ${2:variants}.default('${3:primary}');$0",
+    doc: [
+      "**`type`** — declares a component prop (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "type variant = variants.default('primary');",
+      "```",
+      "",
+      "- Declares `variant` as a prop of this component; `'primary'` is the default key looked up in the `variants` map.",
+      "- Callers override it with a plain attribute: `<Button variant=\"secondary\" size=\"lg\">`.",
+      "- `{variant}` in the template resolves to the attribute value when supplied, otherwise to the default.",
+      "- Must sit on its own line, start with `type ` (with the space), and contain `.default('…')`.",
+    ].join("\n"),
+  },
+};
+
+const DIRECTIVES = {
+  "#if": [
+    "**`{#if condition}`** — template conditional block",
+    "",
+    "Renders the markup while `condition` (a JavaScript expression, evaluated in the browser) is truthy.",
+    "",
+    "- Branches: `{:else if condition}`, `{:else}` — then close with `{/if}`.",
+    "- The space after `if` is required: `{#if open}`.",
+    "- Nesting `{#if}` blocks is allowed.",
+  ].join("\n"),
+  ":else if": [
+    "**`{:else if condition}`** — additional branch of an `{#if}` block",
+    "",
+    "- Must follow an `{#if}` or another `{:else if}`.",
+    "- The space after `else` is required: `{:else if count > 2}`.",
+  ].join("\n"),
+  ":else": [
+    "**`{:else}`** — fallback branch of an `{#if}` block",
+    "",
+    "- Must be the last branch before `{/if}`.",
+    "- Written exactly `{:else}` (no condition).",
+  ].join("\n"),
+  "/if": [
+    "**`{/if}`** — closes an `{#if}` block",
+    "",
+    "- Must match the number of open `{#if}` blocks (nesting allowed).",
+  ].join("\n"),
+};
+
+const WORD_CHAR = /[A-Za-z0-9_$]/;
+
+function getWordAt(text, offset) {
+  if (
+    offset > 0 &&
+    offset < text.length &&
+    !WORD_CHAR.test(text[offset]) &&
+    WORD_CHAR.test(text[offset - 1])
+  ) {
+    offset--;
+  }
+  let start = offset;
+  while (start > 0 && WORD_CHAR.test(text[start - 1])) start--;
+  let end = offset;
+  while (end < text.length && WORD_CHAR.test(text[end])) end++;
+  if (start === end) return null;
+  return { word: text.slice(start, end), start, end };
+}
+
+function isInsideScript(text, offset) {
+  const before = text.slice(0, offset).toLowerCase();
+  const open = before.lastIndexOf("<norsa:script");
+  const close = before.lastIndexOf("</norsa:script");
+  return open !== -1 && open > close;
+}
+
+function getDirectiveAt(text, offset) {
+  if (offset <= 0) return null;
+  const lineStart = text.lastIndexOf("\n", offset - 1) + 1;
+  const brace = text.lastIndexOf("{", offset - 1);
+  if (brace < lineStart) return null;
+  const close = text.indexOf("}", brace + 1);
+  if (close === -1 || offset > close) return null;
+  const first = text[brace + 1];
+  if (first !== "#" && first !== ":" && first !== "/") return null;
+  let k = brace + 1;
+  while (k < close && !/\s/.test(text[k])) k++;
+  let name = text.slice(brace + 1, k);
+  if (name === ":else" && /^\s+if\b/.test(text.slice(k, close))) {
+    name = ":else if";
+    k = text.indexOf("if", k) + 2;
+  }
+  if (!Object.prototype.hasOwnProperty.call(DIRECTIVES, name)) return null;
+  if (offset < brace + 1 || offset >= k) return null;
+  return { name, start: brace + 1, end: k };
+}
+
+function getEventAttributeAt(text, offset) {
+  const word = getWordAt(text, offset);
+  if (!word || !/^on[a-z]+$/.test(word.word)) return null;
+  let lt = offset;
+  while (lt > 0) {
+    const char = text[lt - 1];
+    if (char === "<") break;
+    if (char === ">") return null;
+    lt--;
+  }
+  if (lt === 0 || text[lt - 1] !== "<") return null;
+  let gt = offset;
+  while (gt < text.length && text[gt] !== ">") gt++;
+  if (word.start < lt || word.end > gt) return null;
+  const before = text.slice(lt, word.start);
+  if ((before.split('"').length - 1) % 2 !== 0) return null;
+  if ((before.split("'").length - 1) % 2 !== 0) return null;
+  return { name: word.word, start: word.start, end: word.end };
+}
+
+function eventAttributeDoc(name) {
+  const event = name.slice(2);
+  return [
+    "**`" + name + "={handler}`** — Norsa event attribute",
+    "",
+    "Runs `handler` for each `" + event + "` event on the element.",
+    "",
+    "- The value must be a single `{expression}` that evaluates to a function, e.g. `onclick={increment}`.",
+    "- Norsa wires it with `addEventListener` at build time; the handler runs in the browser.",
+  ].join("\n");
+}
+
+/// Cursor hover lookup: template directive > on* attribute > script keyword.
+function getKeywordHover(text, offset) {
+  const directive = getDirectiveAt(text, offset);
+  if (directive) {
+    return {
+      documentation: DIRECTIVES[directive.name],
+      start: directive.start,
+      end: directive.end,
+    };
+  }
+  const attr = getEventAttributeAt(text, offset);
+  if (attr) {
+    return {
+      documentation: eventAttributeDoc(attr.name),
+      start: attr.start,
+      end: attr.end,
+    };
+  }
+  const word = getWordAt(text, offset);
+  if (!word) return null;
+  const entry = KEYWORDS[word.word];
+  if (!entry) return null;
+  if (!isInsideScript(text, offset)) return null;
+  return { documentation: entry.doc, start: word.start, end: word.end };
+}
+
+/// Guards the keyword completion list: no keywords after '.', inside strings,
+/// or inside comments.
+function keywordContextOk(linePrefix) {
+  if (/\.\w*$/.test(linePrefix)) return false;
+  const blockOpen = linePrefix.lastIndexOf("/*");
+  const blockClose = linePrefix.lastIndexOf("*/");
+  if (blockOpen !== -1 && blockOpen > blockClose) return false;
+  const lineComment = linePrefix.indexOf("//");
+  if (lineComment !== -1 && linePrefix[lineComment - 1] !== ":") return false;
+  const doubleQuotes = (linePrefix.match(/"/g) || []).length;
+  const singleQuotes = (linePrefix.match(/'/g) || []).length;
+  if (doubleQuotes % 2 === 1 || singleQuotes % 2 === 1) return false;
+  return true;
+}
+
+module.exports = {
+  KEYWORDS,
+  getKeywordHover,
+  isInsideScript,
+  keywordContextOk,
+};

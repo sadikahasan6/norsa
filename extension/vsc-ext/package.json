@@ -1,0 +1,103 @@
+{
+  "name": "norsa",
+  "version": "0.0.1",
+  "description": "Norsa language support for VS Code.",
+  "publisher": "sadikahasan6",
+  "main": "./extension.js",
+  "repository": {
+    "type": "git",
+    "url": "https://codeberg.org/sadikahasan6/norsa"
+  },
+  "license": "ISC",
+  "author": "Sadik Ahsan",
+  "type": "commonjs",
+  "scripts": {
+    "build": "vsce package --allow-missing-repository",
+    "install:code": "code --install-extension norsa-0.0.1.vsix --force",
+    "install:codium": "codium --install-extension norsa-0.0.1.vsix --force",
+    "publish:openvsx": "npx ovsx publish",
+    "deploy": "npm run build && npm run install:code"
+  },
+  "dependencies": {
+    "prettier": "^3.6.2"
+  },
+  "devDependencies": {
+    "vsce": "^2.11.0"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "activationEvents": [
+    "onLanguage:norsa",
+    "onLanguage:html"
+  ],
+  "displayName": "Norsa",
+  "icon": "logo.png",
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "norsa",
+        "aliases": [
+          "Norsa",
+          "norsa"
+        ],
+        "extensions": [
+          ".nsn"
+        ],
+        "icon": {
+          "light": "./logo.png",
+          "dark": "./logo.png"
+        },
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "norsa",
+        "scopeName": "text.html.norsa",
+        "path": "./syntaxes/norsa.tmLanguage.json",
+        "embeddedLanguages": {
+          "text.html": "html",
+          "source.js": "javascript",
+          "source.css": "css",
+          "source.python": "python",
+          "source.smarty": "smarty"
+        },
+        "tokenTypes": {
+          "meta.tag string.quoted": "other"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "norsa",
+        "path": "./snippets/norsa.code-snippets"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "norsa-file-icons",
+        "label": "Seti (Norsa) File Icons",
+        "path": "./icons/norsa-file-icons.json"
+      }
+    ],
+    "configurationDefaults": {
+      "emmet.includeLanguages": {
+        "norsa": "html"
+      },
+      "tailwindCSS.includeLanguages": {
+        "norsa": "html"
+      },
+      "[norsa]": {
+        "editor.autoClosingTags": true,
+        "editor.suggest.insertMode": "replace",
+        "editor.tabSize": 4,
+        "editor.defaultFormatter": "sadikahasan6.norsa",
+        "editor.snippetSuggestions": "top"
+      }
+    }
+  }
+}

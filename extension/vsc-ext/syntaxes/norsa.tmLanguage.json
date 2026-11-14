@@ -1,0 +1,193 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Norsa",
+  "scopeName": "text.html.norsa",
+  "patterns": [
+    {
+      "include": "#self-closing-tag"
+    },
+    {
+      "include": "#norsa-script"
+    },
+    {
+      "include": "#tag-with-expression-attr"
+    },
+    {
+      "include": "#norsa-directive"
+    },
+    {
+      "include": "#norsa-binding"
+    },
+    {
+      "include": "text.html.derivative"
+    }
+  ],
+  "repository": {
+    "self-closing-tag": {
+      "comment": "Matches any self-closing tag (<div />, <slot />, <Button />, <Norsa />) as one region so the '/' is scoped as tag punctuation instead of invalid.illegal, which themes such as Dark/Light 2026 render as italic pink.",
+      "name": "meta.tag.self-closing.html",
+      "begin": "(<)([\\w.:-]+)(?=[\\s/>])(?=(?:[^>\"']|\"[^\"]*\"|'[^']*')*?/>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        }
+      },
+      "end": ">",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "patterns": [
+        {
+          "match": "/(?=>)",
+          "name": "punctuation.definition.tag.end.html"
+        },
+        {
+          "include": "#expression-attribute"
+        },
+        {
+          "include": "text.html.basic#attribute"
+        }
+      ]
+    },
+    "norsa-script": {
+      "comment": "<norsa:script> block: client-side state and handlers. const/let/fn are highlighted as JavaScript; fn compiles to function.",
+      "name": "meta.block.norsa-script.html",
+      "begin": "(?i)(<)(norsa:script)(?=[\\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "end": "(?i)(</)(norsa:script)(\\s*>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "contentName": "source.js",
+      "patterns": [
+        {
+          "match": "\\bfn\\b",
+          "name": "storage.type.function.js"
+        },
+        {
+          "comment": "Component prop declaration: type variant = variants.default('primary');. Mirrors template.zig parseComponentProp: 'type' + literal space + name. Lookbehind keeps obj.type and typeof untouched.",
+          "match": "(?<!\\.)(\\btype)( [ \\t]*)([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.norsa"
+            },
+            "3": {
+              "name": "entity.name.type.norsa"
+            }
+          }
+        },
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "tag-with-expression-attr": {
+      "comment": "Tag carrying an inline binding attribute such as onclick={handler} or class={expr}. Owns the tag so the expression can contain '>' (arrow functions) without ending the tag early.",
+      "name": "meta.tag.with-expression-attr.html",
+      "begin": "(<)([\\w.:-]+)(?=[\\s/>])(?=[^>]*=\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        }
+      },
+      "end": ">",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "patterns": [
+        {
+          "match": "/(?=>)",
+          "name": "punctuation.definition.tag.end.html"
+        },
+        {
+          "include": "#expression-attribute"
+        },
+        {
+          "include": "text.html.basic#attribute"
+        }
+      ]
+    },
+    "expression-attribute": {
+      "comment": "Attribute whose value is a Norsa expression: onclick={handler}, class={cond ? 'a' : 'b'}. Highlighted as JavaScript, including arrow functions with nested braces.",
+      "name": "meta.attribute.expression.html",
+      "begin": "([a-zA-Z_][\\w:.-]*)(=)(\\{)",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.other.attribute-name.html"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.html"
+        },
+        "3": {
+          "name": "punctuation.definition.embedded.begin.html"
+        }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.embedded.end.html"
+        }
+      },
+      "contentName": "source.js",
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "source.js"
+            }
+          ]
+        },
+        {
+          "include": "source.js"
+        }
+      ]
+    },
+    "norsa-directive": {
+      "comment": "Template control flow: {#if cond}, {:else}, {:else if cond}, {/if}.",
+      "match": "\\{[#:/][^}\\n]*\\}",
+      "name": "keyword.control.norsa"
+    },
+    "norsa-binding": {
+      "comment": "Template expression binding: {count}, {user1.name}, {open ? 'a' : 'b'}. Highlighted as JavaScript.",
+      "name": "meta.embedded.norsa-expression",
+      "begin": "\\{",
+      "end": "\\}",
+      "contentName": "source.js",
+      "patterns": [
+        {
+          "include": "source.js"
+        }
+      ]
+    }
+  }
+}

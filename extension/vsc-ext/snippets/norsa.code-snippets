@@ -1,0 +1,61 @@
+{
+  "Norsa onclick Attribute": {
+    "prefix": "onclick",
+    "body": "onclick={${1:handler}}$0",
+    "description": "Event handler attribute bound to a function from <norsa:script>"
+  },
+  "Norsa oninput Attribute": {
+    "prefix": "oninput",
+    "body": "oninput={${1:handler}}$0",
+    "description": "Input event handler attribute bound to a function from <norsa:script>"
+  },
+  "Norsa onchange Attribute": {
+    "prefix": "onchange",
+    "body": "onchange={${1:handler}}$0",
+    "description": "Change event handler attribute bound to a function from <norsa:script>"
+  },
+  "Norsa Text Binding": {
+    "prefix": "bind",
+    "body": "{${1:expression}}$0",
+    "description": "Reactive text binding evaluated in the browser"
+  },
+  "Norsa if Block Directive": {
+    "prefix": "#if",
+    "body": [
+      "{#if ${1:condition}}",
+      "    $0",
+      "{/if}"
+    ],
+    "description": "Template conditional block ({#if} ... {:else} ... {/if})"
+  },
+  "Norsa if/else Block Directive": {
+    "prefix": "#ifelse",
+    "body": [
+      "{#if ${1:condition}}",
+      "    $2",
+      "{:else}",
+      "    $0",
+      "{/if}"
+    ],
+    "description": "Template conditional block with an else branch"
+  },
+  "Norsa else if Directive": {
+    "prefix": ":elseif",
+    "body": "{:else if ${1:condition}}$0",
+    "description": "Template else-if branch (requires a space after the keyword)"
+  },
+  "Norsa else Directive": {
+    "prefix": ":else",
+    "body": "{:else}$0",
+    "description": "Template else branch"
+  },
+  "Norsa Component Tag": {
+    "prefix": "component",
+    "body": [
+      "<${1:Name}>",
+      "    $0",
+      "</${1:Name}>"
+    ],
+    "description": "Capitalized Norsa component element with a slot"
+  }
+}

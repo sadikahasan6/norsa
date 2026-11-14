@@ -1,0 +1,759 @@
+//! Compiles Norsa template bindings into marker markup plus the client-side
+//! JavaScript that keeps those markers in sync with `<norsa:script>` state.
+//!
+//! Supported syntax (all evaluated in the browser, never on the server):
+//!   * `{expr}` inside text          → `<span data-n-t="…">` whose text is updated
+//!   * `attr="a{expr}b"`             → `data-n-a` marker, attribute recomputed
+//!   * `onclick={handler}`           → `data-n-e` marker + addEventListener
+//!   * `{#if cond} … {:else} … {/if}` → `<span data-n-i>` wrappers toggled
+//!   * `<title>{expr}</title>`       → `data-n-tt` marker (RCDATA: no inner markup)
+//!
+//! Content inside `<script>`, `<style>`, `<textarea>` and HTML comments is
+//! copied verbatim, and every `{` in a binding must be balanced.
+
+const std = @import("std");
+const Allocator = std.mem.Allocator;
+
+pub const Compiled = struct {
+    html: []u8,
+    js: []u8,
+};
+
+/// Rewrites bindings in `source`. `next_id` is shared between calls so marker
+/// ids stay unique across the head and the body of one document.
+pub fn compileAlloc(allocator: Allocator, source: []const u8, next_id: *usize) !Compiled {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    var compiler = Compiler{ .a = a, .next_id = next_id };
+    try compiler.run(source);
+
+    const html = try allocator.dupe(u8, compiler.html.items);
+    errdefer allocator.free(html);
+    const js = try allocator.dupe(u8, compiler.js.items);
+    return .{ .html = html, .js = js };
+}
+
+/// Runtime injected next to the compiled bindings. Kept flat: multiline string
+/// literals strip only the indentation in front of `\\`.
+pub const runtime_js =
+    \\const __n = (() => {
+    \\const cache = new Map();
+    \\const texts = [], attrs = [], events = [], chains = [], titles = [];
+    \\const lookup = (attr, id) => {
+    \\const key = attr + '=' + id;
+    \\if (cache.has(key)) return cache.get(key);
+    \\const el = document.querySelector('[' + attr + '~="' + id + '"]');
+    \\cache.set(key, el);
+    \\return el;
+    \\};
+    \\const str = (v) => (v === null || v === undefined ? '' : String(v));
+    \\const join = (parts) => {
+    \\if (parts.length === 1 && typeof parts[0] === 'function') return parts[0]();
+    \\let out = '';
+    \\for (const part of parts) out += str(typeof part === 'function' ? part() : part);
+    \\return out;
+    \\};
+    \\const applyText = (item) => { const el = lookup('data-n-t', item.id); if (el) el.textContent = str(item.fn()); };
+    \\const applyTitle = (item) => { const el = lookup('data-n-tt', item.id); if (el) el.textContent = str(join(item.parts)); };
+    \\const applyAttr = (item) => {
+    \\const el = lookup('data-n-a', item.id);
+    \\if (!el) return;
+    \\if (item.parts.length === 1 && typeof item.parts[0] === 'function') {
+    \\const value = item.parts[0]();
+    \\if (value === false || value === null || value === undefined) { el.removeAttribute(item.name); return; }
+    \\el.setAttribute(item.name, value === true ? item.name : String(value));
+    \\return;
+    \\}
+    \\el.setAttribute(item.name, join(item.parts));
+    \\};
+    \\const flush = () => {
+    \\for (const chain of chains) {
+    \\let active = -1;
+    \\for (let i = 0; i < chain.conds.length && active < 0; i++) {
+    \\const cond = chain.conds[i];
+    \\if (cond === null || cond()) active = i;
+    \\}
+    \\for (let i = 0; i < chain.conds.length; i++) {
+    \\const el = lookup('data-n-i', chain.id + '.' + i);
+    \\if (el) el.style.display = i === active ? 'contents' : 'none';
+    \\}
+    \\}
+    \\for (const item of attrs) applyAttr(item);
+    \\for (const item of titles) applyTitle(item);
+    \\for (const item of texts) applyText(item);
+    \\};
+    \\return {
+    \\text: (id, fn) => texts.push({ id: id, fn: fn }),
+    \\title: (id, parts) => titles.push({ id: id, parts: parts }),
+    \\attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts }),
+    \\ev: (id, name, get) => {
+    \\const el = lookup('data-n-e', id);
+    \\if (!el) return;
+    \\el.addEventListener(name, (event) => {
+    \\let result;
+    \\try {
+    \\const handler = get();
+    \\if (typeof handler === 'function') result = handler.call(el, event);
+    \\} finally {
+    \\flush();
+    \\}
+    \\if (result && typeof result.then === 'function') result.then(flush, function () {});
+    \\});
+    \\},
+    \\chain: (id, conds) => chains.push({ id: id, conds: conds }),
+    \\flush: flush,
+    \\};
+    \\})();
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush });
+;
+
+// ───────────────────────────── compiler ─────────────────────────────
+
+const Part = union(enum) { literal: []const u8, expression: []const u8 };
+
+const Block = struct {
+    id: []const u8,
+    branch: usize = 0,
+    conds: std.ArrayList(?[]const u8),
+};
+
+const Expr = struct { inner: []const u8, end: usize };
+
+const Compiler = struct {
+    a: Allocator,
+    html: std.ArrayList(u8) = .empty,
+    js: std.ArrayList(u8) = .empty,
+    next_id: *usize,
+    blocks: std.ArrayList(Block) = .empty,
+
+    fn run(self: *Compiler, source: []const u8) !void {
+        var i: usize = 0;
+        while (i < source.len) {
+            const c = source[i];
+            if (c == '<') {
+                i = try self.tagAt(source, i);
+            } else if (c == '{') {
+                i = try self.braceAt(source, i);
+            } else {
+                try self.html.append(self.a, c);
+                i += 1;
+            }
+        }
+    }
+
+    fn nextId(self: *Compiler, prefix: u8) ![]const u8 {
+        self.next_id.* += 1;
+        return std.fmt.allocPrint(self.a, "{c}{d}", .{ prefix, self.next_id.* });
+    }
+
+    fn emit(self: *Compiler, comptime fmt: []const u8, args: anytype) !void {
+        const text = try std.fmt.allocPrint(self.a, fmt, args);
+        try self.html.appendSlice(self.a, text);
+    }
+
+    fn emitJs(self: *Compiler, comptime fmt: []const u8, args: anytype) !void {
+        const text = try std.fmt.allocPrint(self.a, fmt, args);
+        try self.js.appendSlice(self.a, text);
+    }
+
+    // ── `{ … }` handling ──
+
+    fn braceAt(self: *Compiler, source: []const u8, start: usize) !usize {
+        if (startsWithAscii(source[start..], "{#if")) {
+            if (start + "{#if".len >= source.len or !std.ascii.isWhitespace(source[start + "{#if".len]))
+                return self.textBinding(source, start);
+            const parsed = try readExpr(source, start);
+            const condition = std.mem.trim(u8, parsed.inner["{#if".len - 1 ..], " \t\r\n");
+            if (condition.len == 0) return error.MissingIfCondition;
+            const id = try self.nextId('c');
+            try self.emit("<span data-n-i=\"{s}.0\" style=\"display:contents\">", .{id});
+            try self.blocks.append(self.a, .{ .id = id, .conds = .empty });
+            try self.blocks.items[self.blocks.items.len - 1].conds.append(self.a, condition);
+            return parsed.end;
+        }
+        if (startsWithAscii(source[start..], "{:else if")) {
+            if (start + "{:else if".len >= source.len or !std.ascii.isWhitespace(source[start + "{:else if".len]))
+                return error.UnsupportedBlock;
+            const parsed = try readExpr(source, start);
+            const condition = std.mem.trim(u8, parsed.inner["{:else if".len - 1 ..], " \t\r\n");
+            if (condition.len == 0) return error.MissingIfCondition;
+            try self.startBranch(condition);
+            return parsed.end;
+        }
+        if (startsWithAscii(source[start..], "{:else}")) {
+            try self.startBranch(null);
+            return start + "{:else}".len;
+        }
+        if (startsWithAscii(source[start..], "{/if}")) {
+            try self.endChain();
+            return start + "{/if}".len;
+        }
+        if (start + 1 < source.len and (source[start + 1] == '#' or source[start + 1] == ':' or source[start + 1] == '/'))
+            return error.UnsupportedBlock;
+        return self.textBinding(source, start);
+    }
+
+    fn textBinding(self: *Compiler, source: []const u8, start: usize) !usize {
+        const parsed = try readExpr(source, start);
+        if (parsed.inner.len == 0) {
+            try self.html.appendSlice(self.a, source[start..parsed.end]);
+            return parsed.end;
+        }
+        const id = try self.nextId('t');
+        try self.emit("<span data-n-t=\"{s}\"></span>", .{id});
+        try self.emitJs("__n.text('{s}', () => ({s}));\n", .{ id, parsed.inner });
+        return parsed.end;
+    }
+
+    fn currentBlock(self: *Compiler) !*Block {
+        if (self.blocks.items.len == 0) return error.NoOpenIf;
+        return &self.blocks.items[self.blocks.items.len - 1];
+    }
+
+    fn startBranch(self: *Compiler, condition: ?[]const u8) !void {
+        const block = try self.currentBlock();
+        if (condition == null and block.conds.items.len > 0 and block.conds.items[block.conds.items.len - 1] == null)
+            return error.ElseAfterElse;
+        try self.html.appendSlice(self.a, "</span>");
+        block.branch += 1;
+        try self.emit("<span data-n-i=\"{s}.{d}\" style=\"display:none\">", .{ block.id, block.branch });
+        try block.conds.append(self.a, condition);
+    }
+
+    fn endChain(self: *Compiler) !void {
+        const block = try self.currentBlock();
+        try self.html.appendSlice(self.a, "</span>");
+        try self.emitJs("__n.chain('{s}', [", .{block.id});
+        for (block.conds.items, 0..) |condition, index| {
+            if (index > 0) try self.js.append(self.a, ',');
+            if (condition) |expr|
+                try self.emitJs("() => ({s})", .{expr})
+            else
+                try self.js.appendSlice(self.a, "null");
+        }
+        try self.js.appendSlice(self.a, "]);\n");
+        _ = self.blocks.pop();
+    }
+
+    // ── markup handling ──
+
+    fn tagAt(self: *Compiler, source: []const u8, start: usize) !usize {
+        if (startsWithAscii(source[start..], "<!--")) {
+            const end = if (std.mem.indexOf(u8, source[start + 4 ..], "-->")) |relative|
+                start + 4 + relative + "-->".len
+            else
+                source.len;
+            try self.html.appendSlice(self.a, source[start..end]);
+            return end;
+        }
+        if (start + 1 >= source.len) {
+            try self.html.append(self.a, '<');
+            return start + 1;
+        }
+        const next = source[start + 1];
+        if (next == '/' or next == '!' or next == '?') {
+            const end = if (std.mem.indexOfScalarPos(u8, source, start + 1, '>')) |gt| gt + 1 else source.len;
+            try self.html.appendSlice(self.a, source[start..end]);
+            return end;
+        }
+        const tag = findOpenTag(source, start) orelse {
+            try self.html.append(self.a, '<');
+            return start + 1;
+        };
+        const name = source[start + 1 .. tag.name_end];
+        if (isRawElement(name)) return self.copyRawElement(source, tag, name);
+        if (std.ascii.eqlIgnoreCase(name, "title")) return self.compileTitle(source, tag);
+        return self.compileTag(source, tag);
+    }
+
+    fn copyRawElement(self: *Compiler, source: []const u8, tag: OpenTag, name: []const u8) !usize {
+        const end = findCloseTagEnd(source, tag.tag_end + 1, name) orelse source.len;
+        try self.html.appendSlice(self.a, source[tag.start..end]);
+        return end;
+    }
+
+    fn compileTitle(self: *Compiler, source: []const u8, tag: OpenTag) !usize {
+        const close_start = indexOfCloseTag(source, tag.tag_end + 1, "title") orelse {
+            try self.html.appendSlice(self.a, source[tag.start .. tag.tag_end + 1]);
+            return tag.tag_end + 1;
+        };
+        const close_end = findCloseTagEnd(source, close_start, "title") orelse source.len;
+        const inner = source[tag.tag_end + 1 .. close_start];
+        if (std.mem.indexOf(u8, inner, "{") == null) {
+            try self.html.appendSlice(self.a, source[tag.start..close_end]);
+            return close_end;
+        }
+        const parts = try self.parseParts(inner);
+        const id = try self.nextId('T');
+        try self.html.appendSlice(self.a, source[tag.start..tag.tag_end]);
+        try self.emit(" data-n-tt=\"{s}\">", .{id});
+        for (parts) |part| switch (part) {
+            .literal => try self.html.appendSlice(self.a, part.literal),
+            .expression => {},
+        };
+        try self.emitJs("__n.title('{s}', ", .{id});
+        try self.appendPartsJs(parts);
+        try self.js.appendSlice(self.a, ");\n");
+        try self.html.appendSlice(self.a, source[close_start..close_end]);
+        return close_end;
+    }
+
+    fn compileTag(self: *Compiler, source: []const u8, tag: OpenTag) !usize {
+        const attrs = try parseAttributes(self.a, source, tag.name_end, tag.attrs_end);
+        var binding = false;
+        for (attrs) |attr| {
+            if (attr.value) |value| {
+                if (std.mem.indexOf(u8, value, "{") != null) {
+                    binding = true;
+                    break;
+                }
+            }
+        }
+        if (!binding) {
+            try self.html.appendSlice(self.a, source[tag.start .. tag.tag_end + 1]);
+            return tag.tag_end + 1;
+        }
+
+        var marker_attrs: std.ArrayList([]const u8) = .empty;
+        var marker_events: std.ArrayList([]const u8) = .empty;
+
+        try self.html.appendSlice(self.a, source[tag.start..tag.name_end]);
+        for (attrs) |attr| {
+            const value = attr.value orelse {
+                try self.html.append(self.a, ' ');
+                try self.html.appendSlice(self.a, source[attr.span_start..attr.span_end]);
+                continue;
+            };
+            if (std.mem.indexOf(u8, value, "{") == null) {
+                try self.html.append(self.a, ' ');
+                try self.html.appendSlice(self.a, source[attr.span_start..attr.span_end]);
+                continue;
+            }
+            if (attr.name.len > 2 and std.mem.startsWith(u8, attr.name, "on") and isSingleExpression(value)) {
+                const id = try self.nextId('e');
+                const event_name = try self.a.alloc(u8, attr.name.len - 2);
+                for (attr.name[2..], 0..) |c, index| event_name[index] = std.ascii.toLower(c);
+                try marker_events.append(self.a, id);
+                try self.emitJs("__n.ev('{s}', '{s}', () => ({s}));\n", .{ id, event_name, value[1 .. value.len - 1] });
+                continue;
+            }
+            const parts = try self.parseParts(value);
+            const id = try self.nextId('a');
+            try marker_attrs.append(self.a, id);
+            try self.emitJs("__n.attr('{s}', ", .{id});
+            try appendJsonString(self.a, &self.js, attr.name);
+            try self.js.appendSlice(self.a, ", ");
+            try self.appendPartsJs(parts);
+            try self.js.appendSlice(self.a, ");\n");
+            var literals: std.ArrayList(u8) = .empty;
+            for (parts) |part| switch (part) {
+                .literal => try literals.appendSlice(self.a, part.literal),
+                .expression => {},
+            };
+            if (literals.items.len > 0) {
+                try self.html.append(self.a, ' ');
+                try self.html.appendSlice(self.a, attr.name);
+                try self.html.appendSlice(self.a, "=\"");
+                try appendAttrEscaped(self.a, &self.html, literals.items);
+                try self.html.append(self.a, '"');
+            }
+        }
+        if (marker_attrs.items.len > 0) {
+            const joined = try std.mem.join(self.a, " ", marker_attrs.items);
+            try self.emit(" data-n-a=\"{s}\"", .{joined});
+        }
+        if (marker_events.items.len > 0) {
+            const joined = try std.mem.join(self.a, " ", marker_events.items);
+            try self.emit(" data-n-e=\"{s}\"", .{joined});
+        }
+        if (tag.self_closing) try self.html.appendSlice(self.a, " />") else try self.html.append(self.a, '>');
+        return tag.tag_end + 1;
+    }
+
+    fn parseParts(self: *Compiler, value: []const u8) ![]Part {
+        var parts: std.ArrayList(Part) = .empty;
+        var literal_start: usize = 0;
+        var i: usize = 0;
+        while (i < value.len) {
+            if (value[i] != '{') {
+                i += 1;
+                continue;
+            }
+            const parsed = try readExpr(value, i);
+            if (parsed.inner.len == 0) {
+                i = parsed.end;
+                continue;
+            }
+            if (i > literal_start) try parts.append(self.a, .{ .literal = value[literal_start..i] });
+            try parts.append(self.a, .{ .expression = parsed.inner });
+            i = parsed.end;
+            literal_start = i;
+        }
+        if (literal_start < value.len) try parts.append(self.a, .{ .literal = value[literal_start..] });
+        return try parts.toOwnedSlice(self.a);
+    }
+
+    fn appendPartsJs(self: *Compiler, parts: []const Part) !void {
+        try self.js.append(self.a, '[');
+        for (parts, 0..) |part, index| {
+            if (index > 0) try self.js.append(self.a, ',');
+            switch (part) {
+                .literal => try appendJsonString(self.a, &self.js, part.literal),
+                .expression => try self.emitJs("() => ({s})", .{part.expression}),
+            }
+        }
+        try self.js.append(self.a, ']');
+    }
+};
+
+// ───────────────────────────── shared parsing ─────────────────────────────
+
+pub const OpenTag = struct {
+    start: usize,
+    name_end: usize,
+    /// Index of the `>` that closes the tag.
+    tag_end: usize,
+    /// Byte range holding the attributes (excludes the tag name, the trailing
+    /// `/` of a self closing tag and surrounding whitespace).
+    attrs_end: usize,
+    self_closing: bool,
+};
+
+pub fn findOpenTag(source: []const u8, from: usize) ?OpenTag {
+    var i = from;
+    while (i < source.len) {
+        const lt = std.mem.indexOfScalarPos(u8, source, i, '<') orelse return null;
+        if (startsWithAscii(source[lt..], "<!--")) {
+            i = lt + 4;
+            continue;
+        }
+        if (lt + 1 >= source.len or !std.ascii.isAlphabetic(source[lt + 1])) {
+            i = lt + 1;
+            continue;
+        }
+        var name_end = lt + 1;
+        while (name_end < source.len and isNameChar(source[name_end])) name_end += 1;
+        const tag_end = findTagEnd(source, name_end) orelse return null;
+        var cursor = tag_end;
+        while (cursor > name_end and std.ascii.isWhitespace(source[cursor - 1])) cursor -= 1;
+        const self_closing = cursor > name_end and source[cursor - 1] == '/';
+        return .{
+            .start = lt,
+            .name_end = name_end,
+            .tag_end = tag_end,
+            .attrs_end = if (self_closing) cursor - 1 else tag_end,
+            .self_closing = self_closing,
+        };
+    }
+    return null;
+}
+
+pub const Attribute = struct {
+    name: []const u8,
+    /// Inner value with the surrounding quotes removed; null for a valueless
+    /// attribute.
+    value: ?[]const u8,
+    span_start: usize,
+    span_end: usize,
+};
+
+pub fn parseAttributes(allocator: Allocator, source: []const u8, from: usize, until: usize) ![]Attribute {
+    var list: std.ArrayList(Attribute) = .empty;
+    var i = from;
+    while (i < until) {
+        while (i < until and std.ascii.isWhitespace(source[i])) i += 1;
+        if (i >= until) break;
+        const name_start = i;
+        while (i < until and !std.ascii.isWhitespace(source[i]) and source[i] != '=' and source[i] != '/' and source[i] != '>') i += 1;
+        if (i == name_start) {
+            i += 1;
+            continue;
+        }
+        const name = source[name_start..i];
+        var span_end = i;
+        var j = i;
+        while (j < until and std.ascii.isWhitespace(source[j])) j += 1;
+        if (j < until and source[j] == '=') {
+            j += 1;
+            while (j < until and std.ascii.isWhitespace(source[j])) j += 1;
+            var value: []const u8 = "";
+            if (j < until and (source[j] == '"' or source[j] == '\'' or source[j] == '`')) {
+                const quote = source[j];
+                j += 1;
+                const value_start = j;
+                while (j < until and source[j] != quote) j += 1;
+                value = source[value_start..j];
+                if (j < until) j += 1;
+            } else {
+                const value_start = j;
+                while (j < until and !std.ascii.isWhitespace(source[j]) and source[j] != '>') j += 1;
+                value = source[value_start..j];
+            }
+            span_end = j;
+            try list.append(allocator, .{ .name = name, .value = value, .span_start = name_start, .span_end = span_end });
+        } else {
+            try list.append(allocator, .{ .name = name, .value = null, .span_start = name_start, .span_end = span_end });
+        }
+        i = if (span_end > i) span_end else i;
+    }
+    return try list.toOwnedSlice(allocator);
+}
+
+/// Index of the `>` that closes the tag starting at `from`, honouring quoted
+/// attribute values and `{ … }` bindings that may contain `>`.
+pub fn findTagEnd(source: []const u8, from: usize) ?usize {
+    var i = from;
+    var quote: u8 = 0;
+    var depth: usize = 0;
+    while (i < source.len) : (i += 1) {
+        const c = source[i];
+        if (quote != 0) {
+            if (c == '\\' and i + 1 < source.len) {
+                i += 1;
+                continue;
+            }
+            if (c == quote) quote = 0;
+            continue;
+        }
+        switch (c) {
+            '\'', '"' => quote = c,
+            '{' => depth += 1,
+            '}' => {
+                if (depth > 0) depth -= 1;
+            },
+            '>' => {
+                if (depth == 0) return i;
+            },
+            else => {},
+        }
+    }
+    return null;
+}
+
+fn findCloseTagEnd(source: []const u8, from: usize, name: []const u8) ?usize {
+    var i = from;
+    while (i < source.len) {
+        const lt = std.mem.indexOfScalarPos(u8, source, i, '<') orelse return null;
+        if (isCloseTagAt(source, lt, name)) {
+            const after_name = lt + 2 + name.len;
+            const gt = std.mem.indexOfScalarPos(u8, source, after_name, '>') orelse return source.len;
+            return gt + 1;
+        }
+        i = lt + 1;
+    }
+    return null;
+}
+
+fn indexOfCloseTag(source: []const u8, from: usize, name: []const u8) ?usize {
+    var i = from;
+    while (i < source.len) {
+        const lt = std.mem.indexOfScalarPos(u8, source, i, '<') orelse return null;
+        if (isCloseTagAt(source, lt, name)) return lt;
+        i = lt + 1;
+    }
+    return null;
+}
+
+fn isCloseTagAt(source: []const u8, at: usize, name: []const u8) bool {
+    if (at + 2 + name.len > source.len) return false;
+    if (source[at] != '<' or source[at + 1] != '/') return false;
+    if (!std.ascii.eqlIgnoreCase(source[at + 2 .. at + 2 + name.len], name)) return false;
+    const after = at + 2 + name.len;
+    return after >= source.len or source[after] == '>' or std.ascii.isWhitespace(source[after]);
+}
+
+/// Reads the expression of a `{ … }` starting at `start`, skipping strings and
+/// nested braces. Returns the inner text and the index just past the `}`.
+fn readExpr(source: []const u8, start: usize) !Expr {
+    if (start >= source.len or source[start] != '{') return error.NotABinding;
+    var depth: usize = 1;
+    var quote: u8 = 0;
+    var i = start + 1;
+    while (i < source.len) {
+        const c = source[i];
+        if (quote != 0) {
+            if (c == '\\' and i + 1 < source.len) {
+                i += 2;
+                continue;
+            }
+            if (c == quote) quote = 0;
+            i += 1;
+            continue;
+        }
+        switch (c) {
+            '\'', '"', '`' => {
+                quote = c;
+                i += 1;
+            },
+            '{' => {
+                depth += 1;
+                i += 1;
+            },
+            '}' => {
+                depth -= 1;
+                if (depth == 0) return .{ .inner = source[start + 1 .. i], .end = i + 1 };
+                i += 1;
+            },
+            else => i += 1,
+        }
+    }
+    return error.UnclosedBinding;
+}
+
+fn isSingleExpression(value: []const u8) bool {
+    if (value.len < 2 or value[0] != '{') return false;
+    const parsed = readExpr(value, 0) catch return false;
+    return parsed.end == value.len;
+}
+
+fn isRawElement(name: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(name, "script") or
+        std.ascii.eqlIgnoreCase(name, "style") or
+        std.ascii.eqlIgnoreCase(name, "textarea");
+}
+
+fn isNameChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '-' or c == '_' or c == ':';
+}
+
+fn startsWithAscii(haystack: []const u8, needle: []const u8) bool {
+    return haystack.len >= needle.len and std.mem.eql(u8, haystack[0..needle.len], needle);
+}
+
+fn appendJsonString(allocator: Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    try out.append(allocator, '"');
+    for (s) |c| {
+        switch (c) {
+            '"' => try out.appendSlice(allocator, "\\\""),
+            '\\' => try out.appendSlice(allocator, "\\\\"),
+            '\n' => try out.appendSlice(allocator, "\\n"),
+            '\r' => try out.appendSlice(allocator, "\\r"),
+            '\t' => try out.appendSlice(allocator, "\\t"),
+            '<' => try out.appendSlice(allocator, "\\u003c"),
+            else => {
+                if (c < 0x20) {
+                    var buf: [8]u8 = undefined;
+                    const escaped = try std.fmt.bufPrint(&buf, "\\u{x:0>4}", .{c});
+                    try out.appendSlice(allocator, escaped);
+                } else {
+                    try out.append(allocator, c);
+                }
+            },
+        }
+    }
+    try out.append(allocator, '"');
+}
+
+fn appendAttrEscaped(allocator: Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    for (s) |c| {
+        if (c == '"') {
+            try out.appendSlice(allocator, "&quot;");
+        } else {
+            try out.append(allocator, c);
+        }
+    }
+}
+
+// ───────────────────────────── tests ─────────────────────────────
+
+test "text bindings become marker spans with reactive javascript" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<p>Hi {name}, you are {age}</p>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings(
+        "<p>Hi <span data-n-t=\"t1\"></span>, you are <span data-n-t=\"t2\"></span></p>",
+        compiled.html,
+    );
+    try std.testing.expectEqualStrings(
+        "__n.text('t1', () => (name));\n__n.text('t2', () => (age));\n",
+        compiled.js,
+    );
+}
+
+test "attribute bindings keep literal parts and register updates" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<div class=\"py-3 {open ? 'block' : 'hidden'}\"></div>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings(
+        "<div class=\"py-3 \" data-n-a=\"a1\"></div>",
+        compiled.html,
+    );
+    try std.testing.expectEqualStrings(
+        "__n.attr('a1', \"class\", [\"py-3 \",() => (open ? 'block' : 'hidden')]);\n",
+        compiled.js,
+    );
+}
+
+test "single expression attributes are left out of the markup" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a href={url}>x</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<a data-n-a=\"a1\">x</a>", compiled.html);
+    try std.testing.expectEqualStrings("__n.attr('a1', \"href\", [() => (url)]);\n", compiled.js);
+}
+
+test "on handlers become event listeners" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<button onclick={increment}>go</button>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<button data-n-e=\"e1\">go</button>", compiled.html);
+    try std.testing.expectEqualStrings("__n.ev('e1', 'click', () => (increment));\n", compiled.js);
+}
+
+test "if else blocks wrap branches and register a condition chain" {
+    var counter: usize = 0;
+    const source = "{#if open}<p>yes</p>{:else}<p>no</p>{/if}";
+    const compiled = try compileAlloc(std.testing.allocator, source, &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings(
+        "<span data-n-i=\"c1.0\" style=\"display:contents\"><p>yes</p></span><span data-n-i=\"c1.1\" style=\"display:none\"><p>no</p></span>",
+        compiled.html,
+    );
+    try std.testing.expectEqualStrings("__n.chain('c1', [() => (open),null]);\n", compiled.js);
+}
+
+test "nested if blocks and else if conditions" {
+    var counter: usize = 0;
+    const source = "{#if a}{#if b}ab{:else if c}ac{:else}ax{/if}{/if}";
+    const compiled = try compileAlloc(std.testing.allocator, source, &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.chain('c2', [() => (b),() => (c),null]);") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.chain('c1', [() => (a)]);") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "data-n-i=\"c1.0\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "data-n-i=\"c2.1\"") != null);
+}
+
+test "scripts styles comments and raw elements keep their braces" {
+    var counter: usize = 0;
+    const source = "<style>.a { color: red; }</style><script>const x = { a: 1 };</script><!-- {not a binding} --><textarea>{raw}</textarea>";
+    const compiled = try compileAlloc(std.testing.allocator, source, &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings(source, compiled.html);
+    try std.testing.expectEqualStrings("", compiled.js);
+}
+
+test "title bindings set the document title from parts" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<title>Home - {title}</title>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<title data-n-tt=\"T1\">Home - </title>", compiled.html);
+    try std.testing.expectEqualStrings("__n.title('T1', [\"Home - \",() => (title)]);\n", compiled.js);
+}
+
+test "unbalanced bindings are rejected" {
+    var counter: usize = 0;
+    try std.testing.expectError(error.UnclosedBinding, compileAlloc(std.testing.allocator, "<p>{value</p>", &counter));
+    try std.testing.expectError(error.NoOpenIf, compileAlloc(std.testing.allocator, "{/if}", &counter));
+    try std.testing.expectError(error.ElseAfterElse, compileAlloc(std.testing.allocator, "{#if a}{:else}{:else}{/if}", &counter));
+    try std.testing.expectError(error.UnsupportedBlock, compileAlloc(std.testing.allocator, "{#each items}{/each}", &counter));
+}

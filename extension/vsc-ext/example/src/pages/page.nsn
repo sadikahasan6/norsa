@@ -1,0 +1,67 @@
+<norsa:script>
+    const value = "Hello, Norsa!";
+    let count = 0;
+    let open = false;
+    fn toggleView() {
+        open = !open;
+    }
+    let count_value = "Not started yet";
+    fn increment() {
+        count += 1;
+        count_value = `Count: ${count}`;
+    }
+    let user1 = {
+        name: "John Doe",
+        age: 30,
+        email: "john.doe@example.com"
+    }
+</norsa:script>
+
+
+<div class="p-8">
+    <div class="py-8">
+        <h1 class="text-3xl font-bold">Welcome to Norsa Framework</h1>
+        <p class="mt-4 text-lg text-gray-700">
+            Norsa is a lightweight framework for developers to build web
+            applications with ease.
+        </p>
+        <div class="mt-6 flex space-x-4 items-center">
+            <a href="#test1" class="text-blue-500 border hover:text-blue-700">Test 1</a>
+            <a href="#test2" class="text-blue-500 border hover:text-blue-700">Test 2</a>
+            </div>
+        <div class="mt-6 flex space-x-4 items-center">
+            <Button variant="outline" href="#get-started">Get Started</Button>
+            <Button variant="secondary" size="md">Secondary large btn</Button>
+            <Button variant="{open ? 'destructive' : 'default'}" size="md" onclick={toggleView}>
+                {open ? 'Hide' : 'Show' }
+            </Button>
+            <Button variant="outline" size="icon">
+                <IconAdOff />
+            </Button>
+            <Button variant="ghost" size="md" onclick={increment}>
+                Increase the count
+            </Button>
+        </div>
+        </div>
+        <div class="py-3 {open ? 'block' : 'hidden'}">
+            <p class="text-md text-gray-600">
+                This is a toggled view. You can show or hide this section by clicking the button below.
+            </p>
+        </div>
+
+
+        {#if open}
+        <div class="py-3">
+            <p class="text-md text-gray-600">
+                Value: {value}, Status: {count_value}, User: {user1.name}, Age: {user1.age}, Email: {user1.email}
+            </p>
+        </div>
+        {:else}
+        <div class="py-3">
+            <p class="text-md text-gray-600">
+                The view is currently hidden.
+            </p>
+        </div>
+        {/if}
+    </div>
+</div>

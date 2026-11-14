@@ -1,0 +1,18 @@
+const std = @import("std");
+const cli = @import("cli.zig");
+
+pub fn main(init: std.process.Init) !void {
+    try cli.run(init);
+}
+
+// Zig collects tests from the root file of a test binary only, so this block
+// pulls in the suites of every module in the executable.
+test {
+    _ = @import("root.zig");
+    _ = @import("cli.zig");
+    _ = @import("router.zig");
+    _ = @import("template.zig");
+    _ = @import("bindings.zig");
+    _ = @import("script.zig");
+    _ = @import("styles.zig");
+}

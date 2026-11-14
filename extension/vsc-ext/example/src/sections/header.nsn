@@ -1,0 +1,16 @@
+<header class=" bg-gray-800 text-white shadow-md">
+    <div class="flex justify-between items-center px-4 h-15">
+        <div class="flex items-center space-x-2">
+            <img src="/favicon.svg" alt="Norsa Logo" class="h-8 w-8" />
+            <h1 class="text-2xl ">Norsa</h1>
+        </div>
+        <nav>
+            <ul class="flex items-center space-x-4">
+                <li><a href="#" class="text-gray-100 hover:text-gray-400">Home</a></li>
+                <li><a href="#" class="text-gray-100 hover:text-gray-400">About</a></li>
+                <li><a href="#" class="text-gray-100 hover:text-gray-400">Contact</a></li>
+                <li><a href="#" class="text-gray-100 flex items-center rounded-lg gap-2 border py-1.5 px-3 hover:bg-white/20 hover:text-gray-50">Source<img src="https://codeberg.org/assets/img/svg/cb-logo-mono.svg" alt="Codeberg" class="h-4.5 w-4.5" /></a></li>
+            </ul>
+        </nav>
+    </div>
+</header>
