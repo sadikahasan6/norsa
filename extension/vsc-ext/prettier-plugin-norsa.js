@@ -211,6 +211,226 @@ function isNorsaScript(node) {
   return !!node && node.kind === "element" && node.name === "norsa:script";
 }
 
+// ---------------------------------------------------------------------------
+// Norsa bindings in TEXT must never be split across lines.
+//
+// Prettier's text printer reflows text on whitespace, which would turn
+// `{#each items as x}` into `{#each items as\nx}` (the compiler needs the
+// literal " as ") or break string literals inside `{...}` bindings.
+//
+// Before printing, whitespace inside balanced `{...}` regions of text nodes is
+// swapped for private-use placeholder chars: the region then contains no
+// whitespace, so prettier's fill treats it as one unbreakable word. Each
+// whitespace char maps to a distinct placeholder, so restoring the printed doc
+// is byte-exact (tabs/newlines inside bindings survive). The placeholder chars
+// are not whitespace for any of prettier's splitters.
+// ---------------------------------------------------------------------------
+const WS_TO_PLACEHOLDER = new Map([
+  [" ", "\uE000"],
+  ["\t", "\uE001"],
+  ["\n", "\uE002"],
+  ["\r", "\uE003"],
+  ["\f", "\uE004"],
+  ["\v", "\uE005"],
+]);
+const PLACEHOLDER_TO_WS = new Map(
+  Array.from(WS_TO_PLACEHOLDER, ([ws, ph]) => [ph, ws]),
+);
+const PLACEHOLDER_RE = /[\uE000-\uE005]/g;
+const PLACEHOLDER_TEST = /[\uE000-\uE005]/;
+
+// Index of the `}` closing the `{` at `start`, honouring quotes, nested braces
+// and template-literal `${…}` interpolations. -1 when unbalanced.
+function findCloseBrace(s, start) {
+  const n = s.length;
+  let i = start;
+  let depth = 0;
+  let mode = "code"; // code | sq | dq | tpl
+  const tplStack = []; // brace depth at which each open `${` started
+  while (i < n) {
+    const c = s[i];
+    if (mode === "sq" || mode === "dq") {
+      const q = mode === "sq" ? "'" : '"';
+      if (c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (c === q) mode = "code";
+      i++;
+      continue;
+    }
+    if (mode === "tpl") {
+      if (c === "\\") {
+        i += 2;
+        continue;
+      }
+      if (c === "`") {
+        mode = "code";
+        i++;
+        continue;
+      }
+      if (c === "$" && s[i + 1] === "{") {
+        tplStack.push(depth);
+        depth++;
+        mode = "code";
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (c === "'") {
+      mode = "sq";
+      i++;
+      continue;
+    }
+    if (c === '"') {
+      mode = "dq";
+      i++;
+      continue;
+    }
+    if (c === "`") {
+      mode = "tpl";
+      i++;
+      continue;
+    }
+    if (c === "{") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (c === "}") {
+      depth--;
+      i++;
+      if (depth === 0) return i - 1;
+      if (tplStack.length && tplStack[tplStack.length - 1] === depth) {
+        tplStack.pop();
+        mode = "tpl";
+      }
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
+// Replace whitespace inside every balanced `{...}` with placeholders.
+function protectBraceWhitespace(value) {
+  if (value.indexOf("{") === -1) return value;
+  let out = "";
+  let i = 0;
+  const n = value.length;
+  while (i < n) {
+    if (value[i] !== "{") {
+      out += value[i++];
+      continue;
+    }
+    const close = findCloseBrace(value, i);
+    if (close === -1) {
+      out += value[i++]; // unbalanced `{`: leave it for the compiler to judge
+      continue;
+    }
+    out += value
+      .slice(i, close + 1)
+      .replace(/\s/g, (c) => WS_TO_PLACEHOLDER.get(c) || c);
+    i = close + 1;
+  }
+  return out;
+}
+
+function restorePlaceholders(str) {
+  return str.replace(PLACEHOLDER_RE, (c) => PLACEHOLDER_TO_WS.get(c));
+}
+
+// Walk a printer doc and put the real whitespace back into every string.
+function restoreDoc(doc) {
+  if (typeof doc === "string") {
+    return PLACEHOLDER_TEST.test(doc) ? restorePlaceholders(doc) : doc;
+  }
+  if (Array.isArray(doc)) {
+    let changed = false;
+    const out = doc.map((part) => {
+      const restored = restoreDoc(part);
+      if (restored !== part) changed = true;
+      return restored;
+    });
+    return changed ? out : doc;
+  }
+  if (doc && typeof doc === "object") {
+    let changed = false;
+    const out = {};
+    for (const key of Object.keys(doc)) {
+      const restored = restoreDoc(doc[key]);
+      if (restored !== doc[key]) changed = true;
+      out[key] = restored;
+    }
+    return changed ? out : doc;
+  }
+  return doc;
+}
+
+// Protect text nodes (skipping raw-text elements, whose content is code/CSS
+// printed verbatim or embedded — placeholders must never reach them).
+function protectTextNodes(node, parent, seen) {
+  if (!node || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) protectTextNodes(item, parent, seen);
+    return;
+  }
+  const rawParent =
+    parent &&
+    parent.kind === "element" &&
+    (RAW_TEXT_TAGS.has(parent.name) || parent.name === "norsa:script");
+  if (!rawParent && node.kind === "text" && typeof node.value === "string") {
+    const protectedValue = protectBraceWhitespace(node.value);
+    if (protectedValue !== node.value) node.value = protectedValue;
+  }
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (value && typeof value === "object") protectTextNodes(value, node, seen);
+  }
+}
+
+// Exact source of every attribute, sliced from the masked text (masking only
+// ever rewrites tag names, so attribute bytes are identical to the input, and
+// the parser's offsets are masked offsets). Needed at print time because
+// `originalText` offsets drift after length-changing masks like
+// <norsa:script> → <script>.
+const attributeSource = new WeakMap();
+
+function stashAttributeSources(node, masked, seen) {
+  if (!node || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) stashAttributeSources(item, masked, seen);
+    return;
+  }
+  if (node.kind === "attribute" && node.sourceSpan) {
+    attributeSource.set(
+      node,
+      masked.slice(node.sourceSpan.start.offset, node.sourceSpan.end.offset),
+    );
+  }
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (value && typeof value === "object")
+      stashAttributeSources(value, masked, seen);
+  }
+}
+
+// `onclick={handler}` (and every other on* attribute holding a `{...}`
+// expression): prettier's HTML printer embeds the value as a babel *block
+// statement*, reformatting it to `"{\n  handler;\n}"`. Norsa compiles
+// `on*` single-expression values to `() => (…)`, and a statement list in
+// parentheses is a syntax error that kills the whole page script — so these
+// attributes are printed byte-for-byte from the source instead.
+function isProtectedAttribute(node) {
+  if (!node || node.kind !== "attribute") return false;
+  if (typeof node.name !== "string" || !/^on/i.test(node.name)) return false;
+  return typeof node.value === "string" && node.value.trimStart().startsWith("{");
+}
+
 // Exact content bytes of each <norsa:script>, captured at parse time. At
 // print time they are unrecoverable: the base printer's `preprocess` trims
 // the raw text child (boundary newlines/indentation), and the source spans
@@ -247,6 +467,8 @@ const norsaParser = {
     const ast = await html.parsers.html.parse(masked, options);
     restoreNames(ast, reverse, new Set());
     stashScriptContent(ast, new Set());
+    stashAttributeSources(ast, masked, new Set());
+    protectTextNodes(ast, null, new Set());
     return ast;
   },
 };
@@ -298,14 +520,44 @@ const basePrinter = html.printers.html;
 const norsaPrinter = {
   ...basePrinter,
   embed(path, options) {
+    const node = path.getValue();
     // Never let the embedded-language rules touch <norsa:script>: the print
     // path below always emits its content verbatim.
-    if (isNorsaScript(path.getValue())) return undefined;
+    if (isNorsaScript(node)) return undefined;
+    // on* attributes holding `{…}` and text nodes with protected bindings are
+    // printed by our own print() paths below — skip the base embed for them.
+    if (isProtectedAttribute(node)) return undefined;
+    if (
+      node &&
+      node.kind === "text" &&
+      typeof node.value === "string" &&
+      PLACEHOLDER_TEST.test(node.value)
+    ) {
+      return undefined;
+    }
     return basePrinter.embed ? basePrinter.embed(path, options) : undefined;
   },
   print(path, options, ...rest) {
-    if (isNorsaScript(path.getValue())) return printNorsaScript(path.getValue(), options);
-    return basePrinter.print(path, options, ...rest);
+    const node = path.getValue();
+    if (isNorsaScript(node)) return printNorsaScript(node, options);
+    if (isProtectedAttribute(node)) {
+      const source = attributeSource.get(node);
+      if (source != null) return source;
+      // Attribute synthesised during preprocess (no source span): rebuild it.
+      const value = node.value;
+      return node.name + "=" + (/\s/.test(value) ? JSON.stringify(value) : value);
+    }
+    const doc = basePrinter.print(path, options, ...rest);
+    if (
+      node &&
+      node.kind === "text" &&
+      typeof node.value === "string" &&
+      PLACEHOLDER_TEST.test(node.value)
+    ) {
+      // Put the real whitespace back into the unbreakable words.
+      return restoreDoc(doc);
+    }
+    return doc;
   },
 };
 

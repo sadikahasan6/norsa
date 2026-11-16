@@ -1,3 +1,9 @@
+//! Build graph for the Norsa toolchain.
+//!
+//! This file defines the Zig executable, the reusable `ns` module, the test
+//! targets, and the install/run steps used to build and verify the framework.
+//! It is the entry point for `zig build`, `zig build run`, and `zig build test`.
+
 const std = @import("std");
 
 // Although this function looks imperative, it does not perform the build

@@ -1,3 +1,9 @@
+//! Command-line entry point for Norsa.
+//!
+//! This module parses user commands, handles `ns dev`, `ns init`, and `ns
+//! version`, resolves configuration such as `PORT`, and starts the local
+//! development server used to serve `.nsn` pages and static assets.
+
 const std = @import("std");
 const Io = std.Io;
 const build_options = @import("build_options");
@@ -50,6 +56,28 @@ fn parsePort(value: []const u8) !u16 {
     return port;
 }
 
+fn parseDevPortArgs(args: []const []const u8) !?u16 {
+    var selected_port: ?u16 = null;
+    var index: usize = 0;
+    while (index < args.len) : (index += 1) {
+        const argument = args[index];
+        var value: []const u8 = undefined;
+        if (std.mem.eql(u8, argument, "--port") or std.mem.eql(u8, argument, "-p")) {
+            index += 1;
+            if (index >= args.len) return error.MissingPort;
+            value = args[index];
+        } else if (std.mem.startsWith(u8, argument, "--port=")) {
+            value = argument["--port=".len..];
+        } else {
+            return error.UnknownDevOption;
+        }
+
+        if (selected_port != null) return error.DuplicatePortOption;
+        selected_port = try parsePort(value);
+    }
+    return selected_port;
+}
+
 fn readEnvFilePort(io: std.Io, allocator: std.mem.Allocator) !?u16 {
     const cwd = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd);
@@ -86,7 +114,9 @@ fn readEnvPathPort(io: std.Io, allocator: std.mem.Allocator, directory: []const 
     return null;
 }
 
-fn resolvePort(init: std.process.Init, io: std.Io) !u16 {
+fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
+    if (cli_port) |port| return port;
+
     if (init.minimal.environ.getPosix("PORT")) |raw| {
         return parsePort(raw);
     }
@@ -119,8 +149,9 @@ fn printHelp() !void {
 fn printDevHelp() !void {
     std.debug.print(
         "\x1b[32mStart the Norsa development server.\x1b[0m\n" ++
-            "Usage: ns dev [flags]\n" ++
+            "Usage: ns dev [--port <port>]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
+            "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
             "  --help, -h    Show help for the dev command\n",
         .{},
     );
@@ -149,11 +180,22 @@ pub fn run(init: std.process.Init) !void {
         return;
     }
     if (std.mem.eql(u8, first_arg, "dev")) {
-        const next_arg = args_it.next();
-        if (next_arg) |flag| {
-            if (std.mem.eql(u8, flag, "--help") or std.mem.eql(u8, flag, "-h")) return printDevHelp();
+        var dev_args: std.ArrayList([]const u8) = .empty;
+        defer dev_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try dev_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printDevHelp();
         }
-        return dev(init);
+        const cli_port = parseDevPortArgs(dev_args.items) catch |err| {
+            switch (err) {
+                error.MissingPort => std.debug.print("Missing port value. Usage: ns dev [--port <port>]\n", .{}),
+                error.InvalidPort => std.debug.print("Invalid port. Use a number from 1 to 65535.\n", .{}),
+                error.DuplicatePortOption => std.debug.print("Specify the port only once.\n", .{}),
+                else => std.debug.print("Unknown dev option. Usage: ns dev [--port <port>]\n", .{}),
+            }
+            std.process.exit(2);
+        };
+        return dev(init, cli_port);
     }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next();
@@ -218,10 +260,10 @@ fn reportPortInUse(port: u16, conflict: ?port_owner.Conflict) noreturn {
     std.process.exit(1);
 }
 
-fn dev(init: std.process.Init) !void {
+fn dev(init: std.process.Init, cli_port: ?u16) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
-    const port = try resolvePort(init, io);
+    const port = try resolvePort(init, io, cli_port);
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
         std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
@@ -368,4 +410,18 @@ test "parse port accepts default values" {
 test "parse port rejects invalid values" {
     try std.testing.expectError(error.InvalidPort, parsePort("0"));
     try std.testing.expectError(error.InvalidPort, parsePort("abc"));
+}
+
+test "dev port option accepts long, short and equals forms" {
+    try std.testing.expectEqual(@as(?u16, 3000), try parseDevPortArgs(&.{ "--port", "3000" }));
+    try std.testing.expectEqual(@as(?u16, 4000), try parseDevPortArgs(&.{ "-p", "4000" }));
+    try std.testing.expectEqual(@as(?u16, 5000), try parseDevPortArgs(&.{"--port=5000"}));
+    try std.testing.expectEqual(@as(?u16, null), try parseDevPortArgs(&.{}));
+}
+
+test "dev port option rejects missing, duplicate and unknown arguments" {
+    try std.testing.expectError(error.MissingPort, parseDevPortArgs(&.{"--port"}));
+    try std.testing.expectError(error.DuplicatePortOption, parseDevPortArgs(&.{ "--port", "3000", "-p", "4000" }));
+    try std.testing.expectError(error.UnknownDevOption, parseDevPortArgs(&.{"--host"}));
+    try std.testing.expectError(error.InvalidPort, parseDevPortArgs(&.{ "--port", "0" }));
 }

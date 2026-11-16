@@ -1,3 +1,9 @@
+//! Request routing for Norsa pages and static assets.
+//!
+//! The router translates incoming URLs into source files under `src/pages` and
+//! `public/`, then composes the final HTML document by combining the page,
+//! layout, and generated stylesheet output before responding to the client.
+
 const std = @import("std");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
