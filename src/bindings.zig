@@ -6,6 +6,7 @@
 //!   * `attr="a{expr}b"`             → `data-n-a` marker, attribute recomputed
 //!   * `onclick={handler}`           → `data-n-e` marker + addEventListener
 //!   * `{#if cond} … {:else} … {/if}` → `<span data-n-i>` wrappers toggled
+//!   * `{#each list as item} … {/each}` → `<template>` cloned per item
 //!   * `<title>{expr}</title>`       → `data-n-tt` marker (RCDATA: no inner markup)
 //!
 //! Content inside `<script>`, `<style>`, `<textarea>` and HTML comments is
@@ -40,7 +41,8 @@ pub fn compileAlloc(allocator: Allocator, source: []const u8, next_id: *usize) !
 pub const runtime_js =
     \\const __n = (() => {
     \\const cache = new Map();
-    \\const texts = [], attrs = [], events = [], chains = [], titles = [];
+    \\let texts = [], attrs = [], chains = [], titles = [], loops = [];
+    \\let scope = null;
     \\const lookup = (attr, id) => {
     \\const key = attr + '=' + id;
     \\if (cache.has(key)) return cache.get(key);
@@ -68,7 +70,36 @@ pub const runtime_js =
     \\}
     \\el.setAttribute(item.name, join(item.parts));
     \\};
+    \\const owns = (item, id) => item.scope !== null && item.scope.indexOf(id) >= 0;
+    \\const dropScope = (id) => {
+    \\for (const item of texts) if (owns(item, id)) cache.delete('data-n-t=' + item.id);
+    \\for (const item of attrs) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
+    \\for (const item of titles) if (owns(item, id)) cache.delete('data-n-tt=' + item.id);
+    \\for (const item of chains) if (owns(item, id)) for (let i = 0; i < item.conds.length; i++) cache.delete('data-n-i=' + item.id + '.' + i);
+    \\texts = texts.filter((item) => !owns(item, id));
+    \\attrs = attrs.filter((item) => !owns(item, id));
+    \\titles = titles.filter((item) => !owns(item, id));
+    \\chains = chains.filter((item) => !owns(item, id));
+    \\for (const loop of loops) if (owns(loop, id)) loop.alive = false;
+    \\loops = loops.filter((item) => !owns(item, id));
+    \\};
+    \\const MARKERS = ['data-n-t', 'data-n-tt', 'data-n-a', 'data-n-e', 'data-n-i', 'data-n-each'];
+    \\const rewriteIds = (root, prefix) => {
+    \\const walk = (node) => {
+    \\if (node.nodeType === 1) {
+    \\for (const name of MARKERS) {
+    \\if (!node.hasAttribute(name)) continue;
+    \\let out = '';
+    \\for (const token of node.getAttribute(name).split(' ')) if (token) out += (out ? ' ' : '') + prefix + token;
+    \\node.setAttribute(name, out);
+    \\}
+    \\}
+    \\for (const child of node.childNodes) walk(child);
+    \\};
+    \\walk(root);
+    \\};
     \\const flush = () => {
+    \\for (const loop of loops.slice()) loop.check();
     \\for (const chain of chains) {
     \\let active = -1;
     \\for (let i = 0; i < chain.conds.length && active < 0; i++) {
@@ -85,11 +116,11 @@ pub const runtime_js =
     \\for (const item of texts) applyText(item);
     \\};
     \\return {
-    \\text: (id, fn) => texts.push({ id: id, fn: fn }),
-    \\title: (id, parts) => titles.push({ id: id, parts: parts }),
-    \\attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts }),
+    \\text: (id, fn) => texts.push({ id: id, fn: fn, scope: scope }),
+    \\title: (id, parts) => titles.push({ id: id, parts: parts, scope: scope }),
+    \\attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts, scope: scope }),
     \\ev: (id, name, get) => {
-    \\const el = lookup('data-n-e', id);
+    \\const el = document.querySelector('[data-n-e~="' + id + '"]');
     \\if (!el) return;
     \\el.addEventListener(name, (event) => {
     \\let result;
@@ -102,7 +133,46 @@ pub const runtime_js =
     \\if (result && typeof result.then === 'function') result.then(flush, function () {});
     \\});
     \\},
-    \\chain: (id, conds) => chains.push({ id: id, conds: conds }),
+    \\chain: (id, conds) => chains.push({ id: id, conds: conds, scope: scope }),
+    \\each: (id, getItems, factory) => {
+    \\const loop = { id: id, getItems: getItems, factory: factory, scope: scope, alive: true, prevRaw: undefined, prevIds: null };
+    \\loop.check = function () {
+    \\if (!this.alive) return;
+    \\const raw = this.getItems();
+    \\const list = raw == null ? [] : (Array.isArray(raw) ? raw : Array.from(raw));
+    \\if (this.prevIds !== null && this.prevRaw === raw && this.prevIds.length === list.length) {
+    \\let same = true;
+    \\for (let i = 0; i < this.prevIds.length; i++) if (this.prevIds[i] !== list[i]) { same = false; break; }
+    \\if (same) return;
+    \\}
+    \\this.render(list, raw);
+    \\};
+    \\loop.render = function (list, raw) {
+    \\dropScope(this.id);
+    \\const anchor = document.querySelector('[data-n-each~="' + this.id + '"]');
+    \\if (!anchor) return;
+    \\let tpl = null;
+    \\for (const child of anchor.children) if (child.tagName === 'TEMPLATE') { tpl = child; break; }
+    \\if (!tpl) return;
+    \\for (const node of Array.from(anchor.childNodes)) if (node !== tpl) anchor.removeChild(node);
+    \\const parentScope = scope;
+    \\scope = parentScope === null ? [this.id] : parentScope.concat(this.id);
+    \\try {
+    \\for (let i = 0; i < list.length; i++) {
+    \\const clone = tpl.content.cloneNode(true);
+    \\rewriteIds(clone, this.id + '_' + i + '.');
+    \\anchor.appendChild(clone);
+    \\}
+    \\for (let i = 0; i < list.length; i++) this.factory(this.id + '_' + i + '.', list[i], i);
+    \\} finally {
+    \\scope = parentScope;
+    \\}
+    \\this.prevRaw = raw;
+    \\this.prevIds = list.slice();
+    \\};
+    \\loops.push(loop);
+    \\loop.check();
+    \\},
     \\flush: flush,
     \\};
     \\})();
@@ -127,6 +197,9 @@ const Compiler = struct {
     js: std.ArrayList(u8) = .empty,
     next_id: *usize,
     blocks: std.ArrayList(Block) = .empty,
+    /// True while compiling inside a `{#each}` body: emitted ids must be
+    /// prefixed with the runtime `prefix` parameter of the loop factory.
+    each_prefix: bool = false,
 
     fn run(self: *Compiler, source: []const u8) !void {
         var i: usize = 0;
@@ -156,6 +229,14 @@ const Compiler = struct {
     fn emitJs(self: *Compiler, comptime fmt: []const u8, args: anytype) !void {
         const text = try std.fmt.allocPrint(self.a, fmt, args);
         try self.js.appendSlice(self.a, text);
+    }
+
+    /// How an id is written into the runtime JavaScript: plain at the top
+    /// level, prefixed with the loop factory's `prefix` inside a `{#each}` body
+    /// so every cloned instance registers its own markers.
+    fn jsId(self: *Compiler, id: []const u8) ![]const u8 {
+        if (self.each_prefix) return std.fmt.allocPrint(self.a, "prefix + '{s}'", .{id});
+        return std.fmt.allocPrint(self.a, "'{s}'", .{id});
     }
 
     // ── `{ … }` handling ──
@@ -190,9 +271,61 @@ const Compiler = struct {
             try self.endChain();
             return start + "{/if}".len;
         }
+        if (startsWithAscii(source[start..], "{#each")) {
+            if (start + "{#each".len >= source.len or !std.ascii.isWhitespace(source[start + "{#each".len]))
+                return self.textBinding(source, start);
+            const parsed = try readExpr(source, start);
+            const header = std.mem.trim(u8, parsed.inner["{#each".len - 1 ..], " \t\r\n");
+            const sep = std.mem.lastIndexOf(u8, header, " as ") orelse return error.MissingEachBinding;
+            const expr = std.mem.trim(u8, header[0..sep], " \t\r\n");
+            const ident = std.mem.trim(u8, header[sep + " as ".len ..], " \t\r\n");
+            if (expr.len == 0) return error.MissingEachBinding;
+            if (!isJsIdent(ident)) return error.BadEachBinding;
+            const id = try self.nextId('L');
+            try self.emit("<span data-n-each=\"{s}\" style=\"display:contents\"><template>", .{id});
+            const saved_html = self.html;
+            const saved_js = self.js;
+            const saved_prefix = self.each_prefix;
+            self.html = .empty;
+            self.js = .empty;
+            self.each_prefix = true;
+            const body_end = try self.runEachBody(source, parsed.end);
+            const body_html = self.html;
+            const body_js = self.js;
+            self.html = saved_html;
+            self.js = saved_js;
+            self.each_prefix = saved_prefix;
+            try self.html.appendSlice(self.a, body_html.items);
+            try self.html.appendSlice(self.a, "</template></span>");
+            try self.emitJs("__n.each({s}, () => ({s}), (prefix, {s}, __ni) => {{\n", .{ try self.jsId(id), expr, ident });
+            try self.js.appendSlice(self.a, body_js.items);
+            try self.js.appendSlice(self.a, "});\n");
+            return body_end;
+        }
         if (start + 1 < source.len and (source[start + 1] == '#' or source[start + 1] == ':' or source[start + 1] == '/'))
             return error.UnsupportedBlock;
         return self.textBinding(source, start);
+    }
+
+    /// Compiles the body of a `{#each}` up to its matching `{/each}`, into the
+    /// swapped-out html/js buffers. Nested `{#each}` blocks recurse through
+    /// `braceAt` and consume their own closer. The error set is explicit
+    /// (`anyerror`) to break the inference cycle with `braceAt`.
+    fn runEachBody(self: *Compiler, source: []const u8, start: usize) anyerror!usize {
+        var i = start;
+        while (i < source.len) {
+            const c = source[i];
+            if (c == '<') {
+                i = try self.tagAt(source, i);
+            } else if (c == '{') {
+                if (startsWithAscii(source[i..], "{/each}")) return i + "{/each}".len;
+                i = try self.braceAt(source, i);
+            } else {
+                try self.html.append(self.a, c);
+                i += 1;
+            }
+        }
+        return error.UnclosedEach;
     }
 
     fn textBinding(self: *Compiler, source: []const u8, start: usize) !usize {
@@ -203,7 +336,7 @@ const Compiler = struct {
         }
         const id = try self.nextId('t');
         try self.emit("<span data-n-t=\"{s}\"></span>", .{id});
-        try self.emitJs("__n.text('{s}', () => ({s}));\n", .{ id, parsed.inner });
+        try self.emitJs("__n.text({s}, () => ({s}));\n", .{ try self.jsId(id), parsed.inner });
         return parsed.end;
     }
 
@@ -225,7 +358,7 @@ const Compiler = struct {
     fn endChain(self: *Compiler) !void {
         const block = try self.currentBlock();
         try self.html.appendSlice(self.a, "</span>");
-        try self.emitJs("__n.chain('{s}', [", .{block.id});
+        try self.emitJs("__n.chain({s}, [", .{try self.jsId(block.id)});
         for (block.conds.items, 0..) |condition, index| {
             if (index > 0) try self.js.append(self.a, ',');
             if (condition) |expr|
@@ -293,7 +426,7 @@ const Compiler = struct {
             .literal => try self.html.appendSlice(self.a, part.literal),
             .expression => {},
         };
-        try self.emitJs("__n.title('{s}', ", .{id});
+        try self.emitJs("__n.title({s}, ", .{try self.jsId(id)});
         try self.appendPartsJs(parts);
         try self.js.appendSlice(self.a, ");\n");
         try self.html.appendSlice(self.a, source[close_start..close_end]);
@@ -336,13 +469,13 @@ const Compiler = struct {
                 const event_name = try self.a.alloc(u8, attr.name.len - 2);
                 for (attr.name[2..], 0..) |c, index| event_name[index] = std.ascii.toLower(c);
                 try marker_events.append(self.a, id);
-                try self.emitJs("__n.ev('{s}', '{s}', () => ({s}));\n", .{ id, event_name, value[1 .. value.len - 1] });
+                try self.emitJs("__n.ev({s}, '{s}', () => ({s}));\n", .{ try self.jsId(id), event_name, value[1 .. value.len - 1] });
                 continue;
             }
             const parts = try self.parseParts(value);
             const id = try self.nextId('a');
             try marker_attrs.append(self.a, id);
-            try self.emitJs("__n.attr('{s}', ", .{id});
+            try self.emitJs("__n.attr({s}, ", .{try self.jsId(id)});
             try appendJsonString(self.a, &self.js, attr.name);
             try self.js.appendSlice(self.a, ", ");
             try self.appendPartsJs(parts);
@@ -608,6 +741,15 @@ fn isSingleExpression(value: []const u8) bool {
     return parsed.end == value.len;
 }
 
+fn isJsIdent(name: []const u8) bool {
+    if (name.len == 0) return false;
+    if (!std.ascii.isAlphabetic(name[0]) and name[0] != '_' and name[0] != '$') return false;
+    for (name[1..]) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '$') return false;
+    }
+    return true;
+}
+
 fn isRawElement(name: []const u8) bool {
     return std.ascii.eqlIgnoreCase(name, "script") or
         std.ascii.eqlIgnoreCase(name, "style") or
@@ -750,10 +892,49 @@ test "title bindings set the document title from parts" {
     try std.testing.expectEqualStrings("__n.title('T1', [\"Home - \",() => (title)]);\n", compiled.js);
 }
 
+test "each blocks compile into a template cloned by a runtime loop" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "{#each users as user}<li>{user.name}</li>{/each}", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings(
+        "<span data-n-each=\"L1\" style=\"display:contents\"><template><li><span data-n-t=\"t2\"></span></li></template></span>",
+        compiled.html,
+    );
+    try std.testing.expectEqualStrings(
+        "__n.each('L1', () => (users), (prefix, user, __ni) => {\n__n.text(prefix + 't2', () => (user.name));\n});\n",
+        compiled.js,
+    );
+}
+
+test "nested each blocks and conditionals prefix their markers" {
+    var counter: usize = 0;
+    const source = "{#each rows as row}{#each row.cells as cell}{#if cell.ok}{cell.v}{/if}{/each}{/each}";
+    const compiled = try compileAlloc(std.testing.allocator, source, &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.each(prefix + 'L2', () => (row.cells)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.text(prefix + 't4', () => (cell.v))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.chain(prefix + 'c3', [() => (cell.ok)])") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "<template><span data-n-each=\"L2\"") != null);
+}
+
+test "event handlers inside an each body target the cloned prefix" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "{#each items as item}<button onclick={item.go}>x</button>{/each}", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "<template><button data-n-e=\"e2\">x</button></template>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev(prefix + 'e2', 'click', () => (item.go));") != null);
+}
+
 test "unbalanced bindings are rejected" {
     var counter: usize = 0;
     try std.testing.expectError(error.UnclosedBinding, compileAlloc(std.testing.allocator, "<p>{value</p>", &counter));
     try std.testing.expectError(error.NoOpenIf, compileAlloc(std.testing.allocator, "{/if}", &counter));
     try std.testing.expectError(error.ElseAfterElse, compileAlloc(std.testing.allocator, "{#if a}{:else}{:else}{/if}", &counter));
-    try std.testing.expectError(error.UnsupportedBlock, compileAlloc(std.testing.allocator, "{#each items}{/each}", &counter));
+    try std.testing.expectError(error.UnsupportedBlock, compileAlloc(std.testing.allocator, "{/each}", &counter));
+    try std.testing.expectError(error.MissingEachBinding, compileAlloc(std.testing.allocator, "{#each items}{/each}", &counter));
+    try std.testing.expectError(error.BadEachBinding, compileAlloc(std.testing.allocator, "{#each items as 1x}{/each}", &counter));
+    try std.testing.expectError(error.UnclosedEach, compileAlloc(std.testing.allocator, "{#each items as item}", &counter));
 }

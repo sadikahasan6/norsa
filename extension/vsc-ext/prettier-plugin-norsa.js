@@ -24,6 +24,13 @@ function loadHtmlPlugin() {
 
 const html = loadHtmlPlugin();
 
+// Doc builders for printing <norsa:script> content byte-for-byte.
+const docModule = require("prettier/doc");
+const docBuilders = docModule.builders || docModule;
+const literalline = docBuilders.literalline;
+const joinDocs = docBuilders.join;
+const dedentToRoot = docBuilders.dedentToRoot || ((doc) => doc);
+
 // Content of these elements is not markup: never mask inside them.
 const RAW_TEXT_TAGS = new Set([
   "script",
@@ -118,7 +125,15 @@ function maskSource(text) {
     if (needsMask(name)) {
       let mask = table.get(name);
       if (!mask) {
-        mask = makeMask(name.length);
+        // <norsa:script> masks to the real <script> tag (when free) so the
+        // parser treats its content as raw text and the printer formats it
+        // with the embedded JS rules (verbatim when it is not parseable JS,
+        // e.g. Norsa's `fn` declarations) instead of reflowing it as markup.
+        if (name.toLowerCase() === "norsa:script" && !present.has("script") && !reverse.has("script")) {
+          mask = "script";
+        } else {
+          mask = makeMask(name.length);
+        }
         table.set(name, mask);
         reverse.set(mask, name);
       }
@@ -148,9 +163,10 @@ function maskSource(text) {
     i = j + 1;
     if (j >= n) break; // unterminated tag: emit the rest as-is below
 
-    // Skip raw-text content (only for genuinely raw tags, not masked lookalikes
-    // like a <Script> component, which the parser sees as a normal element).
-    if (!isClose && replacement === name && RAW_TEXT_TAGS.has(name.toLowerCase())) {
+    // Skip raw-text content when the tag the parser will see is raw
+    // (<script>, <style>, … — including <norsa:script> masked to <script>).
+    // Masked lookalikes like <Script> (mask q0) are never raw.
+    if (!isClose && RAW_TEXT_TAGS.has(replacement.toLowerCase())) {
       if (name.toLowerCase() === "plaintext") {
         i = n;
         segStart = n;
@@ -191,13 +207,105 @@ function restoreNames(node, reverse, seen) {
   }
 }
 
+function isNorsaScript(node) {
+  return !!node && node.kind === "element" && node.name === "norsa:script";
+}
+
+// Exact content bytes of each <norsa:script>, captured at parse time. At
+// print time they are unrecoverable: the base printer's `preprocess` trims
+// the raw text child (boundary newlines/indentation), and the source spans
+// point into the MASKED text, so slicing originalText with them starts
+// inside the tag name. Element identity survives preprocess, so a WeakMap
+// keyed by the node is a safe place for the bytes.
+const scriptContent = new WeakMap();
+
+function stashScriptContent(node, seen) {
+  if (!node || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) stashScriptContent(item, seen);
+    return;
+  }
+  if (isNorsaScript(node) && Array.isArray(node.children)) {
+    // At parse time the raw text child holds the source between the tags
+    // byte-for-byte (raw text is never masked and never entity-decoded).
+    scriptContent.set(
+      node,
+      node.children.map((child) => (child.value == null ? "" : child.value)).join(""),
+    );
+  }
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (value && typeof value === "object") stashScriptContent(value, seen);
+  }
+}
+
 const norsaParser = {
   ...html.parsers.html,
   parse: async (text, options) => {
     const { masked, reverse } = maskSource(text);
     const ast = await html.parsers.html.parse(masked, options);
     restoreNames(ast, reverse, new Set());
+    stashScriptContent(ast, new Set());
     return ast;
+  },
+};
+
+// Prints <norsa:script> verbatim: open tag, original content (byte-for-byte,
+// line breaks included), close tag. Prettier's HTML printer would otherwise
+// reflow the JS as markup — joining and hard-wrapping lines, which can split
+// `fn name()` or `return` across lines and corrupt the script.
+function printNorsaScript(node, options) {
+  const parts = ["<" + node.name];
+  for (const attr of node.attrs || []) {
+    parts.push(" " + attr.name);
+    if (attr.value != null && attr.value !== "") {
+      parts.push('="' + String(attr.value).replace(/"/g, "&quot;") + '"');
+    }
+  }
+  if (node.isSelfClosing) {
+    parts.push(" />");
+    return parts;
+  }
+  parts.push(">");
+  // Prefer the bytes stashed at parse time: preprocess trims the raw text
+  // child, and the spans point into the masked text (offsets drift by the
+  // mask length difference), so neither is reliable at print time.
+  let content = scriptContent.get(node);
+  if (content == null) {
+    content = "";
+    if (Array.isArray(node.children)) {
+      content = node.children
+        .map((child) => (child.value == null ? "" : child.value))
+        .join("");
+    } else if (node.startSourceSpan && node.endSourceSpan && options.originalText) {
+      content = options.originalText.slice(
+        node.startSourceSpan.end.offset,
+        node.endSourceSpan.start.offset,
+      );
+    }
+  }
+  if (content !== "") {
+    // dedentToRoot keeps every line at its original column regardless of the
+    // element's own indentation, so reformatting is idempotent.
+    parts.push(dedentToRoot(joinDocs(literalline, content.split("\n"))));
+  }
+  parts.push("</" + node.name + ">");
+  return parts;
+}
+
+const basePrinter = html.printers.html;
+const norsaPrinter = {
+  ...basePrinter,
+  embed(path, options) {
+    // Never let the embedded-language rules touch <norsa:script>: the print
+    // path below always emits its content verbatim.
+    if (isNorsaScript(path.getValue())) return undefined;
+    return basePrinter.embed ? basePrinter.embed(path, options) : undefined;
+  },
+  print(path, options, ...rest) {
+    if (isNorsaScript(path.getValue())) return printNorsaScript(path.getValue(), options);
+    return basePrinter.print(path, options, ...rest);
   },
 };
 
@@ -210,4 +318,6 @@ module.exports = {
     },
   ],
   parsers: { norsa: norsaParser },
+  // Selected by prettier because it belongs to the same plugin as the parser.
+  printers: { html: norsaPrinter },
 };

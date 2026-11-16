@@ -3,6 +3,7 @@ const Io = std.Io;
 const build_options = @import("build_options");
 const router = @import("router.zig");
 const styles = @import("styles.zig");
+const port_owner = @import("port.zig");
 
 const default_port: u16 = 8080;
 
@@ -199,8 +200,27 @@ fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
     return true;
 }
 
+/// Names the process holding `port` (when it can be read) and stops the CLI.
+fn reportPortInUse(port: u16, conflict: ?port_owner.Conflict) noreturn {
+    if (conflict) |found| {
+        std.debug.print(
+            "\x1b[33mPort {d} is already in use by {s}.\x1b[0m\n" ++
+                "Stop that process, or change PORT in .env / export PORT=<another-port> to continue.\n",
+            .{ port, found.owner },
+        );
+        found.deinit();
+    } else {
+        std.debug.print(
+            "\x1b[33mPort {d} is already in use. Change PORT in .env or export PORT=<another-port> to continue.\x1b[0m\n",
+            .{port},
+        );
+    }
+    std.process.exit(1);
+}
+
 fn dev(init: std.process.Init) !void {
     const io = init.io;
+    const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io);
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
@@ -208,10 +228,22 @@ fn dev(init: std.process.Init) !void {
         return err;
     };
 
-    var server = address.listen(io, .{}) catch |err| {
+    // Refuse to share a port with a server that is already running. This check
+    // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
+    // so without it a second `ns dev` would bind successfully and both servers
+    // would silently split the traffic.
+    if (try port_owner.find(io, allocator, port)) |conflict| {
+        reportPortInUse(port, conflict);
+    }
+
+    // reuse_address lets the socket bind while the connections of a server that
+    // was just stopped with Ctrl+C are still in TIME_WAIT, so restarting right
+    // away works instead of failing for half a minute.
+    var server = address.listen(io, .{ .reuse_address = true }) catch |err| {
         if (err == error.AddressInUse) {
-            std.debug.print("\x1b[33mPort {d} is already in use. Change PORT in .env or export PORT=<another-port> to continue.\x1b[0m\n", .{port});
-            std.process.exit(1);
+            // A listener appeared between the check above and the bind (or /proc
+            // could not be read): look once more to name the process.
+            reportPortInUse(port, port_owner.find(io, allocator, port) catch null);
         }
         return err;
     };

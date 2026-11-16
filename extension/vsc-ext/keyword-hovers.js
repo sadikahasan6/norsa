@@ -3,7 +3,7 @@
 // Hover + completion documentation for Norsa keywords:
 //   * script declarations (let/const/fn) and JavaScript control flow inside
 //     <norsa:script>
-//   * template directives ({#if ...} {:else ...} {/if})
+//   * template directives ({#if ...} {:else ...} {/if}, {#each ...} {/each})
 //   * on* event attributes (onclick={handler})
 // Shared by the hover provider and the completion provider in extension.js.
 
@@ -132,6 +132,20 @@ const DIRECTIVES = {
     "**`{/if}`** — closes an `{#if}` block",
     "",
     "- Must match the number of open `{#if}` blocks (nesting allowed).",
+  ].join("\n"),
+  "#each": [
+    "**`{#each list as item}`** — template loop block",
+    "",
+    "Renders the markup once per element of `list` (a JavaScript expression, evaluated in the browser), binding each element to `item`.",
+    "",
+    "- The ` as item` binding is required: `{#each data.users as user}`.",
+    "- Close with `{/each}`; nesting is allowed, including `{#if}` blocks and event handlers inside the loop.",
+    "- Bindings inside the block (`{user.name}`) update per item on every flush.",
+  ].join("\n"),
+  "/each": [
+    "**`{/each}`** — closes a `{#each}` block",
+    "",
+    "- Must match the number of open `{#each}` blocks (nesting allowed).",
   ].join("\n"),
 };
 

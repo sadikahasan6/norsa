@@ -15,4 +15,5 @@ test {
     _ = @import("bindings.zig");
     _ = @import("script.zig");
     _ = @import("styles.zig");
+    _ = @import("port.zig");
 }

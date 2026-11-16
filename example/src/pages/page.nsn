@@ -22,7 +22,8 @@
             { name: "Alice", age: 25, email: "alice@example.com" }, 
             { name: "Bob", age: 30, email: "bob@example.com" } 
         ]
-    }</norsa:script>
+    }
+</norsa:script>
 
 <div class="p-18">
     <div class="py-8">

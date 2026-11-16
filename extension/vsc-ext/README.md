@@ -35,7 +35,7 @@ npm run publish:openvsx
 
 After the namespace exists, future releases only need `npm run publish:openvsx`. Bump the `version` in `package.json` before publishing each release. The token can be revoked from your Open VSX account settings when no longer needed.
 
-- Syntax highlighting for `.nsn` files: `<norsa:script>` JavaScript (`const`/`let`/`fn`), inline `onclick={handler}` expressions, `{#if}` directives, `{bindings}`, and normal-colored self-closing/component tags — plus snippets and file icons.
+- Syntax highlighting for `.nsn` files: `<norsa:script>` JavaScript (`const`/`let`/`fn`), inline `onclick={handler}` expressions, `{#if}`/`{#each}` directives, `{bindings}`, and normal-colored self-closing/component tags — plus snippets and file icons.
 - Utility-class completions and CSS details in `.nsn` and HTML files.
 - Tailwind CSS IntelliSense support for `.nsn` files when the Tailwind CSS IntelliSense extension is installed.
 - Hover descriptions for Norsa directives, components, and HTML elements.
