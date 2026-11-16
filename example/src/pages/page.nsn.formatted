@@ -46,7 +46,7 @@
       <Button
         variant="{open ? 'destructive' : 'default'}"
         size="md"
-        onclick="{toggleView;}"
+        onclick="{toggleView}"
       >
         {open ? 'Hide' : 'Show' }
       </Button>
@@ -56,7 +56,7 @@
       <Button
         variant="ghost"
         size="md"
-        onclick="{increment(1);}"
+        onclick="{increment(1)}"
       >
         Increase the count
       </Button>
