@@ -6,8 +6,8 @@
         open = !open;
     }
     let count_value = "Not started yet";
-    fn increment() {
-        count += 1;
+    fn increment(a) {
+        count += a;
         count_value = `Count: ${count}`;
     }
     fn test(a,b) {
@@ -42,7 +42,7 @@
             <Button variant="outline" size="icon">
                 <IconAdOff />
             </Button>
-            <Button variant="ghost" size="md" onclick={increment}>
+            <Button variant="ghost" size="md" onclick={increment(1)}>
                 Increase the count
             </Button>
         </div>
