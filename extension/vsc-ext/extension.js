@@ -91,9 +91,11 @@ function activate(context) {
  );
  for (const entry of NORSA_TAG_SNIPPETS) {
  if (!entry.prefix.startsWith(tagSnippet.typed)) continue;
- const item = new vscode.CompletionItem(entry.prefix, vscode.CompletionItemKind.Snippet);
+ const item = new vscode.CompletionItem(entry.label, vscode.CompletionItemKind.Snippet);
  item.detail = "Norsa tag";
- item.filterText = entry.prefix;
+ // The label carries the '<' that snippetRange replaces, so it doubles as a
+ // filterText that survives VS Code's fuzzy filter (see NORSA_TAG_SNIPPETS).
+ item.filterText = entry.label;
  item.insertText = new vscode.SnippetString(entry.body);
  item.range = snippetRange;
  item.sortText = "0" + entry.prefix;

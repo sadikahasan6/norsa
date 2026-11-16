@@ -204,10 +204,16 @@ function getTagDocumentation(name, templatePath) {
 // rather than only in the snippet file because the ':' in the prefix breaks
 // VS Code's word-boundary snippet matching (the typed word becomes 'head',
 // which never matches the 'norsa:head' prefix).
+//
+// `label` doubles as the item's `filterText`: the completion's range starts at
+// the '<' it swallows, and VS Code scores an item against the *whole* text its
+// range replaces (see CompletionModel._createCachedState) — every character of
+// '<norsa' has to occur in order inside filterText/label or the item is
+// dropped before it is ever shown. It also spells out exactly what is inserted.
 const NORSA_TAG_SNIPPETS = [
-  { prefix: "norsa:head", body: "<norsa:head>\n    $0\n</norsa:head>" },
-  { prefix: "norsa:script", body: "<norsa:script>\n    $0\n</norsa:script>" },
-  { prefix: "slot", body: "<slot />" },
+  { prefix: "norsa:head", label: "<norsa:head>", body: "<norsa:head>\n    $0\n</norsa:head>" },
+  { prefix: "norsa:script", label: "<norsa:script>", body: "<norsa:script>\n    $0\n</norsa:script>" },
+  { prefix: "slot", label: "<slot />", body: "<slot />" },
 ];
 
 /// The typed prefix before the cursor when it could become a Norsa tag
@@ -219,9 +225,13 @@ function getNorsaTagContext(linePrefix) {
   if (typed.length < 4) return null;
   if (!NORSA_TAG_SNIPPETS.some((entry) => entry.prefix.startsWith(typed))) return null;
   const wordStart = linePrefix.length - typed.length;
+  const before = wordStart > 0 ? linePrefix[wordStart - 1] : "";
+  // Inside a closing tag ('</norsa:s') these snippets would insert an opening
+  // tag right after the '/'; there is no closing-tag snippet, so offer nothing.
+  if (before === "/") return null;
   // Swallow a directly preceding '<' so '<norsa' + snippet yields
   // '<norsa:head>' instead of '<<norsa:head>'.
-  const start = wordStart > 0 && linePrefix[wordStart - 1] === "<" ? wordStart - 1 : wordStart;
+  const start = before === "<" ? wordStart - 1 : wordStart;
   return { typed, start };
 }
 

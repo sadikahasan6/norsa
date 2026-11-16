@@ -157,8 +157,14 @@ function getWordAt(text, offset) {
 function isInsideScript(text, offset) {
   const before = text.slice(0, offset).toLowerCase();
   const open = before.lastIndexOf("<norsa:script");
+  if (open === -1) return false;
+  // The opening tag must be closed ('<norsa:script>') — while it is still
+  // being typed the cursor is on a tag, not inside a script block, and
+  // keyword completions would hide the <norsa:script> snippet.
+  const openEnd = before.indexOf(">", open);
+  if (openEnd === -1) return false;
   const close = before.lastIndexOf("</norsa:script");
-  return open !== -1 && open > close;
+  return openEnd > close;
 }
 
 function getDirectiveAt(text, offset) {
