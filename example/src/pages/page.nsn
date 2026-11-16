@@ -10,6 +10,9 @@
         count += 1;
         count_value = `Count: ${count}`;
     }
+    fn test(a,b) {
+        return a + b;
+    }
     let user1 = {
         name: "John Doe",
         age: 30,
@@ -18,7 +21,8 @@
 </norsa:script>
 
 
-<div class="p-8">
+<div class="p-18">
+    
     <div class="py-8">
         <h1 class="text-3xl font-bold">Welcome to Norsa Framework</h1>
         <p class="mt-4 text-lg text-gray-700">
@@ -49,7 +53,7 @@
             </p>
         </div>
 
-
+        
         {#if open}
         <div class="py-3">
             <p class="text-md text-gray-600">
@@ -63,5 +67,5 @@
             </p>
         </div>
         {/if}
-    </div>
+    <div class="border rounded-xl bg-gray-100 p-5 shadow-2xl">Hello, Norsa! {test(25, 10)}</div>
 </div>

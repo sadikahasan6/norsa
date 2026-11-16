@@ -208,7 +208,7 @@ fn dev(init: std.process.Init) !void {
         return err;
     };
 
-    var server = address.listen(io, .{ .reuse_address = true }) catch |err| {
+    var server = address.listen(io, .{}) catch |err| {
         if (err == error.AddressInUse) {
             std.debug.print("\x1b[33mPort {d} is already in use. Change PORT in .env or export PORT=<another-port> to continue.\x1b[0m\n", .{port});
             std.process.exit(1);
