@@ -53,11 +53,7 @@
             <Button variant="outline" size="icon">
                 <IconAdOff />
             </Button>
-            <Button
-                variant="ghost"
-                size="md"
-                onclick="{increment(1)}"
-            >
+            <Button variant="ghost" size="md" onclick="{increment(1)}">
                 Increase the count
             </Button>
         </div>
