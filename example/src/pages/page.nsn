@@ -1,7 +1,7 @@
 <norsa:script>
     const value = "Hello, Norsa!";
-    let count = 0; 
-    let open = false; 
+    let count = 0;
+    let open = false;
     fn toggleView() {
         open = !open;
     }
@@ -10,19 +10,20 @@
         count += a;
         count_value = `Count: ${count}`;
     }
-    fn test(a,b) {
+    fn test(a, b) {
         return a + b;
-    } 
+    }
     let user1 = {
         name: "John Doe",
-        age: 30, email: "john.doe@example.com"
-    }
+        age: 30,
+        email: "john.doe@example.com",
+    };
     const data = {
         users: [
-            { name: "Alice", age: 25, email: "alice@example.com" }, 
-            { name: "Bob", age: 30, email: "bob@example.com" } 
-        ]
-    }
+            { name: "Alice", age: 25, email: "alice@example.com" },
+            { name: "Bob", age: 30, email: "bob@example.com" },
+        ],
+    };
 </norsa:script>
 
 <div class="p-18">

@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("path");
+const prettier = require("prettier");
 
 // Resolve prettier's bundled HTML plugin from, in order: the project's own
 // node_modules, then the directory of the Prettier process that loaded us
@@ -460,6 +461,79 @@ function stashScriptContent(node, seen) {
   }
 }
 
+async function formatNorsaScriptContent(content, options) {
+  const functionNames = new Set();
+  const propNames = new Set();
+  let javascript = content.replace(
+    /^([ \t]*)fn[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(/gm,
+    (_, indent, name) => {
+      functionNames.add(name);
+      return `${indent}function ${name}(`;
+    },
+  );
+  javascript = javascript.replace(
+    /^([ \t]*)type ([A-Za-z_$][\w$]*) = ([A-Za-z_$][\w$]*)\.default\((['"])(.*?)\4\);[ \t]*$/gm,
+    (_, indent, name, map, quote, key) => {
+      propNames.add(name);
+      return `${indent}const ${name} = ${map}.default(${quote}${key}${quote});`;
+    },
+  );
+
+  const formattingOptions = { parser: "babel" };
+  for (const key of [
+    "tabWidth",
+    "useTabs",
+    "printWidth",
+    "semi",
+    "singleQuote",
+    "quoteProps",
+    "trailingComma",
+    "bracketSpacing",
+    "arrowParens",
+    "endOfLine",
+  ]) {
+    if (options[key] !== undefined) formattingOptions[key] = options[key];
+  }
+
+  let formatted = await prettier.format(javascript, formattingOptions);
+  formatted = formatted.replace(
+    /^([ \t]*)function[ \t]+([A-Za-z_$][\w$]*)[ \t]*\(/gm,
+    (match, indent, name) =>
+      functionNames.has(name) ? `${indent}fn ${name}(` : match,
+  );
+  formatted = formatted.replace(
+    /^([ \t]*)const[ \t]+([A-Za-z_$][\w$]*)[ \t]*=[ \t]*([A-Za-z_$][\w$]*)\.default\((.*)\);?$/gm,
+    (match, indent, name, map, key) =>
+      propNames.has(name) ? `${indent}type ${name} = ${map}.default(${key});` : match,
+  );
+  if (content.trim() === "") return content;
+  const endOfLine = options.endOfLine === "crlf" ? "\r\n" : options.endOfLine === "cr" ? "\r" : "\n";
+  const indent = options.useTabs ? "\t" : " ".repeat(options.tabWidth || 2);
+  const lines = formatted.trim().split(/\r\n|\r|\n/);
+  return endOfLine + lines.map((line) => (line ? indent + line : "")).join(endOfLine) + endOfLine;
+}
+
+async function formatNorsaScripts(node, options, seen) {
+  if (!node || typeof node !== "object" || seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const item of node) await formatNorsaScripts(item, options, seen);
+    return;
+  }
+  if (isNorsaScript(node)) {
+    const content = scriptContent.get(node);
+    if (content != null) {
+      scriptContent.set(node, await formatNorsaScriptContent(content, options));
+    }
+  }
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (value && typeof value === "object") {
+      await formatNorsaScripts(value, options, seen);
+    }
+  }
+}
+
 const norsaParser = {
   ...html.parsers.html,
   parse: async (text, options) => {
@@ -467,6 +541,7 @@ const norsaParser = {
     const ast = await html.parsers.html.parse(masked, options);
     restoreNames(ast, reverse, new Set());
     stashScriptContent(ast, new Set());
+    await formatNorsaScripts(ast, options, new Set());
     stashAttributeSources(ast, masked, new Set());
     protectTextNodes(ast, null, new Set());
     return ast;
