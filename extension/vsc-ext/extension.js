@@ -11,13 +11,53 @@ const {
  NORSA_TAG_SNIPPETS,
  VOID_TAGS,
 } = require("./tag-hovers");
-const { KEYWORDS, getKeywordHover, isInsideScript, keywordContextOk } = require("./keyword-hovers");
+const {
+ KEYWORDS,
+ getKeywordHover,
+ getTemplateContext,
+ DIRECTIVE_SNIPPETS,
+ BINDING_SNIPPETS,
+ isInsideScript,
+ keywordContextOk,
+} = require("./keyword-hovers");
 const {
  activateComponentDiscovery,
  findComponent,
  getTagContext,
  getMatchingComponents,
 } = require("./component-completions");
+
+// Snippet items for a template position: '{#', '{#i', '{:e', '{/if' and the
+// brace-less '#if', ':else', '/each'. `slug` is only offered where the router
+// actually injects it — files under a '[slug]' directory (src/router.zig).
+function getTemplateItems(document, position, template) {
+ const lineText = document.lineAt(position.line).text;
+ // The editor auto-closes '{' to '{}', so the brace after the cursor belongs
+ // to the snippet; swallowing it keeps '{#if' from expanding to
+ // '{#if …}{/if}}'.
+ const swallow = lineText[position.character] === "}";
+ const range = new vscode.Range(
+   position.line,
+   position.character - template.back,
+   position.line,
+   swallow ? position.character + 1 : position.character,
+ );
+ const entries = template.directives.concat(
+   document.uri.fsPath.includes("[slug]") ? template.bindings : [],
+ );
+ return entries.map((entry) => {
+   const item = new vscode.CompletionItem(entry.label, vscode.CompletionItemKind.Snippet);
+   item.detail = entry.body != null ? "Norsa directive" : "Norsa binding";
+   // The label carries the '{' (and any '#', ':' or '/') that the range
+   // replaces, so it doubles as a filterText VS Code scores against '{#i'.
+   item.filterText = entry.label;
+   item.insertText = new vscode.SnippetString(entry.body != null ? entry.body : entry.insert);
+   item.range = range;
+   item.sortText = "0" + entry.prefix;
+   item.documentation = new vscode.MarkdownString(entry.doc);
+   return item;
+ });
+}
 
 function activate(context) {
  void activateComponentDiscovery(context);
@@ -27,8 +67,9 @@ function activate(context) {
  const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
  if (document.languageId !== "norsa") return undefined;
  const offset = document.offsetAt(position);
+ const text = document.getText();
 
- if (isInsideScript(document.getText(), offset)) {
+ if (isInsideScript(text, offset)) {
  if (!keywordContextOk(linePrefix)) return undefined;
  return Object.entries(KEYWORDS).map(([word, entry]) => {
  const item = new vscode.CompletionItem(word, vscode.CompletionItemKind.Snippet);
@@ -41,20 +82,22 @@ function activate(context) {
  });
  }
 
+ const template = getTemplateContext(text.slice(0, offset));
  const tagSnippet = getNorsaTagContext(linePrefix);
  const tagContext = getTagContext(linePrefix);
- if (!tagContext && !tagSnippet) return undefined;
+ if (!template && !tagContext && !tagSnippet) return undefined;
  const matches = tagContext ? getMatchingComponents(tagContext.token) : [];
  const componentNames = new Set(matches.map((entry) => entry.name.toLowerCase()));
  const htmlNames = (tagContext
  ? getHtmlTagCompletions(tagContext.token, tagContext.closing)
  : []
  ).filter((name) => !componentNames.has(name));
- if (!matches.length && !htmlNames.length && !tagSnippet) return undefined;
+ if (!template && !matches.length && !htmlNames.length && !tagSnippet) return undefined;
  const replaceRange = tagContext
  ? new vscode.Range(position.line, tagContext.start, position.line, position.character)
  : undefined;
- const items = matches.map((component) => {
+ const items = template ? getTemplateItems(document, position, template) : [];
+ items.push(...matches.map((component) => {
  const insert = tagContext.closing ? `</${component.name}>` : `<${component.name} />`;
  const item = new vscode.CompletionItem(insert, vscode.CompletionItemKind.Snippet);
  item.detail = component.displayPath;
@@ -66,7 +109,7 @@ function activate(context) {
  getTagDocumentation(component.name, component.displayPath),
  );
  return item;
- });
+ }));
  for (const name of htmlNames) {
  let insertText;
  if (tagContext.closing) insertText = `</${name}>`;
@@ -111,7 +154,7 @@ function activate(context) {
  vscode.languages.registerCompletionItemProvider(
  [{ language: "norsa" }, { language: "html" }],
  provider,
- " ", "-", ":", "/", "[", "<",
+ " ", "-", ":", "/", "[", "<", "{", "#",
  ),
  );
 

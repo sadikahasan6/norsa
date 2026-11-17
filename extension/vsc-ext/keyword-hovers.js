@@ -149,6 +149,91 @@ const DIRECTIVES = {
   ].join("\n"),
 };
 
+// Bindings the compiler itself provides, with hover text. `slug` is injected
+// by the router (src/router.zig) as `const slug = "…"` for dynamic routes, so
+// it resolves in the page and in everything it renders.
+const BINDINGS = {
+  slug: [
+    "**`{slug}`** — current route parameter",
+    "",
+    "The last path segment of the request URL, e.g. `pen` for `/products/pen`.",
+    "",
+    "- Available on dynamic routes only — pages under a directory named `[slug]`, such as `src/pages/products/[slug]/page.nsn`.",
+    "- Norsa injects `const slug = \"…\"` into the page at build time, so it behaves like any other state read by a binding.",
+    "- The same value can be printed inline with the `<slug />` outlet.",
+  ].join("\n"),
+};
+
+// Snippet forms of the directives above, served by the completion provider in
+// extension.js rather than by the snippet file. '#' and ':' are not word
+// characters for this language (see language-configuration.json `wordPattern`),
+// so VS Code pairs the typed word 'if' with a '#if' prefix only by accident of
+// fuzzy matching, and never triggers while the word is still empty ('{#').
+// Owning the replace range and the filterText makes both the '{#' and the bare
+// '#if' forms behave. `label` doubles as filterText: it has to contain every
+// character of the replaced text ('{#i', '#i') in order.
+const DIRECTIVE_SNIPPETS = [
+  { prefix: "#if", label: "{#if condition}", body: "{#if ${1:condition}}\n    $0\n{/if}", doc: DIRECTIVES["#if"] },
+  {
+    prefix: "#ifelse",
+    label: "{#if condition} {:else}",
+    body: "{#if ${1:condition}}\n    $2\n{:else}\n    $0\n{/if}",
+    doc: DIRECTIVES["#if"],
+  },
+  {
+    prefix: "#each",
+    label: "{#each list as item}",
+    body: "{#each ${1:list} as ${2:item}}\n    $0\n{/each}",
+    doc: DIRECTIVES["#each"],
+  },
+  { prefix: ":else", label: "{:else}", body: "{:else}$0", doc: DIRECTIVES[":else"] },
+  { prefix: ":elseif", label: "{:else if condition}", body: "{:else if ${1:condition}}$0", doc: DIRECTIVES[":else if"] },
+  { prefix: "/if", label: "{/if}", body: "{/if}", doc: DIRECTIVES["/if"] },
+  { prefix: "/each", label: "{/each}", body: "{/each}", doc: DIRECTIVES["/each"] },
+];
+
+// Bindings worth completing inside '{ … }'. `slug` only exists on dynamic
+// routes, so extension.js offers it only for files under a `[slug]` directory.
+// The insert carries its own '}' because the provider swallows the editor's
+// auto-closed brace when there is one.
+const BINDING_SNIPPETS = [
+  { prefix: "slug", label: "{slug}", insert: "slug}", doc: BINDINGS.slug },
+];
+
+/// Typed text that could become a template directive or binding, plus how far
+/// back from the cursor it starts: '{', '{#', '{#i', '{:e', '{/if' — and the
+/// brace-less forms '#if', ':else', '/each', which is how the old snippet
+/// prefixes were meant to be typed. Returns null inside a tag or comment,
+/// right after a '<', or when nothing known can follow what was typed.
+/// `back` is a count of characters, not an index, so it stays valid once the
+/// caller turns it into a column on a line other than the first.
+function getTemplateContext(text) {
+  // '<div class="' … '>' is markup, not a template position. Scanning the
+  // whole prefix (not just the line) keeps multi-line tags covered.
+  if (text.lastIndexOf("<") > text.lastIndexOf(">")) return null;
+  const withBrace = /\{([A-Za-z0-9_:#\/]*)$/.exec(text);
+  let start;
+  let typed;
+  if (withBrace) {
+    start = withBrace.index;
+    typed = withBrace[1];
+  } else {
+    const bare = /([#:/][A-Za-z0-9_:]*)$/.exec(text);
+    if (!bare) return null;
+    start = bare.index;
+    typed = bare[1];
+    // 'label:' and 'foo#bar' end in ':'/'#' too, but they are words, not a
+    // directive being typed at a boundary.
+    if (start > 0 && WORD_CHAR.test(text[start - 1])) return null;
+  }
+  // '</' belongs to the closing-tag completions, not to '{/if}'.
+  if (start > 0 && text[start - 1] === "<") return null;
+  const directives = DIRECTIVE_SNIPPETS.filter((entry) => entry.prefix.startsWith(typed));
+  const bindings = BINDING_SNIPPETS.filter((entry) => entry.prefix.startsWith(typed));
+  if (!directives.length && !bindings.length) return null;
+  return { typed, back: text.length - start, directives, bindings };
+}
+
 const WORD_CHAR = /[A-Za-z0-9_$]/;
 
 function getWordAt(text, offset) {
@@ -202,6 +287,22 @@ function getDirectiveAt(text, offset) {
   return { name, start: brace + 1, end: k };
 }
 
+/// The identifier at `offset` when it sits inside a `{ … }` binding that is
+/// not a directive ('{#if …}', '{:else}', '{/if}').
+function getBindingAt(text, offset) {
+  if (offset <= 0) return null;
+  const brace = text.lastIndexOf("{", offset - 1);
+  if (brace === -1) return null;
+  const close = text.indexOf("}", brace + 1);
+  if (close === -1 || offset > close) return null;
+  const first = text[brace + 1];
+  if (first === "#" || first === ":" || first === "/") return null;
+  const word = getWordAt(text, offset);
+  if (!word) return null;
+  if (word.start <= brace || word.end > close) return null;
+  return word;
+}
+
 function getEventAttributeAt(text, offset) {
   const word = getWordAt(text, offset);
   if (!word || !/^on[a-z]+$/.test(word.word)) return null;
@@ -252,6 +353,17 @@ function getKeywordHover(text, offset) {
       end: attr.end,
     };
   }
+  // '{slug}' — a binding the compiler itself provides, not a script keyword.
+  if (!isInsideScript(text, offset)) {
+    const binding = getBindingAt(text, offset);
+    if (binding && Object.prototype.hasOwnProperty.call(BINDINGS, binding.word)) {
+      return {
+        documentation: BINDINGS[binding.word],
+        start: binding.start,
+        end: binding.end,
+      };
+    }
+  }
   const word = getWordAt(text, offset);
   if (!word) return null;
   const entry = KEYWORDS[word.word];
@@ -277,7 +389,10 @@ function keywordContextOk(linePrefix) {
 
 module.exports = {
   KEYWORDS,
+  DIRECTIVE_SNIPPETS,
+  BINDING_SNIPPETS,
   getKeywordHover,
+  getTemplateContext,
   isInsideScript,
   keywordContextOk,
 };

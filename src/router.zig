@@ -31,6 +31,62 @@ pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
     return try std.fmt.allocPrint(allocator, "src/pages/{s}/page.nsn", .{route});
 }
 
+const DynamicRoute = struct {
+    page_path: []u8,
+    slug: []const u8,
+};
+
+fn dynamicRouteAlloc(allocator: std.mem.Allocator, request_target: []const u8) !?DynamicRoute {
+    const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
+    var route = request_target[0..path_end];
+    if (route.len == 0 or route[0] != '/') return null;
+    route = route[1..];
+    while (route.len > 0 and route[route.len - 1] == '/') {
+        route = route[0 .. route.len - 1];
+    }
+
+    var segments: std.ArrayList([]const u8) = .empty;
+    defer segments.deinit(allocator);
+    var split = std.mem.splitScalar(u8, route, '/');
+    while (split.next()) |segment| {
+        if (segment.len == 0) return null;
+        for (segment) |byte| {
+            if (!std.ascii.isAlphanumeric(byte) and byte != '-' and byte != '_') return null;
+        }
+        try segments.append(allocator, segment);
+    }
+    if (segments.items.len == 0) return null;
+
+    const slug_index = segments.items.len - 1;
+    var path: std.ArrayList(u8) = .empty;
+    errdefer path.deinit(allocator);
+    try path.appendSlice(allocator, "src/pages/");
+    for (segments.items, 0..) |segment, index| {
+        if (index > 0) try path.append(allocator, '/');
+        if (index == slug_index) {
+            try path.appendSlice(allocator, "[slug]");
+        } else {
+            try path.appendSlice(allocator, segment);
+        }
+    }
+    try path.appendSlice(allocator, "/page.nsn");
+    return .{ .page_path = try path.toOwnedSlice(allocator), .slug = segments.items[slug_index] };
+}
+
+fn replaceSlugOutletAlloc(allocator: std.mem.Allocator, source: []const u8, slug: []const u8) ![]u8 {
+    const marker = "<slug />";
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, source, cursor, marker)) |index| {
+        try output.appendSlice(allocator, source[cursor..index]);
+        try output.appendSlice(allocator, slug);
+        cursor = index + marker.len;
+    }
+    try output.appendSlice(allocator, source[cursor..]);
+    return try output.toOwnedSlice(allocator);
+}
+
 pub fn publicAssetPathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !?[]u8 {
     const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
     const request_path = request_target[0..path_end];
@@ -74,11 +130,31 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     const page_path = (try pagePathAlloc(allocator, request_target)) orelse return null;
     defer allocator.free(page_path);
 
-    const page = std.Io.Dir.cwd().readFileAlloc(io, page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+    var page = std.Io.Dir.cwd().readFileAlloc(io, page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
-    } orelse return null;
-    defer allocator.free(page);
+    };
+    if (page == null) {
+        if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
+            defer allocator.free(dynamic_route.page_path);
+            const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => return err,
+            };
+            if (dynamic_page) |source| {
+                defer allocator.free(source);
+                const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
+                defer allocator.free(page_with_outlet);
+                page = try std.fmt.allocPrint(
+                    allocator,
+                    "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
+                    .{ dynamic_route.slug, page_with_outlet },
+                );
+            }
+        }
+    }
+    defer if (page) |contents| allocator.free(contents);
+    const page_source = page orelse return null;
 
     const layout = std.Io.Dir.cwd().readFileAlloc(io, "src/pages/layout.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -92,7 +168,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     } orelse return null;
     defer allocator.free(index);
 
-    return try template.composeDocumentAlloc(io, allocator, index, layout, page);
+    return try template.composeDocumentAlloc(io, allocator, index, layout, page_source);
 }
 
 pub fn isReloadRequest(request_target: []const u8) bool {
@@ -126,6 +202,22 @@ test "page paths map root and nested routes" {
     const nested_path = (try pagePathAlloc(allocator, "/blog/post/?draft=1")) orelse return error.TestUnexpectedResult;
     defer allocator.free(nested_path);
     try std.testing.expectEqualStrings("src/pages/blog/post/page.nsn", nested_path);
+}
+
+test "dynamic slug routes retain nested path and parameter" {
+    const allocator = std.testing.allocator;
+    const dynamic = (try dynamicRouteAlloc(allocator, "/products/pen?from=home")) orelse return error.TestUnexpectedResult;
+    defer allocator.free(dynamic.page_path);
+    try std.testing.expectEqualStrings("src/pages/products/[slug]/page.nsn", dynamic.page_path);
+    try std.testing.expectEqualStrings("pen", dynamic.slug);
+    try std.testing.expect((try dynamicRouteAlloc(allocator, "/")) == null);
+    try std.testing.expect((try dynamicRouteAlloc(allocator, "/%2f")) == null);
+}
+
+test "slug outlet is replaced with the route parameter" {
+    const replaced = try replaceSlugOutletAlloc(std.testing.allocator, "<p><slug /> item</p>", "pen");
+    defer std.testing.allocator.free(replaced);
+    try std.testing.expectEqualStrings("<p>pen item</p>", replaced);
 }
 
 test "page paths reject traversal and invalid segments" {

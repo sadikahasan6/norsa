@@ -122,6 +122,14 @@ function maskSource(text) {
     }
 
     const name = nameMatch[0];
+    // `parserName` is the name the HTML parser ends up seeing; `replacement`
+    // is the bytes we emit. They differ only by padding, and the padding is
+    // what keeps every mask exactly as wide as the name it replaces.
+    // Prettier prints comments (and other raw slices) from options.originalText
+    // using the parser's source offsets, so a width-changing mask — the short
+    // <script> used for <norsa:script> — shifts those slices by the difference
+    // and corrupts the output (a stray `rsa:script>` and a truncated comment).
+    let parserName = name;
     let replacement = name;
     if (needsMask(name)) {
       let mask = table.get(name);
@@ -138,7 +146,8 @@ function maskSource(text) {
         table.set(name, mask);
         reverse.set(mask, name);
       }
-      replacement = mask;
+      parserName = mask;
+      replacement = mask + " ".repeat(name.length - mask.length);
     }
 
     // Find the tag's ">" so attribute values containing "<" or ">" are skipped.
@@ -167,7 +176,7 @@ function maskSource(text) {
     // Skip raw-text content when the tag the parser will see is raw
     // (<script>, <style>, … — including <norsa:script> masked to <script>).
     // Masked lookalikes like <Script> (mask q0) are never raw.
-    if (!isClose && RAW_TEXT_TAGS.has(replacement.toLowerCase())) {
+    if (!isClose && RAW_TEXT_TAGS.has(parserName.toLowerCase())) {
       if (name.toLowerCase() === "plaintext") {
         i = n;
         segStart = n;

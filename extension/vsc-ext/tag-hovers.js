@@ -23,6 +23,19 @@ const norsaTags = {
     "",
     "Both tags must be written exactly as `<norsa:script>` and `</norsa:script>`.",
   ].join("\n"),
+  /**
+   * Hover documentation for the `<slug />` outlet in Norsa templates.
+   * The same route parameter is available through the `{slug}` binding.
+   */
+  slug: [
+    "**`<slug />`** — Norsa dynamic route outlet",
+    "",
+    "Replaced at build time with the last path segment of the request URL: a page at `src/pages/products/[slug]/page.nsn` renders `/products/pen` with `pen` in its place.",
+    "",
+    "- The marker must be written exactly as `<slug />` (with the space) to be recognized.",
+    "- It is only substituted on dynamic (`[slug]`) routes; on a static page it is left in the output as an unknown element.",
+    "- The same value is available as the `{slug}` binding.",
+  ].join("\n"),
   slot: [
     "**`<slot />`** — Norsa insertion point",
     "",
@@ -135,6 +148,7 @@ const htmlTags = {
   output: "**`<output>`** — Displays the result of a calculation from form inputs.",
   p: "**`<p>`** — Represents a paragraph of text; cannot contain block-level elements.",
   param: "**`<param>`** — Defines parameters for an `<object>`; deprecated.",
+  path: "**`<path>`** — SVG shape drawn from a `d` attribute; always a child of `<svg>`.",
   picture: "**`<picture>`** — Responsive image container with `<source>` alternatives and an `<img>` fallback.",
   pre: "**`<pre>`** — Preformatted text; whitespace and line breaks are preserved.",
   progress: "**`<progress>`** — Displays the completion progress of a task.",
@@ -152,6 +166,7 @@ const htmlTags = {
   source: "**`<source>`** — Provides media sources for `<picture>`, `<audio>`, and `<video>`.",
   span: "**`<span>`** — Inline container with no semantics; for grouping text when no other element fits.",
   strong: "**`<strong>`** — Strong importance, seriousness, or urgency for its contents.",
+  svg: "**`<svg>`** — Container for inline vector graphics; holds `<path>`, `<circle>`, and the other SVG shapes.",
   style: "**`<style>`** — Contains CSS style rules for the document; normally in `<head>`.",
   sub: "**`<sub>`** — Subscript text (footnotes, chemical formulas).",
   summary: "**`<summary>`** — Summary or caption for a `<details>` element; clicking it toggles the widget.",
@@ -214,18 +229,21 @@ const NORSA_TAG_SNIPPETS = [
   { prefix: "norsa:head", label: "<norsa:head>", body: "<norsa:head>\n    $0\n</norsa:head>" },
   { prefix: "norsa:script", label: "<norsa:script>", body: "<norsa:script>\n    $0\n</norsa:script>" },
   { prefix: "slot", label: "<slot />", body: "<slot />" },
+  { prefix: "slug", label: "<slug />", body: "<slug />" },
 ];
 
 /// The typed prefix before the cursor when it could become a Norsa tag
 /// ('nor', 'norsa:', '<norsa:s'). Returns null otherwise. Requires at least
-/// four typed characters so ordinary prose like "no" never triggers it.
+/// four typed characters so ordinary prose like "no" never triggers it —
+/// except right after a '<', where two characters are enough ('<sl' →
+/// <slot /> / <slug />) because there is no prose to confuse it with.
 function getNorsaTagContext(linePrefix) {
   const match = /([A-Za-z0-9_:]*)$/.exec(linePrefix);
   const typed = match[1];
-  if (typed.length < 4) return null;
-  if (!NORSA_TAG_SNIPPETS.some((entry) => entry.prefix.startsWith(typed))) return null;
   const wordStart = linePrefix.length - typed.length;
   const before = wordStart > 0 ? linePrefix[wordStart - 1] : "";
+  if (typed.length < (before === "<" ? 2 : 4)) return null;
+  if (!NORSA_TAG_SNIPPETS.some((entry) => entry.prefix.startsWith(typed))) return null;
   // Inside a closing tag ('</norsa:s') these snippets would insert an opening
   // tag right after the '/'; there is no closing-tag snippet, so offer nothing.
   if (before === "/") return null;
