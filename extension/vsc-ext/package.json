@@ -27,7 +27,6 @@
     "vscode": "^1.90.0"
   },
   "activationEvents": [
-    "onLanguage:norsa",
     "onLanguage:html"
   ],
   "displayName": "Norsa",

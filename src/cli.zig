@@ -219,8 +219,9 @@ fn initializeProject(init: std.process.Init) !void {
     const tw_editor_created = createTemplateFile(init.io, "src/norsa-tw.css", "/* Editor-only helper: lets Tailwind CSS IntelliSense resolve the\n   `@import \"norsa-tw\";` directive in src/layout.css, so utility completions\n   and hovers work in .nsn files. Not built and not served: Norsa's build\n   reads src/layout.css alone, and the server serves public/ and /_norsa.css. */\n@import \"tailwindcss\";\n") catch |err| return err;
     const layout_created = createTemplateFile(init.io, "src/pages/layout.nsn", "<norsa:head>\n    <title>Norsa</title>\n    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n</norsa:head>\n\n<main>\n    <slot />\n</main>\n") catch |err| return err;
     const page_created = createTemplateFile(init.io, "src/pages/page.nsn", "<h1>Welcome to Norsa</h1>\n") catch |err| return err;
+    const error_created = createTemplateFile(init.io, "src/pages/error.nsn", "<norsa:head>\n    <title>Error {page.status}</title>\n</norsa:head>\n\n<h1>{page.status}</h1>\n<p>{page.error.message}</p>\n<a href=\"/\">Back to home</a>\n") catch |err| return err;
 
-    std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n", .{
+    std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
         build_options.version,
         if (env_created) "created " else "kept existing ",
         if (favicon_created) "created " else "kept existing ",
@@ -229,6 +230,7 @@ fn initializeProject(init: std.process.Init) !void {
         if (tw_editor_created) "created " else "kept existing ",
         if (layout_created) "created " else "kept existing ",
         if (page_created) "created " else "kept existing ",
+        if (error_created) "created " else "kept existing ",
     });
 }
 
@@ -358,12 +360,13 @@ fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
     }
 
     const page = try router.resolve(io, allocator, request.head.target);
-    if (page) |body| {
-        defer allocator.free(body);
+    if (page) |resolved| {
+        defer allocator.free(resolved.body);
         const reload_script = "<script>(()=>{let known;async function check(){try{const response=await fetch(location.pathname+'?__norsa_reload=1',{cache:'no-store'});if(response.ok){const next=await response.text();if(known!==undefined&&next!==known){location.reload();return}known=next}}catch{}setTimeout(check,700)}check()})();</script>";
-        const response_body = try std.fmt.allocPrint(allocator, "{s}{s}", .{ body, reload_script });
+        const response_body = try std.fmt.allocPrint(allocator, "{s}{s}", .{ resolved.body, reload_script });
         defer allocator.free(response_body);
         try request.respond(response_body, .{
+            .status = resolved.status,
             .extra_headers = &.{
                 .{ .name = "content-type", .value = "text/html; charset=utf-8" },
                 .{ .name = "cache-control", .value = "no-store" },

@@ -126,35 +126,72 @@ pub fn publicAssetContentType(request_target: []const u8) []const u8 {
     return "application/octet-stream";
 }
 
-pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?[]u8 {
-    const page_path = (try pagePathAlloc(allocator, request_target)) orelse return null;
-    defer allocator.free(page_path);
+pub const Resolved = struct {
+    body: []u8,
+    status: std.http.Status,
+};
 
-    var page = std.Io.Dir.cwd().readFileAlloc(io, page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+/// Reads `src/pages/error.nsn`, or returns null when the project has none.
+fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(io, "src/pages/error.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
-    if (page == null) {
-        if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
-            defer allocator.free(dynamic_route.page_path);
-            const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-                error.FileNotFound => null,
-                else => return err,
-            };
-            if (dynamic_page) |source| {
-                defer allocator.free(source);
-                const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
-                defer allocator.free(page_with_outlet);
-                page = try std.fmt.allocPrint(
-                    allocator,
-                    "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
-                    .{ dynamic_route.slug, page_with_outlet },
-                );
+}
+
+pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Resolved {
+    const page_path = try pagePathAlloc(allocator, request_target);
+    defer if (page_path) |path| allocator.free(path);
+
+    var page: ?[]u8 = null;
+    if (page_path) |path| {
+        page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+            error.FileNotFound => null,
+            else => return err,
+        };
+        if (page == null) {
+            if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
+                defer allocator.free(dynamic_route.page_path);
+                const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+                    error.FileNotFound => null,
+                    else => return err,
+                };
+                if (dynamic_page) |source| {
+                    defer allocator.free(source);
+                    const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
+                    defer allocator.free(page_with_outlet);
+                    page = try std.fmt.allocPrint(
+                        allocator,
+                        "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
+                        .{ dynamic_route.slug, page_with_outlet },
+                    );
+                }
             }
         }
     }
+
+    // No page matched: fall back to the custom error page (src/pages/error.nsn)
+    // so the project can render {page.status} and {page.error.message} itself.
+    var status: std.http.Status = .ok;
+    if (page == null) {
+        page = try readErrorPage(io, allocator);
+        status = .not_found;
+    }
     defer if (page) |contents| allocator.free(contents);
     const page_source = page orelse return null;
+
+    // Every document gets a `page` object so bindings never hit an undefined
+    // identifier: status mirrors the HTTP status, error is null outside failures.
+    const error_value: []const u8 = switch (status) {
+        .ok => "null",
+        else => "{ message: \"Not Found\" }",
+    };
+    const with_page_state = try std.fmt.allocPrint(
+        allocator,
+        "<norsa:script>const page = {{ status: {d}, error: {s} }};</norsa:script>\n{s}",
+        .{ @intFromEnum(status), error_value, page_source },
+    );
+    defer allocator.free(with_page_state);
 
     const layout = std.Io.Dir.cwd().readFileAlloc(io, "src/pages/layout.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -168,7 +205,8 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     } orelse return null;
     defer allocator.free(index);
 
-    return try template.composeDocumentAlloc(io, allocator, index, layout, page_source);
+    const body = try template.composeDocumentAlloc(io, allocator, index, layout, with_page_state);
+    return .{ .body = body, .status = status };
 }
 
 pub fn isReloadRequest(request_target: []const u8) bool {
@@ -181,11 +219,11 @@ pub fn isReloadRequest(request_target: []const u8) bool {
 }
 
 pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?u64 {
-    const page = (try resolve(io, allocator, request_target)) orelse return null;
-    defer allocator.free(page);
+    const resolved = (try resolve(io, allocator, request_target)) orelse return null;
+    defer allocator.free(resolved.body);
     const stylesheet = try styles.generate(io, allocator);
     defer allocator.free(stylesheet);
-    return pageAndStylesheetFingerprint(page, stylesheet);
+    return pageAndStylesheetFingerprint(resolved.body, stylesheet);
 }
 
 fn pageAndStylesheetFingerprint(page: []const u8, stylesheet: []const u8) u64 {
