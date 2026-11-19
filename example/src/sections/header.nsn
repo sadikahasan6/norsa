@@ -14,7 +14,7 @@
         <nav class="relative">
             <ul class="flex items-center gap-1 {menuShow ? 'max-md:absolute max-md:right-0 max-md:top-12 max-md:flex max-md:w-56 max-md:flex-col max-md:items-stretch max-md:gap-1 max-md:rounded-xl max-md:border max-md:border-white/10 max-md:bg-gray-800 max-md:p-2 max-md:shadow-xl' : 'max-md:hidden'}">
                 <li><a href="#" class="block rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition-colors hover:bg-white/10 hover:text-white">Home</a></li>
-                <li><a href="#" class="block rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition-colors hover:bg-white/10 hover:text-white">About</a></li>
+                <li><a href="/about" class="block rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition-colors hover:bg-white/10 hover:text-white">About</a></li>
                 <li><a href="#" class="block rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition-colors hover:bg-white/10 hover:text-white">Contact</a></li>
                 <li><a href="https://codeberg.org/sadikahasan6/Norsa" class="mx-1 mt-1 flex items-center justify-between gap-3 rounded-lg border border-emerald-400/40 bg-emerald-400/10 px-4 py-2 text-sm font-medium text-emerald-100 transition-colors hover:bg-emerald-400/20 md:ml-2 md:mt-0"><span>Source</span><img src="https://codeberg.org/assets/img/svg/cb-logo-mono.svg" alt="Codeberg" class="h-4 w-4" /></a></li>
             </ul>

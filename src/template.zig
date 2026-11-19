@@ -3,16 +3,24 @@ const script = @import("script.zig");
 const bindings = @import("bindings.zig");
 
 pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layout: ?[]const u8, page: []const u8) ![]u8 {
+    if (layout) |single| {
+        const layouts = [_][]const u8{single};
+        return composeDocumentWithLayoutsAlloc(io, allocator, index, &layouts, page);
+    }
+    const layouts = [_][]const u8{};
+    return composeDocumentWithLayoutsAlloc(io, allocator, index, &layouts, page);
+}
+
+/// Composes `page` inside every layout of `layouts`, which is ordered
+/// outermost-first: `layouts[0]` is the project root layout and the last entry
+/// is the layout sitting directly next to the page. Markup nests from the
+/// inside out (each `<slot />` receives the result of the previous layout),
+/// while `<norsa:head>` contents and `<norsa:script>` blocks are emitted in
+/// the opposite order so the outermost layout always comes first.
+pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const []const u8, page: []const u8) ![]u8 {
     const page_extracted = try script.extractAlloc(allocator, page);
     defer allocator.free(page_extracted.source);
     defer allocator.free(page_extracted.script);
-
-    var layout_extracted: ?script.Extracted = null;
-    defer if (layout_extracted) |extracted| {
-        allocator.free(extracted.source);
-        allocator.free(extracted.script);
-    };
-    if (layout) |layout_source| layout_extracted = try script.extractAlloc(allocator, layout_source);
 
     var component_scripts: std.ArrayList(u8) = .empty;
     defer component_scripts.deinit(allocator);
@@ -23,33 +31,50 @@ pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []c
     defer allocator.free(page_parts.body);
     defer allocator.free(page_parts.head);
 
-    var app: []u8 = undefined;
-    var head_contents: []u8 = undefined;
-    if (layout_extracted) |layout_src| {
-        const expanded_layout = try expandComponentsAlloc(io, allocator, layout_src.source, 0, &component_scripts, &component_id);
+    var app: []u8 = try allocator.dupe(u8, page_parts.body);
+    defer allocator.free(app);
+    var head_contents: []u8 = try allocator.dupe(u8, page_parts.head);
+    defer allocator.free(head_contents);
+
+    // Layout scripts run outermost-first, so they are collected up front while
+    // the markup below is folded inside-out.
+    var layout_scripts: std.ArrayList(u8) = .empty;
+    defer layout_scripts.deinit(allocator);
+    for (layouts) |layout_source| {
+        const extracted = try script.extractAlloc(allocator, layout_source);
+        defer allocator.free(extracted.source);
+        defer allocator.free(extracted.script);
+        if (extracted.script.len == 0) continue;
+        try layout_scripts.appendSlice(allocator, extracted.script);
+        try layout_scripts.append(allocator, '\n');
+    }
+
+    var layout_index = layouts.len;
+    while (layout_index > 0) {
+        layout_index -= 1;
+        const extracted = try script.extractAlloc(allocator, layouts[layout_index]);
+        defer allocator.free(extracted.source);
+        defer allocator.free(extracted.script);
+
+        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, 0, &component_scripts, &component_id);
         defer allocator.free(expanded_layout);
         const layout_parts = try extractHeadAlloc(allocator, expanded_layout);
         defer allocator.free(layout_parts.body);
         defer allocator.free(layout_parts.head);
-        app = try replacePlaceholderAlloc(allocator, layout_parts.body, "<slot />", page_parts.body);
+
+        const nested_app = try replacePlaceholderAlloc(allocator, layout_parts.body, "<slot />", app);
+        allocator.free(app);
+        app = nested_app;
+
         const layout_head = if (containsTitle(page_parts.head))
             try removeTitlesAlloc(allocator, layout_parts.head)
         else
             try allocator.dupe(u8, layout_parts.head);
         defer allocator.free(layout_head);
-        head_contents = std.fmt.allocPrint(allocator, "{s}{s}", .{ layout_head, page_parts.head }) catch |err| {
-            allocator.free(app);
-            return err;
-        };
-    } else {
-        app = try allocator.dupe(u8, page_parts.body);
-        head_contents = allocator.dupe(u8, page_parts.head) catch |err| {
-            allocator.free(app);
-            return err;
-        };
+        const nested_head = try std.fmt.allocPrint(allocator, "{s}{s}", .{ layout_head, head_contents });
+        allocator.free(head_contents);
+        head_contents = nested_head;
     }
-    defer allocator.free(app);
-    defer allocator.free(head_contents);
 
     // Compile bindings once for head and body so marker ids stay unique, and
     // collect the JavaScript that rebinds them to the script state.
@@ -77,10 +102,9 @@ pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []c
     };
     defer allocator.free(document_with_head);
 
-    const layout_script = if (layout_extracted) |extracted| extracted.script else "";
-    const needs_script = layout_script.len > 0 or page_extracted.script.len > 0 or component_scripts.items.len > 0 or bindings_js.items.len > 0;
+    const needs_script = layout_scripts.items.len > 0 or page_extracted.script.len > 0 or component_scripts.items.len > 0 or bindings_js.items.len > 0;
     const document_with_script = if (needs_script) blk: {
-        const block = try buildScriptBlockAlloc(allocator, layout_script, page_extracted.script, component_scripts.items, bindings_js.items);
+        const block = try buildScriptBlockAlloc(allocator, layout_scripts.items, page_extracted.script, component_scripts.items, bindings_js.items);
         defer allocator.free(block);
         break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", block);
     } else try allocator.dupe(u8, document_with_head);
@@ -941,6 +965,27 @@ test "page title overrides layout title while keeping layout metadata" {
     try std.testing.expectEqualStrings(
         "<html><head><meta name=\"theme-color\" content=\"black\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><h1>About</h1></body></html>",
         page_document,
+    );
+}
+
+test "nested layouts stack outermost around innermost and the page" {
+    const allocator = std.testing.allocator;
+    const index = "<html><head><title>Default</title></head><body><Norsa /></body></html>";
+    const root_layout = "<norsa:head><meta name=\"root\" content=\"1\"></norsa:head><header>nav</header><slot />";
+    const about_layout = "<norsa:head><meta name=\"about\" content=\"1\"></norsa:head><aside>sidebar</aside><slot />";
+
+    const document = try composeDocumentWithLayoutsAlloc(
+        std.testing.io,
+        allocator,
+        index,
+        &.{ root_layout, about_layout },
+        "<norsa:head><title>About</title></norsa:head><h1>About</h1>",
+    );
+    defer allocator.free(document);
+
+    try std.testing.expectEqualStrings(
+        "<html><head><title>Default</title><meta name=\"root\" content=\"1\"><meta name=\"about\" content=\"1\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><header>nav</header><aside>sidebar</aside><h1>About</h1></body></html>",
+        document,
     );
 }
 

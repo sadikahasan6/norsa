@@ -139,16 +139,63 @@ fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
     };
 }
 
+/// Loads every `layout.nsn` that wraps `page_path`, ordered outermost first.
+///
+/// The walk starts at the directory holding the page and climbs to
+/// `src/pages`, so `src/pages/about/page.nsn` yields the root layout first and
+/// `src/pages/about/layout.nsn` last. Directories without a layout are simply
+/// skipped, which is what makes a single root layout the common case.
+fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const u8) ![][]const u8 {
+    var chain: std.ArrayList([]const u8) = .empty;
+    errdefer {
+        for (chain.items) |contents| allocator.free(contents);
+        chain.deinit(allocator);
+    }
+
+    var current = std.fs.path.dirname(page_path) orelse return try chain.toOwnedSlice(allocator);
+    while (std.mem.startsWith(u8, current, "src/pages")) {
+        const layout_path = try std.fmt.allocPrint(allocator, "{s}/layout.nsn", .{current});
+        defer allocator.free(layout_path);
+
+        const contents = std.Io.Dir.cwd().readFileAlloc(io, layout_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+            error.FileNotFound => null,
+            else => return err,
+        };
+        // Collected innermost-first, then reversed below so the root layout
+        // ends up at index 0.
+        if (contents) |source| try chain.append(allocator, source);
+
+        if (std.mem.eql(u8, current, "src/pages")) break;
+        current = std.fs.path.dirname(current) orelse break;
+    }
+
+    var left: usize = 0;
+    var right: usize = chain.items.len;
+    while (left + 1 < right) {
+        right -= 1;
+        const swap = chain.items[left];
+        chain.items[left] = chain.items[right];
+        chain.items[right] = swap;
+        left += 1;
+    }
+    return try chain.toOwnedSlice(allocator);
+}
+
 pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Resolved {
     const page_path = try pagePathAlloc(allocator, request_target);
     defer if (page_path) |path| allocator.free(path);
 
     var page: ?[]u8 = null;
+    // The file the page actually came from: the layout chain is derived from
+    // it, so a 404 rendered from `error.nsn` only picks up the root layout.
+    var page_source_path: ?[]u8 = null;
+    defer if (page_source_path) |path| allocator.free(path);
     if (page_path) |path| {
         page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
             error.FileNotFound => null,
             else => return err,
         };
+        if (page != null) page_source_path = try allocator.dupe(u8, path);
         if (page == null) {
             if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
                 defer allocator.free(dynamic_route.page_path);
@@ -165,6 +212,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
                         "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
                         .{ dynamic_route.slug, page_with_outlet },
                     );
+                    page_source_path = try allocator.dupe(u8, dynamic_route.page_path);
                 }
             }
         }
@@ -175,6 +223,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     var status: std.http.Status = .ok;
     if (page == null) {
         page = try readErrorPage(io, allocator);
+        if (page != null) page_source_path = try allocator.dupe(u8, "src/pages/error.nsn");
         status = .not_found;
     }
     defer if (page) |contents| allocator.free(contents);
@@ -193,11 +242,11 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     );
     defer allocator.free(with_page_state);
 
-    const layout = std.Io.Dir.cwd().readFileAlloc(io, "src/pages/layout.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-        error.FileNotFound => null,
-        else => return err,
-    };
-    defer if (layout) |contents| allocator.free(contents);
+    const layouts = try layoutChainAlloc(io, allocator, page_source_path orelse "src/pages/error.nsn");
+    defer {
+        for (layouts) |contents| allocator.free(contents);
+        allocator.free(layouts);
+    }
 
     const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -205,7 +254,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     } orelse return null;
     defer allocator.free(index);
 
-    const body = try template.composeDocumentAlloc(io, allocator, index, layout, with_page_state);
+    const body = try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_page_state);
     return .{ .body = body, .status = status };
 }
 
