@@ -151,7 +151,10 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, layout_script: []const u8
         try body.append(allocator, '\n');
     }
     try body.appendSlice(allocator, bindings_js);
-    try body.appendSlice(allocator, "__n.flush();\n");
+    // Flush renders the initial state, then the mount callbacks registered with
+    // `onMount` run (still before the load event) and flush once more so any
+    // state they changed is visible.
+    try body.appendSlice(allocator, "__n.flush();\n__n.mount();\n");
 
     const escaped = try escapeScriptEndTagsAlloc(allocator, body.items);
     body.deinit(allocator);
@@ -1193,4 +1196,86 @@ test "norsa script and bindings compose into one reactive document" {
     try std.testing.expect(script_at < body_close);
     try std.testing.expect(std.mem.indexOf(u8, document, "__n.flush();") != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "_norsa.css") != null);
+}
+
+test "a redirect handler compiles into a bound click listener" {
+    const allocator = std.testing.allocator;
+    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
+    const page =
+        \\<norsa:script>
+        \\    fn redirect2home() {
+        \\        redirect ('/about/home');
+        \\        // Or, goto ('/about/home'); would work the same way ;
+        \\    }
+        \\</norsa:script>
+        \\{page.url}
+        \\
+        \\<button onclick={redirect2home}>Redirect</button>
+    ;
+
+    const document = try composeDocumentAlloc(std.testing.io, allocator, index, null, page);
+    defer allocator.free(document);
+
+    // the declaration is transpiled and stays callable from the handler
+    try std.testing.expect(std.mem.indexOf(u8, document, "<norsa:script>") == null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "function redirect2home()") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "redirect ('/about/home')") != null);
+
+    // the click is bound through a runtime event marker
+    try std.testing.expect(std.mem.indexOf(u8, document, "<button data-n-e=") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "'click', () => (redirect2home));") != null);
+
+    // and the runtime registers redirect/goto before the page script runs
+    const registered = std.mem.indexOf(u8, document, "globalThis.redirect = __n_redirect") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(std.mem.indexOf(u8, document, "globalThis.goto = __n_goto") != null);
+    const handler = std.mem.indexOf(u8, document, "function redirect2home()") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(registered < handler);
+}
+
+test "onMount callbacks drain during the initial load and inline arrows bind" {
+    const allocator = std.testing.allocator;
+    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
+    const page =
+        \\<norsa:script>
+        \\    fn redirect1() {
+        \\        redirect ('/about/home');
+        \\        // Or, goto ('/about/home'); would work the same way ;
+        \\    }
+        \\
+        \\    onMount({redirect1});
+        \\</norsa:script>
+        \\
+        \\<button onclick={()=> redirect ('/about/home')}>Redirect</button>
+    ;
+
+    const document = try composeDocumentAlloc(std.testing.io, allocator, index, null, page);
+    defer allocator.free(document);
+
+    // the registration survives transpilation and reaches the runtime hook
+    try std.testing.expect(std.mem.indexOf(u8, document, "onMount({redirect1});") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "globalThis.onMount = __n.onMount") != null);
+
+    // mounts drain right after the first flush, inside the initial script, so
+    // they run before the load event
+    try std.testing.expect(std.mem.indexOf(u8, document, "__n.flush();\n__n.mount();") != null);
+
+    // the inline arrow becomes a click listener
+    try std.testing.expect(std.mem.indexOf(u8, document, "<button data-n-e=") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "'click', () => (()=> redirect ('/about/home')));") != null);
+}
+
+test "merged component attributes keep inline handlers intact" {
+    const allocator = std.testing.allocator;
+    const merged = try mergeAttributesAlloc(allocator, "<button class=\"base\"></button>", "onclick={()=> redirect(\"/about/home\")}");
+    defer allocator.free(merged);
+    try std.testing.expect(std.mem.indexOf(u8, merged, "onclick=\"{()=> redirect(&quot;/about/home&quot;)}\"") != null);
+
+    var counter: usize = 0;
+    const compiled = try bindings.compileAlloc(allocator, merged, &counter);
+    defer allocator.free(compiled.html);
+    defer allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "data-n-e=") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "()=> redirect(\"/about/home\")") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "&quot;") == null);
 }

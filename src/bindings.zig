@@ -156,6 +156,31 @@ pub const runtime_js =
     \\for (const item of titles) applyTitle(item);
     \\for (const item of texts) applyText(item);
     \\};
+    \\// onMount(fn), onMount([fn, …]) and onMount({ name: fn }) queue callbacks
+    \\// that run once, in order, while the page mounts: after the first flush
+    \\// and before the load event. A callback registered later runs at once.
+    \\const mountQueue = [];
+    \\let mountsRun = false;
+    \\const runMount = (fn) => {
+    \\try { fn(); } catch (err) { if (typeof console !== 'undefined') console.error(err); }
+    \\};
+    \\const onMount = (target) => {
+    \\const add = (fn) => {
+    \\if (typeof fn !== 'function') return;
+    \\if (mountsRun) runMount(fn); else mountQueue.push(fn);
+    \\};
+    \\if (typeof target === 'function') add(target);
+    \\else if (Array.isArray(target)) { for (const fn of target) add(fn); }
+    \\else if (target) { for (const key in target) if (Object.prototype.hasOwnProperty.call(target, key)) add(target[key]); }
+    \\};
+    \\// Drained once by `__n.mount()` after the initial flush, so mount
+    \\// callbacks see mounted markup; their state changes flush afterwards.
+    \\const drainMounts = () => {
+    \\mountsRun = true;
+    \\if (mountQueue.length === 0) return;
+    \\while (mountQueue.length > 0) runMount(mountQueue.shift());
+    \\flush();
+    \\};
     \\return {
     \\text: (id, fn) => texts.push({ id: id, fn: fn, scope: scope }),
     \\title: (id, parts) => titles.push({ id: id, parts: parts, scope: scope }),
@@ -216,10 +241,30 @@ pub const runtime_js =
     \\loops.push(loop);
     \\loop.check();
     \\},
+    \\onMount: onMount,
+    \\mount: drainMounts,
     \\flush: flush,
     \\};
     \\})();
-    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush });
+    \\// Navigation helpers available to every Norsa script: `goto` adds a
+    \\// history entry while `redirect` replaces the current one, both landing
+    \\// on the url resolved against the page (so relative targets work too).
+    \\const __n_navigate = (target, replace) => {
+    \\if (target === null || target === undefined || typeof location === 'undefined') return;
+    \\let url;
+    \\try { url = new URL(String(target), location.href); } catch (err) { return; }
+    \\if (replace) location.replace(url.href); else location.assign(url.href);
+    \\};
+    \\const __n_goto = (target) => __n_navigate(target, false);
+    \\const __n_redirect = (target) => __n_navigate(target, true);
+    \\// Registered on the global object instead of the enclosing scope so a page
+    \\// declaring its own `redirect` variable never breaks the whole script.
+    \\if (typeof globalThis !== 'undefined') {
+    \\globalThis.goto = __n_goto;
+    \\globalThis.redirect = __n_redirect;
+    \\globalThis.onMount = __n.onMount;
+    \\}
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, onMount: __n.onMount });
 ;
 
 // ───────────────────────────── compiler ─────────────────────────────
@@ -802,12 +847,31 @@ pub fn parseAttributes(allocator: Allocator, source: []const u8, from: usize, un
                 while (j < until and source[j] != quote) j += 1;
                 value = source[value_start..j];
                 if (j < until) j += 1;
+            } else if (j < until and source[j] == '{') {
+                // A binding is one balanced expression, so an inline handler
+                // like `onclick={()=> go("/x")}` keeps the `>` of `=>` and its
+                // quotes instead of being cut short.
+                const parsed = readExpr(source, j) catch null;
+                if (parsed) |expr| {
+                    if (expr.end <= until) {
+                        value = source[j..expr.end];
+                        j = expr.end;
+                    }
+                }
+                if (value.len == 0) {
+                    const value_start = j;
+                    while (j < until and !std.ascii.isWhitespace(source[j]) and source[j] != '>') j += 1;
+                    value = source[value_start..j];
+                }
             } else {
                 const value_start = j;
                 while (j < until and !std.ascii.isWhitespace(source[j]) and source[j] != '>') j += 1;
                 value = source[value_start..j];
             }
             span_end = j;
+            // Quotes written into markup by the component attribute merger come
+            // back as `&quot;`; decode them so the expression stays valid JS.
+            if (std.mem.indexOf(u8, value, "&quot;") != null) value = try decodeQuotes(allocator, value);
             try list.append(allocator, .{ .name = name, .value = value, .span_start = name_start, .span_end = span_end });
         } else {
             try list.append(allocator, .{ .name = name, .value = null, .span_start = name_start, .span_end = span_end });
@@ -815,6 +879,25 @@ pub fn parseAttributes(allocator: Allocator, source: []const u8, from: usize, un
         i = if (span_end > i) span_end else i;
     }
     return try list.toOwnedSlice(allocator);
+}
+
+/// The component attribute merger writes `"` into markup as `&quot;`; decoding
+/// it while reading keeps a binding expression such as
+/// `onclick={()=> go("/x")}` intact.
+fn decodeQuotes(allocator: Allocator, value: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var i: usize = 0;
+    while (i < value.len) {
+        if (i + 6 <= value.len and std.mem.eql(u8, value[i .. i + 6], "&quot;")) {
+            try out.append(allocator, '"');
+            i += 6;
+            continue;
+        }
+        try out.append(allocator, value[i]);
+        i += 1;
+    }
+    return try out.toOwnedSlice(allocator);
 }
 
 /// True when the `/` at `at` is the self closing slash of a tag rather than a
@@ -1260,6 +1343,44 @@ test "event handlers inside an each body target the cloned prefix" {
     defer std.testing.allocator.free(compiled.js);
     try std.testing.expect(std.mem.indexOf(u8, compiled.html, "<template><button data-n-e=\"e2\">x</button></template>") != null);
     try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev(prefix + 'e2', 'click', () => (item.go));") != null);
+}
+
+test "runtime registers the redirect and goto navigation helpers" {
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.redirect = __n_redirect") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.goto = __n_goto") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "location.replace(url.href)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "location.assign(url.href)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "goto: __n_goto, redirect: __n_redirect") != null);
+}
+
+test "runtime queues onMount callbacks until the page mounts" {
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.onMount = __n.onMount") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "onMount: onMount,") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "mount: drainMounts,") != null);
+    // a function, a list of functions and an object of functions all queue
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "if (typeof target === 'function') add(target);") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "else if (Array.isArray(target))") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "for (const key in target)") != null);
+    // callbacks registered after the mount run immediately
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "if (mountsRun) runMount(fn); else mountQueue.push(fn);") != null);
+}
+
+test "inline arrow handlers compile into event bindings" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<button onclick={()=> redirect ('/about/home')}>Redirect</button>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<button data-n-e=\"e1\">Redirect</button>", compiled.html);
+    try std.testing.expectEqualStrings("__n.ev('e1', 'click', () => (()=> redirect ('/about/home')));\n", compiled.js);
+}
+
+test "quotes and arrows inside an inline handler survive attribute parsing" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<button onclick={()=> redirect(\"/about/home\")}>Go</button>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<button data-n-e=\"e1\">Go</button>", compiled.html);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "()=> redirect(\"/about/home\")") != null);
 }
 
 test "unbalanced bindings are rejected" {

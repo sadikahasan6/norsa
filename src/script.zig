@@ -207,3 +207,51 @@ fn isDeclarationAhead(source: []const u8, from: usize) bool {
     if (i >= source.len) return false;
     return isIdentStart(source[i]) or source[i] == '{' or source[i] == '[';
 }
+
+test "onMount registrations and inline arrows pass through transpilation" {
+    const source =
+        \\fn redirect1() {
+        \\    redirect ('/about/home');
+        \\}
+        \\
+        \\onMount({redirect1});
+        \\
+        \\onclick={()=> redirect ('/about/home')}
+    ;
+    const out = try transpileAlloc(std.testing.allocator, source);
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings(
+        \\function redirect1() {
+        \\    redirect ('/about/home');
+        \\}
+        \\
+        \\onMount({redirect1});
+        \\
+        \\onclick={()=> redirect ('/about/home')}
+    ,
+        out,
+    );
+}
+
+test "fn declarations transpile while redirect and goto calls pass through" {
+    const source =
+        \\fn redirect2home() {
+        \\    redirect ('/about/home');
+        \\    // Or, goto ('/about/home'); would work the same way ;
+        \\}
+        \\
+        \\const target = '/about/home';
+    ;
+    const out = try transpileAlloc(std.testing.allocator, source);
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings(
+        \\function redirect2home() {
+        \\    redirect ('/about/home');
+        \\    // Or, goto ('/about/home'); would work the same way ;
+        \\}
+        \\
+        \\let target = '/about/home';
+    ,
+        out,
+    );
+}
