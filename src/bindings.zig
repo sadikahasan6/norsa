@@ -8,6 +8,11 @@
 //!   * `{#if cond} … {:else} … {/if}` → `<span data-n-i>` wrappers toggled
 //!   * `{#each list as item} … {/each}` → `<template>` cloned per item
 //!   * `<title>{expr}</title>`       → `data-n-tt` marker (RCDATA: no inner markup)
+//!   * `urlMatch(pat):class="{expr}"` → attribute applied only while the url
+//!     guard matches: without a pattern the element's own `href` is compared
+//!     against the current url, a pattern without `/` against the url's last
+//!     path segment and a pattern with `/` against the whole path
+//!   * `:style="{expr}"`            → conditional attribute, no url guard needed
 //!
 //! Content inside `<script>`, `<style>`, `<textarea>` and HTML comments is
 //! copied verbatim, and every `{` in a binding must be balanced.
@@ -51,11 +56,47 @@ pub const runtime_js =
     \\return el;
     \\};
     \\const str = (v) => (v === null || v === undefined ? '' : String(v));
-    \\const join = (parts) => {
-    \\if (parts.length === 1 && typeof parts[0] === 'function') return parts[0]();
+    \\const join = (parts, el) => {
+    \\if (parts.length === 1 && typeof parts[0] === 'function') return parts[0](el);
     \\let out = '';
-    \\for (const part of parts) out += str(typeof part === 'function' ? part() : part);
+    \\for (const part of parts) out += str(typeof part === 'function' ? part(el) : part);
     \\return out;
+    \\};
+    \\const cleanPath = (value) => {
+    \\if (value == null) return '';
+    \\let p = String(value);
+    \\const hash = p.indexOf('#');
+    \\if (hash >= 0) p = p.slice(0, hash);
+    \\const query = p.indexOf('?');
+    \\if (query >= 0) p = p.slice(0, query);
+    \\const scheme = p.indexOf('://');
+    \\if (scheme >= 0) {
+    \\const slash = p.indexOf('/', scheme + 3);
+    \\p = slash >= 0 ? p.slice(slash) : '/';
+    \\}
+    \\if (p.charAt(0) !== '/') p = '/' + p;
+    \\while (p.length > 1 && p.charAt(p.length - 1) === '/') p = p.slice(0, -1);
+    \\return p;
+    \\};
+    \\const endsWithPath = (current, target) => target.length > 1 && current.length >= target.length && current.slice(current.length - target.length) === target;
+    \\// urlMatch(pat, el): with an empty pattern the element's href decides, a
+    \\// pattern holding a slash is compared as a path, anything else against the
+    \\// last segment of the current url.
+    \\const urlMatch = (pattern, el) => {
+    \\const current = cleanPath(typeof location === 'undefined' ? '' : location.pathname);
+    \\const pat = pattern == null ? '' : String(pattern).trim();
+    \\if (!pat) {
+    \\if (!el || !el.getAttribute) return false;
+    \\const href = el.getAttribute('href');
+    \\if (!href) return false;
+    \\const target = cleanPath(href);
+    \\return current === target || endsWithPath(current, target);
+    \\}
+    \\if (pat.indexOf('/') >= 0) {
+    \\const target = cleanPath(pat);
+    \\return current === target || endsWithPath(current, target);
+    \\}
+    \\return current.slice(current.lastIndexOf('/') + 1) === pat;
     \\};
     \\const applyText = (item) => { const el = lookup('data-n-t', item.id); if (el) el.textContent = str(item.fn()); };
     \\const applyTitle = (item) => { const el = lookup('data-n-tt', item.id); if (el) el.textContent = str(join(item.parts)); };
@@ -63,12 +104,12 @@ pub const runtime_js =
     \\const el = lookup('data-n-a', item.id);
     \\if (!el) return;
     \\if (item.parts.length === 1 && typeof item.parts[0] === 'function') {
-    \\const value = item.parts[0]();
+    \\const value = item.parts[0](el);
     \\if (value === false || value === null || value === undefined) { el.removeAttribute(item.name); return; }
     \\el.setAttribute(item.name, value === true ? item.name : String(value));
     \\return;
     \\}
-    \\el.setAttribute(item.name, join(item.parts));
+    \\el.setAttribute(item.name, join(item.parts, el));
     \\};
     \\const owns = (item, id) => item.scope !== null && item.scope.indexOf(id) >= 0;
     \\const dropScope = (id) => {
@@ -119,6 +160,8 @@ pub const runtime_js =
     \\text: (id, fn) => texts.push({ id: id, fn: fn, scope: scope }),
     \\title: (id, parts) => titles.push({ id: id, parts: parts, scope: scope }),
     \\attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts, scope: scope }),
+    \\join: join,
+    \\urlMatch: urlMatch,
     \\ev: (id, name, get) => {
     \\const el = document.querySelector('[data-n-e~="' + id + '"]');
     \\if (!el) return;
@@ -181,7 +224,18 @@ pub const runtime_js =
 
 // ───────────────────────────── compiler ─────────────────────────────
 
-const Part = union(enum) { literal: []const u8, expression: []const u8 };
+const Part = union(enum) {
+    literal: []const u8,
+    expression: []const u8,
+    /// `urlMatch(…)` guarded value: produced only while the guard matches.
+    guarded: Guarded,
+};
+
+const Guarded = struct {
+    /// Raw source between the parentheses of `urlMatch(…)`.
+    pattern: []const u8,
+    parts: []Part,
+};
 
 const Block = struct {
     id: []const u8,
@@ -424,7 +478,7 @@ const Compiler = struct {
         try self.emit(" data-n-tt=\"{s}\">", .{id});
         for (parts) |part| switch (part) {
             .literal => try self.html.appendSlice(self.a, part.literal),
-            .expression => {},
+            .expression, .guarded => {},
         };
         try self.emitJs("__n.title({s}, ", .{try self.jsId(id)});
         try self.appendPartsJs(parts);
@@ -435,13 +489,26 @@ const Compiler = struct {
 
     fn compileTag(self: *Compiler, source: []const u8, tag: OpenTag) !usize {
         const attrs = try parseAttributes(self.a, source, tag.name_end, tag.attrs_end);
+
+        var directives: std.ArrayList(Directive) = .empty;
         var binding = false;
+        var pending_guard: ?[]const u8 = null;
         for (attrs) |attr| {
-            if (attr.value) |value| {
-                if (std.mem.indexOf(u8, value, "{") != null) {
-                    binding = true;
-                    break;
+            if (parseDirectiveName(attr.name)) |parsed| {
+                binding = true;
+                if (parsed.target) |target| {
+                    try directives.append(self.a, .{
+                        .target = target,
+                        .guard = parsed.guard orelse pending_guard,
+                        .value = attr.value,
+                    });
+                } else {
+                    pending_guard = parsed.guard;
                 }
+                continue;
+            }
+            if (attr.value) |value| {
+                if (std.mem.indexOf(u8, value, "{") != null) binding = true;
             }
         }
         if (!binding) {
@@ -451,9 +518,29 @@ const Compiler = struct {
 
         var marker_attrs: std.ArrayList([]const u8) = .empty;
         var marker_events: std.ArrayList([]const u8) = .empty;
+        // Targets whose directives were already written into this tag.
+        var written: std.ArrayList([]const u8) = .empty;
 
         try self.html.appendSlice(self.a, source[tag.start..tag.name_end]);
         for (attrs) |attr| {
+            if (parseDirectiveName(attr.name)) |parsed| {
+                const target = parsed.target orelse continue;
+                // A plain attribute of the same name carries the directives.
+                if (attrByName(attrs, target) != null) continue;
+                if (hasName(written.items, target)) continue;
+                try written.append(self.a, target);
+                const group = try self.groupDirectives(directives.items, target);
+                const parts = try self.directiveParts(null, group);
+                try self.emitBinding(target, parts, false, &marker_attrs);
+                continue;
+            }
+            const group = try self.groupDirectives(directives.items, attr.name);
+            if (group.len > 0 and !hasName(written.items, attr.name)) {
+                try written.append(self.a, attr.name);
+                const parts = try self.directiveParts(attr, group);
+                try self.emitBinding(attr.name, parts, true, &marker_attrs);
+                continue;
+            }
             const value = attr.value orelse {
                 try self.html.append(self.a, ' ');
                 try self.html.appendSlice(self.a, source[attr.span_start..attr.span_end]);
@@ -472,26 +559,7 @@ const Compiler = struct {
                 try self.emitJs("__n.ev({s}, '{s}', () => ({s}));\n", .{ try self.jsId(id), event_name, value[1 .. value.len - 1] });
                 continue;
             }
-            const parts = try self.parseParts(value);
-            const id = try self.nextId('a');
-            try marker_attrs.append(self.a, id);
-            try self.emitJs("__n.attr({s}, ", .{try self.jsId(id)});
-            try appendJsonString(self.a, &self.js, attr.name);
-            try self.js.appendSlice(self.a, ", ");
-            try self.appendPartsJs(parts);
-            try self.js.appendSlice(self.a, ");\n");
-            var literals: std.ArrayList(u8) = .empty;
-            for (parts) |part| switch (part) {
-                .literal => try literals.appendSlice(self.a, part.literal),
-                .expression => {},
-            };
-            if (literals.items.len > 0) {
-                try self.html.append(self.a, ' ');
-                try self.html.appendSlice(self.a, attr.name);
-                try self.html.appendSlice(self.a, "=\"");
-                try appendAttrEscaped(self.a, &self.html, literals.items);
-                try self.html.append(self.a, '"');
-            }
+            try self.emitBinding(attr.name, try self.parseParts(value), false, &marker_attrs);
         }
         if (marker_attrs.items.len > 0) {
             const joined = try std.mem.join(self.a, " ", marker_attrs.items);
@@ -503,6 +571,63 @@ const Compiler = struct {
         }
         if (tag.self_closing) try self.html.appendSlice(self.a, " />") else try self.html.append(self.a, '>');
         return tag.tag_end + 1;
+    }
+
+    /// Registers a bound attribute: marker id, update JavaScript and whatever
+    /// literal value already belongs in the markup. `static_present` keeps an
+    /// explicitly written (but empty) attribute such as `class=""` in place.
+    fn emitBinding(self: *Compiler, name: []const u8, parts: []const Part, static_present: bool, marker_attrs: *std.ArrayList([]const u8)) !void {
+        const id = try self.nextId('a');
+        try marker_attrs.append(self.a, id);
+        try self.emitJs("__n.attr({s}, ", .{try self.jsId(id)});
+        try appendJsonString(self.a, &self.js, name);
+        try self.js.appendSlice(self.a, ", ");
+        try self.appendPartsJs(parts);
+        try self.js.appendSlice(self.a, ");\n");
+        var literals: std.ArrayList(u8) = .empty;
+        for (parts) |part| switch (part) {
+            .literal => try literals.appendSlice(self.a, part.literal),
+            .expression, .guarded => {},
+        };
+        if (literals.items.len > 0 or static_present) {
+            try self.html.append(self.a, ' ');
+            try self.html.appendSlice(self.a, name);
+            try self.html.appendSlice(self.a, "=\"");
+            try appendAttrEscaped(self.a, &self.html, literals.items);
+            try self.html.append(self.a, '"');
+        }
+    }
+
+    fn groupDirectives(self: *Compiler, directives: []const Directive, target: []const u8) ![]const Directive {
+        var group: std.ArrayList(Directive) = .empty;
+        for (directives) |directive| {
+            if (std.mem.eql(u8, directive.target, target)) try group.append(self.a, directive);
+        }
+        return try group.toOwnedSlice(self.a);
+    }
+
+    /// Parts of a bound attribute: the plain attribute value (when the tag has
+    /// one) followed by every directive targeting that name.
+    fn directiveParts(self: *Compiler, static: ?Attribute, group: []const Directive) ![]Part {
+        var parts: std.ArrayList(Part) = .empty;
+        if (static) |attr| {
+            const static_parts = try self.parseParts(attr.value orelse "");
+            // An explicitly written `class=""` must survive as a literal so
+            // the attribute stays in the markup and in the joined value.
+            if (static_parts.len == 0)
+                try parts.append(self.a, .{ .literal = "" })
+            else
+                try parts.appendSlice(self.a, static_parts);
+        }
+        for (group) |directive| {
+            const value_parts = try self.parseParts(directive.value orelse "");
+            if (directive.guard) |guard| {
+                try parts.append(self.a, .{ .guarded = .{ .pattern = guard, .parts = value_parts } });
+            } else {
+                try parts.appendSlice(self.a, value_parts);
+            }
+        }
+        return try parts.toOwnedSlice(self.a);
     }
 
     fn parseParts(self: *Compiler, value: []const u8) ![]Part {
@@ -535,9 +660,62 @@ const Compiler = struct {
             switch (part) {
                 .literal => try appendJsonString(self.a, &self.js, part.literal),
                 .expression => try self.emitJs("() => ({s})", .{part.expression}),
+                .guarded => try self.appendGuardedPartJs(part.guarded),
             }
         }
         try self.js.append(self.a, ']');
+    }
+
+    /// `(el) => (__n.urlMatch(pattern, el) ? <value> : null)`: the value is
+    /// only produced when the url guard matches, otherwise the attribute is
+    /// dropped from the element.
+    fn appendGuardedPartJs(self: *Compiler, guarded: Guarded) !void {
+        try self.js.appendSlice(self.a, "(el) => (__n.urlMatch(");
+        try self.appendPatternJs(guarded.pattern);
+        try self.js.appendSlice(self.a, ", el) ? ");
+        try self.appendGuardedValueJs(guarded.parts);
+        try self.js.appendSlice(self.a, " : null)");
+    }
+
+    /// The `urlMatch(…)` argument as JavaScript: an empty or quoted source is
+    /// a plain string, anything else is passed through as an expression.
+    fn appendPatternJs(self: *Compiler, pattern: []const u8) !void {
+        const trimmed = std.mem.trim(u8, pattern, " \t\r\n");
+        if (trimmed.len == 0) {
+            try self.js.appendSlice(self.a, "\"\"");
+            return;
+        }
+        const quote = trimmed[0];
+        if ((quote == '"' or quote == '\'' or quote == '`') and trimmed.len >= 2 and trimmed[trimmed.len - 1] == quote) {
+            const inner = trimmed[1 .. trimmed.len - 1];
+            const interpolated = quote == '`' and std.mem.indexOf(u8, inner, "${") != null;
+            if (!interpolated) {
+                try appendJsonString(self.a, &self.js, inner);
+                return;
+            }
+        }
+        try self.js.appendSlice(self.a, trimmed);
+    }
+
+    /// The guarded value: a single part stays inline, anything richer reuses
+    /// the runtime join so `null` parts render as an empty string. The error
+    /// set is explicit to break the inference cycle with `appendGuardedPartJs`.
+    fn appendGuardedValueJs(self: *Compiler, parts: []const Part) anyerror!void {
+        if (parts.len == 0) {
+            try self.js.appendSlice(self.a, "\"\"");
+            return;
+        }
+        if (parts.len == 1) {
+            switch (parts[0]) {
+                .literal => try appendJsonString(self.a, &self.js, parts[0].literal),
+                .expression => try self.emitJs("({s})", .{parts[0].expression}),
+                .guarded => try self.appendGuardedPartJs(parts[0].guarded),
+            }
+            return;
+        }
+        try self.js.appendSlice(self.a, "__n.join(");
+        try self.appendPartsJs(parts);
+        try self.js.appendSlice(self.a, ", el)");
     }
 };
 
@@ -599,7 +777,12 @@ pub fn parseAttributes(allocator: Allocator, source: []const u8, from: usize, un
         while (i < until and std.ascii.isWhitespace(source[i])) i += 1;
         if (i >= until) break;
         const name_start = i;
-        while (i < until and !std.ascii.isWhitespace(source[i]) and source[i] != '=' and source[i] != '/' and source[i] != '>') i += 1;
+        while (i < until and !std.ascii.isWhitespace(source[i]) and source[i] != '=' and source[i] != '>') {
+            // `/` only ends a name when it closes the tag, so a pattern like
+            // `urlMatch(`about/test`)` stays a single attribute.
+            if (source[i] == '/' and closesTagAt(source, i, until)) break;
+            i += 1;
+        }
         if (i == name_start) {
             i += 1;
             continue;
@@ -634,6 +817,14 @@ pub fn parseAttributes(allocator: Allocator, source: []const u8, from: usize, un
     return try list.toOwnedSlice(allocator);
 }
 
+/// True when the `/` at `at` is the self closing slash of a tag rather than a
+/// character inside an attribute name.
+fn closesTagAt(source: []const u8, at: usize, until: usize) bool {
+    var j = at + 1;
+    while (j < until and std.ascii.isWhitespace(source[j])) j += 1;
+    return j >= until or source[j] == '>';
+}
+
 /// Index of the `>` that closes the tag starting at `from`, honouring quoted
 /// attribute values and `{ … }` bindings that may contain `>`.
 pub fn findTagEnd(source: []const u8, from: usize) ?usize {
@@ -651,7 +842,7 @@ pub fn findTagEnd(source: []const u8, from: usize) ?usize {
             continue;
         }
         switch (c) {
-            '\'', '"' => quote = c,
+            '\'', '"', '`' => quote = c,
             '{' => depth += 1,
             '}' => {
                 if (depth > 0) depth -= 1;
@@ -663,6 +854,73 @@ pub fn findTagEnd(source: []const u8, from: usize) ?usize {
         }
     }
     return null;
+}
+
+/// A `urlMatch(…)` or `:attr` attribute name.
+const DirectiveName = struct {
+    /// Source between the parentheses of `urlMatch(…)`, null when the name
+    /// carries no guard of its own.
+    guard: ?[]const u8,
+    /// Attribute the directive drives; null for a bare `urlMatch(…)` that only
+    /// guards the `:attr` names following it.
+    target: ?[]const u8,
+};
+
+/// An attribute directive collected from one tag.
+const Directive = struct {
+    target: []const u8,
+    /// `urlMatch(…)` argument source, null when no guard applies.
+    guard: ?[]const u8,
+    /// Attribute value with the quotes removed; null when written without one.
+    value: ?[]const u8,
+};
+
+/// Recognises `:class` (no guard), `urlMatch():class` (guard the element's
+/// `href`), `urlMatch(`test2`):class` (guard the last url segment) and a bare
+/// `urlMatch(…)` that guards every `:attr` written after it.
+fn parseDirectiveName(name: []const u8) ?DirectiveName {
+    if (name.len > 1 and name[0] == ':') return .{ .guard = null, .target = name[1..] };
+    const prefix = "urlMatch(";
+    if (!std.mem.startsWith(u8, name, prefix)) return null;
+    const close = matchParen(name, prefix.len) orelse return null;
+    const rest = name[close + 1 ..];
+    if (rest.len == 0) return .{ .guard = name[prefix.len..close], .target = null };
+    if (rest.len > 1 and rest[0] == ':') return .{ .guard = name[prefix.len..close], .target = rest[1..] };
+    return null;
+}
+
+/// Index of the `)` closing the parenthesis opened at `open`, honouring quoted
+/// patterns such as `urlMatch(`a)b`)`.
+fn matchParen(source: []const u8, open: usize) ?usize {
+    var quote: u8 = 0;
+    var i = open;
+    while (i < source.len) : (i += 1) {
+        const c = source[i];
+        if (quote != 0) {
+            if (c == '\\' and i + 1 < source.len) {
+                i += 1;
+                continue;
+            }
+            if (c == quote) quote = 0;
+            continue;
+        }
+        if (c == '\'' or c == '"' or c == '`') {
+            quote = c;
+            continue;
+        }
+        if (c == ')') return i;
+    }
+    return null;
+}
+
+fn attrByName(attrs: []const Attribute, name: []const u8) ?Attribute {
+    for (attrs) |attr| if (std.mem.eql(u8, attr.name, name)) return attr;
+    return null;
+}
+
+fn hasName(names: []const []const u8, name: []const u8) bool {
+    for (names) |existing| if (std.mem.eql(u8, existing, name)) return true;
+    return false;
 }
 
 fn findCloseTagEnd(source: []const u8, from: usize, name: []const u8) ?usize {
@@ -764,7 +1022,7 @@ fn startsWithAscii(haystack: []const u8, needle: []const u8) bool {
     return haystack.len >= needle.len and std.mem.eql(u8, haystack[0..needle.len], needle);
 }
 
-fn appendJsonString(allocator: Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+pub fn appendJsonString(allocator: Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
     try out.append(allocator, '"');
     for (s) |c| {
         switch (c) {
@@ -846,6 +1104,82 @@ test "on handlers become event listeners" {
     defer std.testing.allocator.free(compiled.js);
     try std.testing.expectEqualStrings("<button data-n-e=\"e1\">go</button>", compiled.html);
     try std.testing.expectEqualStrings("__n.ev('e1', 'click', () => (increment));\n", compiled.js);
+}
+
+test "urlMatch guards an attribute against the element href" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a urlMatch():class=\"{active}\" class=\"\" href=\"about/test1\">Test 1</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "urlMatch") == null);
+    try std.testing.expectEqualStrings("<a class=\"\" href=\"about/test1\" data-n-a=\"a1\">Test 1</a>", compiled.html);
+    try std.testing.expectEqualStrings(
+        "__n.attr('a1', \"class\", [\"\",(el) => (__n.urlMatch(\"\", el) ? (active) : null)]);\n",
+        compiled.js,
+    );
+}
+
+test "urlMatch patterns compare against the last url segment" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a urlMatch(`test2`):class=\"{active}\" class=\"\" href=\"about/test2\">Test 2</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<a class=\"\" href=\"about/test2\" data-n-a=\"a1\">Test 2</a>", compiled.html);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.urlMatch(\"test2\", el) ? (active) : null") != null);
+}
+
+test "urlMatch with a path pattern drives a standalone directive" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a urlMatch(`about/test2`):style=\"{active}\" href=\"about/test2\">x</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    // Without a matching url the directive never lands, so the markup keeps no
+    // style attribute at all.
+    try std.testing.expectEqualStrings("<a href=\"about/test2\" data-n-a=\"a1\">x</a>", compiled.html);
+    try std.testing.expectEqualStrings(
+        "__n.attr('a1', \"style\", [(el) => (__n.urlMatch(\"about/test2\", el) ? (active) : null)]);\n",
+        compiled.js,
+    );
+}
+
+test "a bare urlMatch guard applies to the attributes written after it" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a urlMatch() :class=\"{active}\" href=\"about/test1\">x</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "urlMatch") == null);
+    try std.testing.expectEqualStrings("<a href=\"about/test1\" data-n-a=\"a1\">x</a>", compiled.html);
+    try std.testing.expectEqualStrings(
+        "__n.attr('a1', \"class\", [(el) => (__n.urlMatch(\"\", el) ? (active) : null)]);\n",
+        compiled.js,
+    );
+}
+
+test "a directive without a urlMatch guard is a plain attribute" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a :class=\"static\" href=\"x\">y</a>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<a class=\"static\" href=\"x\" data-n-a=\"a1\">y</a>", compiled.html);
+    try std.testing.expectEqualStrings("__n.attr('a1', \"class\", [\"static\"]);\n", compiled.js);
+}
+
+test "slash heavy attribute names do not break self closing tags" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<a href=\"x\" />", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<a href=\"x\" />", compiled.html);
+    try std.testing.expectEqualStrings("", compiled.js);
+}
+
+test "page url bindings read the injected page object" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<p>At {page.url}</p>", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<p>At <span data-n-t=\"t1\"></span></p>", compiled.html);
+    try std.testing.expectEqualStrings("__n.text('t1', () => (page.url));\n", compiled.js);
 }
 
 test "if else blocks wrap branches and register a condition chain" {

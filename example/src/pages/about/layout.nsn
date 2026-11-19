@@ -1,1 +1,4 @@
-<slot />
+<main class="flex">
+    <SideBar />
+    <slot />
+</main>

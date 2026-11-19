@@ -5,6 +5,7 @@
 //! layout, and generated stylesheet output before responding to the client.
 
 const std = @import("std");
+const bindings = @import("bindings.zig");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
 
@@ -181,6 +182,20 @@ fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const
     return try chain.toOwnedSlice(allocator);
 }
 
+/// Prepends the `page` state script to `source` so bindings always have a
+/// `page` object: status mirrors the HTTP status, error is null outside
+/// failures and url is the request target the page was rendered for.
+fn withPageStateAlloc(allocator: std.mem.Allocator, status: std.http.Status, error_value: []const u8, url: []const u8, source: []const u8) ![]u8 {
+    var url_literal: std.ArrayList(u8) = .empty;
+    defer url_literal.deinit(allocator);
+    try bindings.appendJsonString(allocator, &url_literal, url);
+    return std.fmt.allocPrint(
+        allocator,
+        "<norsa:script>const page = {{ status: {d}, error: {s}, url: {s} }};</norsa:script>\n{s}",
+        .{ @intFromEnum(status), error_value, url_literal.items, source },
+    );
+}
+
 pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Resolved {
     const page_path = try pagePathAlloc(allocator, request_target);
     defer if (page_path) |path| allocator.free(path);
@@ -230,16 +245,13 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     const page_source = page orelse return null;
 
     // Every document gets a `page` object so bindings never hit an undefined
-    // identifier: status mirrors the HTTP status, error is null outside failures.
+    // identifier: status mirrors the HTTP status, error is null outside failures
+    // and url is the request target the page was rendered for.
     const error_value: []const u8 = switch (status) {
         .ok => "null",
         else => "{ message: \"Not Found\" }",
     };
-    const with_page_state = try std.fmt.allocPrint(
-        allocator,
-        "<norsa:script>const page = {{ status: {d}, error: {s} }};</norsa:script>\n{s}",
-        .{ @intFromEnum(status), error_value, page_source },
-    );
+    const with_page_state = try withPageStateAlloc(allocator, status, error_value, request_target, page_source);
     defer allocator.free(with_page_state);
 
     const layouts = try layoutChainAlloc(io, allocator, page_source_path orelse "src/pages/error.nsn");
@@ -278,6 +290,21 @@ pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []c
 fn pageAndStylesheetFingerprint(page: []const u8, stylesheet: []const u8) u64 {
     const page_hash = std.hash.Wyhash.hash(0, page);
     return std.hash.Wyhash.hash(page_hash, stylesheet);
+}
+
+test "page state carries status, error and the request url" {
+    const allocator = std.testing.allocator;
+    const ok = try withPageStateAlloc(allocator, .ok, "null", "/about/test1?x=1", "<h1>Hi</h1>");
+    defer allocator.free(ok);
+    try std.testing.expectEqualStrings(
+        "<norsa:script>const page = { status: 200, error: null, url: \"/about/test1?x=1\" };</norsa:script>\n<h1>Hi</h1>",
+        ok,
+    );
+
+    const missing = try withPageStateAlloc(allocator, .not_found, "{ message: \"Not Found\" }", "/no\"quote", "<p>404</p>");
+    defer allocator.free(missing);
+    try std.testing.expect(std.mem.indexOf(u8, missing, "url: \"/no\\\"quote\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, missing, "status: 404") != null);
 }
 
 test "page paths map root and nested routes" {

@@ -336,7 +336,6 @@ test "find identifies a live listener in this process" {
         return error.TestUnexpectedResult;
     };
     defer conflict.deinit();
-    std.debug.print("\nfind() says: {s}\n", .{conflict.owner});
     try std.testing.expect(std.mem.indexOf(u8, conflict.owner, "PID") != null);
 }
 
