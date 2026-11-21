@@ -1,6 +1,7 @@
 const std = @import("std");
 const script = @import("script.zig");
 const bindings = @import("bindings.zig");
+const navigation = @import("navigation.zig");
 
 pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layout: ?[]const u8, page: []const u8) ![]u8 {
     if (layout) |single| {
@@ -111,13 +112,22 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     defer allocator.free(document_with_script);
 
     const stylesheet_link = "<link rel=\"stylesheet\" href=\"/_norsa.css\">";
-    if (std.mem.indexOf(u8, document_with_script, stylesheet_link) != null) return try allocator.dupe(u8, document_with_script);
-    const head_end = std.mem.indexOf(u8, document_with_script, "</head>") orelse return error.MissingHtmlHead;
-    return try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{
-        document_with_script[0..head_end],
-        stylesheet_link,
-        document_with_script[head_end..],
-    });
+    const with_stylesheet = if (std.mem.indexOf(u8, document_with_script, stylesheet_link) != null)
+        try allocator.dupe(u8, document_with_script)
+    else blk: {
+        const head_end = std.mem.indexOf(u8, document_with_script, "</head>") orelse return error.MissingHtmlHead;
+        break :blk try std.fmt.allocPrint(allocator, "{s}{s}{s}", .{
+            document_with_script[0..head_end],
+            stylesheet_link,
+            document_with_script[head_end..],
+        });
+    };
+    defer allocator.free(with_stylesheet);
+
+    // Every document carries the client-side navigation runtime in its head:
+    // it is what keeps link clicks, `goto`/`redirect` and dev-server hot
+    // updates from reloading the whole page.
+    return navigation.injectIntoDocumentAlloc(allocator, with_stylesheet);
 }
 
 /// Runs the binding compiler and appends the produced JavaScript to `js_out`,
@@ -940,7 +950,7 @@ test "page and layout head data compose with slot and Norsa placeholders" {
     );
     defer allocator.free(document);
     try std.testing.expectEqualStrings(
-        "<html><head><title>Default</title><meta name=\"theme-color\" content=\"black\"><title>Home</title><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><main><h1>Home</h1></main></body></html>",
+        "<html><head><title>Default</title><meta name=\"theme-color\" content=\"black\"><title>Home</title><link rel=\"stylesheet\" href=\"/_norsa.css\">" ++ navigation.script_tag ++ "</head><body><main><h1>Home</h1></main></body></html>",
         document,
     );
 }
@@ -953,7 +963,7 @@ test "page title overrides layout title while keeping layout metadata" {
     const default_document = try composeDocumentAlloc(std.testing.io, allocator, index, layout, "<h1>Home</h1>");
     defer allocator.free(default_document);
     try std.testing.expectEqualStrings(
-        "<html><head><title>Default</title><meta name=\"theme-color\" content=\"black\"><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><h1>Home</h1></body></html>",
+        "<html><head><title>Default</title><meta name=\"theme-color\" content=\"black\"><link rel=\"stylesheet\" href=\"/_norsa.css\">" ++ navigation.script_tag ++ "</head><body><h1>Home</h1></body></html>",
         default_document,
     );
 
@@ -966,7 +976,7 @@ test "page title overrides layout title while keeping layout metadata" {
     );
     defer allocator.free(page_document);
     try std.testing.expectEqualStrings(
-        "<html><head><meta name=\"theme-color\" content=\"black\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><h1>About</h1></body></html>",
+        "<html><head><meta name=\"theme-color\" content=\"black\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\">" ++ navigation.script_tag ++ "</head><body><h1>About</h1></body></html>",
         page_document,
     );
 }
@@ -987,7 +997,7 @@ test "nested layouts stack outermost around innermost and the page" {
     defer allocator.free(document);
 
     try std.testing.expectEqualStrings(
-        "<html><head><title>Default</title><meta name=\"root\" content=\"1\"><meta name=\"about\" content=\"1\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\"></head><body><header>nav</header><aside>sidebar</aside><h1>About</h1></body></html>",
+        "<html><head><title>Default</title><meta name=\"root\" content=\"1\"><meta name=\"about\" content=\"1\"><title>About</title><link rel=\"stylesheet\" href=\"/_norsa.css\">" ++ navigation.script_tag ++ "</head><body><header>nav</header><aside>sidebar</aside><h1>About</h1></body></html>",
         document,
     );
 }

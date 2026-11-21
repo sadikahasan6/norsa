@@ -297,10 +297,26 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
 
     while (true) {
         const stream = try server.accept(io);
-        handleConnection(io, stream) catch |err| {
+        // A browser opens speculative connections and then sits on them while
+        // it waits for the requests already in flight. Serving one connection
+        // at a time meant that idle socket blocked the accept loop, so every
+        // later request queued behind it. Each connection gets its own thread
+        // instead, which also lets a page's parallel asset fetches overlap.
+        const thread = std.Thread.spawn(.{}, serveConnection, .{ io, stream }) catch |err| {
+            // Out of threads: still answer the connection rather than drop it.
             std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+            serveConnection(io, stream);
+            continue;
         };
+        thread.detach();
     }
+}
+
+/// Runs one connection to completion on its own thread.
+fn serveConnection(io: std.Io, stream: std.Io.net.Stream) void {
+    handleConnection(io, stream) catch |err| {
+        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    };
 }
 
 fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
@@ -316,14 +332,30 @@ fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
         &writer_impl.interface,
     );
 
-    var request = try http_server.receiveHead();
-    std.debug.print("Received request: {s} {s}\n", .{ @tagName(request.head.method), request.head.target });
+    // One connection can carry many requests: the responses advertise
+    // keep-alive, so serve heads until the client hangs up. That hang-up is
+    // `HttpConnectionClosing`, a normal end rather than a fault.
+    while (true) {
+        var request = http_server.receiveHead() catch |err| {
+            if (err == error.HttpConnectionClosing) return;
+            return err;
+        };
+        std.debug.print("Received request: {s} {s}\n", .{ @tagName(request.head.method), request.head.target });
 
+        const persistent = request.head.keep_alive;
+        try respondToRequest(io, &request);
+        if (!persistent) return;
+    }
+}
+
+fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     const allocator = std.heap.page_allocator;
     if (router.isReloadRequest(request.head.target)) {
-        if (try router.fingerprint(io, allocator, request.head.target)) |hash| {
-            var hash_buf: [16]u8 = undefined;
-            const hash_text = try std.fmt.bufPrint(&hash_buf, "{x}", .{hash});
+        if (try router.fingerprint(io, allocator, request.head.target)) |fingerprint| {
+            // `page:stylesheet` lets the client tell a markup/script edit
+            // (re-render) apart from a css-only edit (refresh the link).
+            const hash_text = try std.fmt.allocPrint(allocator, "{x}:{x}", .{ fingerprint.page, fingerprint.stylesheet });
+            defer allocator.free(hash_text);
             try request.respond(hash_text, .{
                 .extra_headers = &.{
                     .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
@@ -362,8 +394,9 @@ fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
     const page = try router.resolve(io, allocator, request.head.target);
     if (page) |resolved| {
         defer allocator.free(resolved.body);
-        const reload_script = "<script>(()=>{let known;async function check(){try{const response=await fetch(location.pathname+'?__norsa_reload=1',{cache:'no-store'});if(response.ok){const next=await response.text();if(known!==undefined&&next!==known){location.reload();return}known=next}}catch{}setTimeout(check,700)}check()})();</script>";
-        const response_body = try std.fmt.allocPrint(allocator, "{s}{s}", .{ resolved.body, reload_script });
+        // The same hash `fingerprint` reports for this path, so the tag in the
+        // head and the endpoint agree about what is being displayed.
+        const response_body = try withHotReloadClientAlloc(allocator, resolved.body, router.pageHash(resolved.body));
         defer allocator.free(response_body);
         try request.respond(response_body, .{
             .status = resolved.status,
@@ -378,6 +411,102 @@ fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
             .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
         });
     }
+}
+
+/// Development client injected into the `<head>` of every page response.
+///
+/// It polls the fingerprint endpoint and hot updates the document in place:
+/// a css-only edit refreshes the `/_norsa.css` link, while a markup or script
+/// edit re-renders the page through `window.Norsa.refresh()`. Neither path
+/// reloads the document, so scroll position and open state survive a save.
+/// `data-norsa-runtime` keeps navigation swaps from executing it again, and
+/// the `__norsaReload` guard makes a duplicated script a no-op.
+///
+/// The `meta[data-norsa-page]` tag beside it holds the hash of the markup it
+/// travels with, so the comparison is always "what is on screen" against
+/// "what the server has now". Client-side navigation swaps that tag along
+/// with the content, which is what stops a normal navigation from looking
+/// like a file edit.
+const hot_reload_client =
+    \\<script data-norsa-runtime="reload">
+    \\if (!window.__norsaReload) {
+    \\window.__norsaReload = true;
+    \\let cssHash;
+    \\let actedOn;
+    \\const refreshStylesheet = () => {
+    \\const link = document.querySelector('link[rel="stylesheet"][href*="/_norsa.css"]');
+    \\if (link) link.href = '/_norsa.css?rev=' + cssHash;
+    \\};
+    \\async function check() {
+    \\try {
+    \\const path = location.pathname + location.search;
+    \\const response = await fetch(path + (path.indexOf('?') >= 0 ? '&' : '?') + '__norsa_reload=1', { cache: 'no-store' });
+    \\if (response.ok) {
+    \\const parts = (await response.text()).split(':');
+    \\const nextPage = parts[0] || '';
+    \\const nextCss = parts[1] || '';
+    \\// Stylesheet hashes are the same on every path, so only the page hash
+    \\// has to be read back from the document that is currently showing.
+    \\if (cssHash !== undefined && nextCss !== cssHash) {
+    \\cssHash = nextCss;
+    \\refreshStylesheet();
+    \\} else {
+    \\cssHash = nextCss;
+    \\}
+    \\const meta = document.querySelector('meta[data-norsa-page]');
+    \\const shown = meta ? meta.getAttribute('data-norsa-page') : '';
+    \\if (shown !== '' && nextPage !== shown && actedOn !== nextPage) {
+    \\actedOn = nextPage;
+    \\if (window.Norsa && typeof window.Norsa.refresh === 'function') window.Norsa.refresh();
+    \\else location.reload();
+    \\}
+    \\}
+    \\} catch (err) {}
+    \\setTimeout(check, 700);
+    \\}
+    \\check();
+    \\}
+    \\</script>
+;
+
+/// Places `hot_reload_client` in the head of `document`, tagged with the hash
+/// `page_hash` of the markup it was rendered from, falling back to the end of
+/// the document when it has no head to hold them.
+fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64) ![]u8 {
+    const head = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}", .{ page_hash, hot_reload_client });
+    defer allocator.free(head);
+    if (std.mem.indexOf(u8, document, "</head>")) |index| {
+        return std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ document[0..index], head, document[index..] });
+    }
+    return std.fmt.allocPrint(allocator, "{s}{s}", .{ document, head });
+}
+
+test "hot reload client is placed in the head and stays idempotent" {
+    const allocator = std.testing.allocator;
+    const markup = "<html><head></head><body></body></html>";
+    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup));
+    defer allocator.free(document);
+
+    const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"reload\">") orelse return error.TestUnexpectedResult;
+    const head_close = std.mem.indexOf(u8, document, "</head>") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(injected < head_close);
+    try std.testing.expect(std.mem.indexOf(u8, document, "window.Norsa.refresh") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "location.reload()") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "__norsa_reload=1") != null);
+
+    // The tag carries the hash of the markup beside it, so a navigation
+    // brings its own baseline instead of leaving the poller to compare
+    // against a hash recorded for some other path.
+    const expected = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">", .{ router.pageHash(markup) });
+    defer allocator.free(expected);
+    try std.testing.expect(std.mem.indexOf(u8, document, expected) != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "meta[data-norsa-page]") != null);
+
+    // without a head the script still reaches the document
+    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0);
+    defer allocator.free(tail);
+    try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
 }
 
 test "default command shows welcome" {
@@ -427,4 +556,135 @@ test "dev port option rejects missing, duplicate and unknown arguments" {
     try std.testing.expectError(error.DuplicatePortOption, parseDevPortArgs(&.{ "--port", "3000", "-p", "4000" }));
     try std.testing.expectError(error.UnknownDevOption, parseDevPortArgs(&.{"--host"}));
     try std.testing.expectError(error.InvalidPort, parseDevPortArgs(&.{ "--port", "0" }));
+}
+
+/// Sends one `GET` for `target` and reads the complete response back.
+///
+/// Responses carry a `content-length`, so the head says exactly where the
+/// message ends and the socket is ready for the next request.
+fn testExchange(stream: std.Io.net.Stream, io: std.Io, target: []const u8, buffer: []u8) ![]const u8 {
+    var head: [512]u8 = undefined;
+    var writer_impl = stream.writer(io, &head);
+    try writer_impl.interface.print("GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", .{target});
+    try writer_impl.interface.flush();
+
+    var total: usize = 0;
+    var response_end: ?usize = null;
+    while (true) {
+        if (response_end) |end| {
+            if (total >= end) return buffer[0..total];
+        } else if (std.mem.indexOf(u8, buffer[0..total], "\r\n\r\n")) |header_end| {
+            const content_length = testContentLength(buffer[0..header_end]) orelse return error.HttpHeadersInvalid;
+            response_end = header_end + 4 + content_length;
+            continue;
+        }
+        const message = try stream.socket.receive(io, buffer[total..]);
+        if (message.data.len == 0) return error.EndOfStream;
+        total += message.data.len;
+    }
+}
+
+fn testContentLength(head: []const u8) ?usize {
+    var lines = std.mem.splitScalar(u8, head, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \r");
+        const colon = std.mem.indexOfScalar(u8, line, ':') orelse continue;
+        if (!std.ascii.eqlIgnoreCase(std.mem.trim(u8, line[0..colon], " "), "content-length")) continue;
+        return std.fmt.parseInt(usize, std.mem.trim(u8, line[colon + 1 ..], " "), 10) catch return null;
+    }
+    return null;
+}
+
+/// Binds a free loopback port, returning the listener and the address to dial.
+const TestEndpoint = struct {
+    listener: std.Io.net.Server,
+    bound: std.Io.net.IpAddress,
+};
+
+fn testListener(io: std.Io) !TestEndpoint {
+    const requested = std.Io.net.IpAddress.parseIp4("127.0.0.1", 0) catch unreachable;
+    const listener = try requested.listen(io, .{ .reuse_address = true });
+    const port = switch (listener.socket.address) {
+        .ip4 => |a| a.port,
+        .ip6 => unreachable,
+    };
+    return .{
+        .listener = listener,
+        .bound = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch unreachable,
+    };
+}
+
+/// Accepts the one connection the test dials and serves it to the end.
+fn serveOneConnection(io: std.Io, listener: *std.Io.net.Server) void {
+    const stream = listener.accept(io) catch |err| {
+        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+        return;
+    };
+    serveConnection(io, stream);
+}
+
+test "one connection answers repeated requests" {
+    const io = std.testing.io;
+    var endpoint = try testListener(io);
+
+    var client: ?std.Io.net.Stream = null;
+    var server_thread: ?std.Thread = null;
+    // One unwind path so every failure leaves the connection closed before the
+    // thread serving it is joined, and the listener closed last.
+    defer {
+        if (client) |stream| stream.close(io);
+        if (server_thread) |thread| thread.join();
+        endpoint.listener.deinit(io);
+    }
+
+    // Dialled before the accept thread exists, so a failure here cannot leave
+    // an accept blocked forever; the connection just waits in the backlog.
+    client = try endpoint.bound.connect(io, .{ .mode = .stream });
+    server_thread = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+
+    const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(buffer);
+
+    const first = try testExchange(client.?, io, "/?__norsa_reload=1", buffer);
+    try std.testing.expect(std.mem.indexOf(u8, first, "\r\n\r\n") != null);
+
+    // The connection is still usable: the server loops for another head
+    // instead of closing after one response while advertising keep-alive.
+    const second = try testExchange(client.?, io, "/", buffer);
+    try std.testing.expect(std.mem.indexOf(u8, second, "\r\n\r\n") != null);
+}
+
+test "an idle connection does not hold up another" {
+    const io = std.testing.io;
+    var endpoint = try testListener(io);
+
+    var idle_client: ?std.Io.net.Stream = null;
+    var busy_client: ?std.Io.net.Stream = null;
+    var idle_thread: ?std.Thread = null;
+    var busy_thread: ?std.Thread = null;
+    defer {
+        // Every socket closes before the thread serving it is joined, and the
+        // listener goes last so no accept can outlive it.
+        if (idle_client) |stream| stream.close(io);
+        if (busy_client) |stream| stream.close(io);
+        if (busy_thread) |thread| thread.join();
+        if (idle_thread) |thread| thread.join();
+        endpoint.listener.deinit(io);
+    }
+
+    // Both connections are dialled before any accept thread exists, so a later
+    // failure cannot leave one blocked forever. The idle one never sends a
+    // byte, exactly like the speculative connections a browser opens and then
+    // leaves parked.
+    idle_client = try endpoint.bound.connect(io, .{ .mode = .stream });
+    busy_client = try endpoint.bound.connect(io, .{ .mode = .stream });
+    idle_thread = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+    busy_thread = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+
+    const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(buffer);
+
+    // Served while the other connection is parked in `receiveHead`.
+    const response = try testExchange(busy_client.?, io, "/", buffer);
+    try std.testing.expect(std.mem.indexOf(u8, response, "\r\n\r\n") != null);
 }

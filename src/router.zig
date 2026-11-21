@@ -279,17 +279,86 @@ pub fn isReloadRequest(request_target: []const u8) bool {
     return false;
 }
 
-pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?u64 {
-    const resolved = (try resolve(io, allocator, request_target)) orelse return null;
+/// Content hashes of one rendered document and of the generated stylesheet,
+/// kept apart so the development server can tell a markup or script edit
+/// (re-render the page) from a css-only edit (refresh the stylesheet alone).
+pub const Fingerprint = struct {
+    page: u64,
+    stylesheet: u64,
+};
+
+/// Renders `request_target` the way a page response would and hashes the
+/// result, or returns null when the target resolves to no document.
+pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Fingerprint {
+    const watched = try withoutReloadMarker(allocator, request_target);
+    defer allocator.free(watched);
+    const resolved = (try resolve(io, allocator, watched)) orelse return null;
     defer allocator.free(resolved.body);
     const stylesheet = try styles.generate(io, allocator);
     defer allocator.free(stylesheet);
     return pageAndStylesheetFingerprint(resolved.body, stylesheet);
 }
 
-fn pageAndStylesheetFingerprint(page: []const u8, stylesheet: []const u8) u64 {
-    const page_hash = std.hash.Wyhash.hash(0, page);
-    return std.hash.Wyhash.hash(page_hash, stylesheet);
+/// The request target with the development poll's `__norsa_reload=1` marker
+/// taken out.
+///
+/// The marker rides along on the URL being watched, but it is not part of the
+/// page on screen: leaving it in would change `page.url` and therefore the
+/// rendered document, and the fingerprint could never match the one carried
+/// in that page's own head.
+fn withoutReloadMarker(allocator: std.mem.Allocator, request_target: []const u8) ![]u8 {
+    const len = copyWithoutReloadMarker(request_target, null);
+    const out = try allocator.alloc(u8, len);
+    _ = copyWithoutReloadMarker(request_target, out);
+    return out;
+}
+
+/// Copies `request_target` minus the marker into `out`, or measures it when
+/// `out` is null, and returns how many bytes that is.
+fn copyWithoutReloadMarker(request_target: []const u8, out: ?[]u8) usize {
+    const marker = "__norsa_reload=1";
+    const query = std.mem.indexOfScalar(u8, request_target, '?') orelse {
+        if (out) |dst| @memcpy(dst[0..request_target.len], request_target);
+        return request_target.len;
+    };
+
+    var written: usize = 0;
+    const put = struct {
+        fn bytes(dst: ?[]u8, at: *usize, src: []const u8) void {
+            if (dst) |d| @memcpy(d[at.*..][0..src.len], src);
+            at.* += src.len;
+        }
+    }.bytes;
+
+    // The path goes in without its '?': that separator is only worth writing
+    // once a surviving parameter needs it, which keeps the writing pass
+    // exactly as long as the measuring pass.
+    put(out, &written, request_target[0..query]);
+    var first = true;
+    var parameters = std.mem.splitScalar(u8, request_target[query + 1 ..], '&');
+    while (parameters.next()) |parameter| {
+        if (std.mem.eql(u8, parameter, marker)) continue;
+        put(out, &written, if (first) "?" else "&");
+        put(out, &written, parameter);
+        first = false;
+    }
+    return written;
+}
+
+/// Content hash of one rendered document.
+///
+/// A page response carries this next to the markup it was computed from, so
+/// the development client knows what it is displaying without having to
+/// remember a hash from before the last navigation.
+pub fn pageHash(page: []const u8) u64 {
+    return std.hash.Wyhash.hash(0, page);
+}
+
+fn pageAndStylesheetFingerprint(page: []const u8, stylesheet: []const u8) Fingerprint {
+    return .{
+        .page = pageHash(page),
+        .stylesheet = std.hash.Wyhash.hash(0, stylesheet),
+    };
 }
 
 test "page state carries status, error and the request url" {
@@ -358,8 +427,36 @@ test "reload requests are identified from query parameters" {
     try std.testing.expect(!isReloadRequest("/about"));
 }
 
-test "reload fingerprint changes when stylesheet changes" {
+test "the reload marker is taken out of the watched target" {
+    const allocator = std.testing.allocator;
+
+    const only = try withoutReloadMarker(allocator, "/about?__norsa_reload=1");
+    defer allocator.free(only);
+    try std.testing.expectEqualStrings("/about", only);
+
+    const trailing = try withoutReloadMarker(allocator, "/about?x=1&__norsa_reload=1");
+    defer allocator.free(trailing);
+    try std.testing.expectEqualStrings("/about?x=1", trailing);
+
+    const leading = try withoutReloadMarker(allocator, "/about?__norsa_reload=1&x=1");
+    defer allocator.free(leading);
+    try std.testing.expectEqualStrings("/about?x=1", leading);
+
+    const untouched = try withoutReloadMarker(allocator, "/about?x=1");
+    defer allocator.free(untouched);
+    try std.testing.expectEqualStrings("/about?x=1", untouched);
+
+    const bare = try withoutReloadMarker(allocator, "/about");
+    defer allocator.free(bare);
+    try std.testing.expectEqualStrings("/about", bare);
+}
+
+test "reload fingerprint separates stylesheet changes from page changes" {
     const initial = pageAndStylesheetFingerprint("<main>Page</main>", "h1 { color: red; }");
-    const updated = pageAndStylesheetFingerprint("<main>Page</main>", "h1 { color: blue; }");
-    try std.testing.expect(initial != updated);
+    const stylesheet_updated = pageAndStylesheetFingerprint("<main>Page</main>", "h1 { color: blue; }");
+    const page_updated = pageAndStylesheetFingerprint("<main>Other</main>", "h1 { color: red; }");
+    try std.testing.expectEqual(initial.page, stylesheet_updated.page);
+    try std.testing.expect(initial.stylesheet != stylesheet_updated.stylesheet);
+    try std.testing.expect(initial.page != page_updated.page);
+    try std.testing.expectEqual(initial.stylesheet, page_updated.stylesheet);
 }

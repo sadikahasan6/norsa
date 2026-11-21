@@ -249,10 +249,14 @@ pub const runtime_js =
     \\// Navigation helpers available to every Norsa script: `goto` adds a
     \\// history entry while `redirect` replaces the current one, both landing
     \\// on the url resolved against the page (so relative targets work too).
+    \\// When the navigation runtime is present the target url is swapped in
+    \\// client-side; otherwise (or for other origins) the browser navigates.
     \\const __n_navigate = (target, replace) => {
     \\if (target === null || target === undefined || typeof location === 'undefined') return;
     \\let url;
     \\try { url = new URL(String(target), location.href); } catch (err) { return; }
+    \\const client = typeof window !== 'undefined' && window.Norsa ? window.Norsa.nav : null;
+    \\if (typeof client === 'function') { client(url.href, replace === true); return; }
     \\if (replace) location.replace(url.href); else location.assign(url.href);
     \\};
     \\const __n_goto = (target) => __n_navigate(target, false);
@@ -1351,6 +1355,10 @@ test "runtime registers the redirect and goto navigation helpers" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "location.replace(url.href)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "location.assign(url.href)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "goto: __n_goto, redirect: __n_redirect") != null);
+    // navigation prefers the client-side runtime injected into every document
+    // and only falls back to a full browser navigation without it
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "window.Norsa.nav") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "typeof client === 'function'") != null);
 }
 
 test "runtime queues onMount callbacks until the page mounts" {
