@@ -42,6 +42,13 @@ pub const runtime_js =
     \\};
     \\const logError = (err) => {
     \\if (typeof console !== 'undefined' && console.error) console.error(err);
+    \\// The development client exposes the runtime error overlay; without it
+    \\// the failure stays a console message, exactly as before. The error is
+    \\// handed over as an object so the overlay can read its stack and point
+    \\// at the file the failing line came from.
+    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') {
+    \\window.__norsaShowError(err);
+    \\}
     \\};
     \\const reducedMotion = () =>
     \\typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -93,6 +100,14 @@ pub const runtime_js =
     \\const runScripts = (fresh) => {
     \\for (const el of Array.from(fresh.querySelectorAll('script'))) {
     \\if (el.hasAttribute('data-norsa-runtime')) continue;
+    \\// The source map is data, not code: keep it for the error overlay and
+    \\// never evaluate it (as an object literal it would be a syntax error).
+    \\if (el.getAttribute('id') === 'norsa-srcmap') {
+    \\try { window.__norsaSrcMap = JSON.parse(el.textContent); } catch (e) {}
+    \\continue;
+    \\}
+    \\const type = (el.getAttribute('type') || '').toLowerCase();
+    \\if (type && type.indexOf('javascript') < 0 && type !== 'module') continue;
     \\const src = el.getAttribute('src');
     \\if (src) {
     \\if (!hasExternalScript(src)) {
@@ -104,7 +119,18 @@ pub const runtime_js =
     \\}
     \\const code = el.textContent;
     \\if (!code) continue;
-    \\try { (0, eval)(code); } catch (err) { logError(err); }
+    \\try { (0, eval)(code); } catch (err) {
+    \\logError(err);
+    \\// A parse error only carries the position the overlay maps back to a
+    \\// file when it reaches the window as an uncaught error, which is what
+    \\// a fresh load produces. The page cannot run without this script, so
+    \\// in development the document is reloaded once: the reloaded page
+    \\// reports the error against the served HTML and the overlay points at
+    \\// the exact line. Production keeps the console-only behaviour.
+    \\if (err instanceof SyntaxError && typeof window.__norsaShowError === 'function') {
+    \\setTimeout(() => location.reload(), 0);
+    \\}
+    \\}
     \\}
     \\};
     \\

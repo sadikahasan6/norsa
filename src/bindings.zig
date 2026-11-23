@@ -18,6 +18,7 @@
 //! copied verbatim, and every `{` in a binding must be balanced.
 
 const std = @import("std");
+const diagnostic = @import("diagnostic.zig");
 const Allocator = std.mem.Allocator;
 
 pub const Compiled = struct {
@@ -33,7 +34,12 @@ pub fn compileAlloc(allocator: Allocator, source: []const u8, next_id: *usize) !
     const a = arena_state.allocator();
 
     var compiler = Compiler{ .a = a, .next_id = next_id };
-    try compiler.run(source);
+    compiler.run(source) catch |err| {
+        // Record where the scan stopped, so a failure can point at the line
+        // that produced it instead of only at the file.
+        diagnostic.at(source, compiler.at);
+        return err;
+    };
 
     const html = try allocator.dupe(u8, compiler.html.items);
     errdefer allocator.free(html);
@@ -303,10 +309,13 @@ const Compiler = struct {
     /// True while compiling inside a `{#each}` body: emitted ids must be
     /// prefixed with the runtime `prefix` parameter of the loop factory.
     each_prefix: bool = false,
+    /// Where the scan currently is, kept so a failure can report a position.
+    at: usize = 0,
 
     fn run(self: *Compiler, source: []const u8) !void {
         var i: usize = 0;
         while (i < source.len) {
+            self.at = i;
             const c = source[i];
             if (c == '<') {
                 i = try self.tagAt(source, i);
@@ -345,6 +354,7 @@ const Compiler = struct {
     // ── `{ … }` handling ──
 
     fn braceAt(self: *Compiler, source: []const u8, start: usize) !usize {
+        self.at = start;
         if (startsWithAscii(source[start..], "{#if")) {
             if (start + "{#if".len >= source.len or !std.ascii.isWhitespace(source[start + "{#if".len]))
                 return self.textBinding(source, start);
@@ -415,6 +425,7 @@ const Compiler = struct {
     /// `braceAt` and consume their own closer. The error set is explicit
     /// (`anyerror`) to break the inference cycle with `braceAt`.
     fn runEachBody(self: *Compiler, source: []const u8, start: usize) anyerror!usize {
+        self.at = start;
         var i = start;
         while (i < source.len) {
             const c = source[i];
@@ -476,6 +487,7 @@ const Compiler = struct {
     // ── markup handling ──
 
     fn tagAt(self: *Compiler, source: []const u8, start: usize) !usize {
+        self.at = start;
         if (startsWithAscii(source[start..], "<!--")) {
             const end = if (std.mem.indexOf(u8, source[start + 4 ..], "-->")) |relative|
                 start + 4 + relative + "-->".len

@@ -16,6 +16,7 @@ pub fn main(init: std.process.Init) !void {
 test {
     _ = @import("root.zig");
     _ = @import("cli.zig");
+    _ = @import("diagnostic.zig");
     _ = @import("router.zig");
     _ = @import("template.zig");
     _ = @import("bindings.zig");

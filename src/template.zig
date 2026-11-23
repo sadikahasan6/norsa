@@ -1,14 +1,123 @@
 const std = @import("std");
 const script = @import("script.zig");
 const bindings = @import("bindings.zig");
+const diagnostic = @import("diagnostic.zig");
 const navigation = @import("navigation.zig");
+
+/// One layout of the chain: its source plus the path it came from, which is
+/// what lets a failure inside a layout name that file instead of the page.
+pub const Source = struct {
+    path: []const u8,
+    contents: []const u8,
+};
+
+/// One stretch of `<norsa:script>` code inside the composed script body, with
+/// everything a browser error needs to name the file, line and word it came
+/// from. `file` and `content` are owned by the compose run.
+const ScriptSeg = struct {
+    /// File the lines come from, e.g. `src/pages/page.nsn`.
+    file: []u8,
+    /// 1-based line inside the part's text where this segment starts.
+    local_line: usize,
+    /// 1-based line in `file` the segment's first line comes from.
+    line: usize,
+    /// How many lines the segment covers.
+    n: usize,
+    /// The original text of those lines, as they sit in `file`.
+    content: []u8,
+};
+
+/// A piece of the composed script body together with the segments it carries.
+const ScriptPart = struct {
+    text: []const u8,
+    segs: []const ScriptSeg,
+};
+
+/// A segment resolved to its final body line, ready for the source map.
+const MappedSeg = struct {
+    file: []const u8,
+    /// 1-based line inside the composed script body.
+    body_line: usize,
+    line: usize,
+    n: usize,
+    content: []const u8,
+};
+
+fn countLines(text: []const u8) usize {
+    return std.mem.count(u8, text, "\n");
+}
+
+/// Line `index` (0-based) of `content`, without its trailing newline.
+fn lineSlice(content: []const u8, index: usize) []const u8 {
+    var start: usize = 0;
+    var seen: usize = 0;
+    var i: usize = 0;
+    while (i < content.len) : (i += 1) {
+        if (content[i] != '\n') continue;
+        if (seen == index) return content[start..i];
+        seen += 1;
+        start = i + 1;
+    }
+    if (seen == index) return content[start..];
+    return "";
+}
+
+/// The origin of line `input_line` (1-based within the merged script): the
+/// file line it was written on and its original text, or null when the line
+/// is a separator the merge inserted rather than something a file holds.
+fn originOf(merged: []const u8, blocks: []const script.Block, input_line: usize) ?struct { line: usize, text: []const u8 } {
+    for (blocks) |block| {
+        const first = countLines(merged[0..block.offset]) + 1;
+        const last = first + countLines(block.content);
+        if (input_line < first or input_line > last) continue;
+        const rel = input_line - first;
+        return .{ .line = block.line + rel, .text = lineSlice(block.content, rel) };
+    }
+    return null;
+}
+
+fn freeSegments(allocator: std.mem.Allocator, segments: *std.ArrayList(ScriptSeg)) void {
+    for (segments.items) |segment| {
+        allocator.free(segment.file);
+        allocator.free(segment.content);
+    }
+    segments.deinit(allocator);
+}
+
+/// The router's generated `page`/`slug` state scripts that sit in front of the
+/// page: they live in no file, so their lines are skipped and every line after
+/// them shifted back. A dynamic route carries both blocks, a static one only
+/// `page`.
+const PagePrefix = struct {
+    /// Lines the generated blocks occupy in the composed page.
+    lines: usize,
+    /// Leading `<norsa:script>` blocks they occupy.
+    blocks: usize,
+};
+
+fn pageStatePrefix(page: []const u8) PagePrefix {
+    const page_prefix = "<norsa:script>const page = ";
+    const slug_prefix = "<norsa:script>const slug = ";
+    var lines: usize = 0;
+    var blocks: usize = 0;
+    var rest = page;
+    while (std.mem.startsWith(u8, rest, page_prefix) or std.mem.startsWith(u8, rest, slug_prefix)) {
+        const close = std.mem.indexOf(u8, rest, "</norsa:script>") orelse break;
+        var end = close + "</norsa:script>".len;
+        if (end < rest.len and rest[end] == '\n') end += 1;
+        lines += countLines(rest[0..end]);
+        blocks += 1;
+        rest = rest[end..];
+    }
+    return .{ .lines = lines, .blocks = blocks };
+}
 
 pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layout: ?[]const u8, page: []const u8) ![]u8 {
     if (layout) |single| {
-        const layouts = [_][]const u8{single};
+        const layouts = [_]Source{.{ .path = "", .contents = single }};
         return composeDocumentWithLayoutsAlloc(io, allocator, index, &layouts, page);
     }
-    const layouts = [_][]const u8{};
+    const layouts = [_]Source{};
     return composeDocumentWithLayoutsAlloc(io, allocator, index, &layouts, page);
 }
 
@@ -18,15 +127,53 @@ pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []c
 /// inside out (each `<slot />` receives the result of the previous layout),
 /// while `<norsa:head>` contents and `<norsa:script>` blocks are emitted in
 /// the opposite order so the outermost layout always comes first.
-pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const []const u8, page: []const u8) ![]u8 {
+///
+/// A failure is re-attributed before it leaves: bindings compile against the
+/// merged document, so `attributeBindingFailure` recompiles the raw sources to
+/// find which of them the error really came from.
+pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8) ![]u8 {
+    return composeInnerAlloc(io, allocator, index, layouts, page) catch |err| {
+        attributeBindingFailure(io, allocator, err, index, layouts, page);
+        return err;
+    };
+}
+
+fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8) ![]u8 {
     const page_extracted = try script.extractAlloc(allocator, page);
     defer allocator.free(page_extracted.source);
     defer allocator.free(page_extracted.script);
+    defer allocator.free(page_extracted.blocks);
+
+    // The map the browser reads turns a line inside the composed script back
+    // into the file it was written in. The page's own file is the document
+    // root the router recorded; without one (a bare compose) there is nothing
+    // to name and the page's segments are simply left out.
+    const page_file = diagnostic.rootFile();
+    const page_prefix = pageStatePrefix(page);
+    var page_segments: std.ArrayList(ScriptSeg) = .empty;
+    defer freeSegments(allocator, &page_segments);
+    for (page_extracted.blocks, 0..) |block, block_index| {
+        if (page_file.len == 0) break;
+        // The router's generated state blocks belong to no file, and they are
+        // what shifts the lines of everything after them.
+        if (block_index < page_prefix.blocks) continue;
+        try page_segments.append(allocator, .{
+            .file = try allocator.dupe(u8, page_file),
+            .local_line = countLines(page_extracted.script[0..block.offset]) + 1,
+            .line = block.line - page_prefix.lines,
+            .n = countLines(block.content) + 1,
+            .content = try allocator.dupe(u8, block.content),
+        });
+    }
 
     var component_scripts: std.ArrayList(u8) = .empty;
     defer component_scripts.deinit(allocator);
+    var component_segments: std.ArrayList(ScriptSeg) = .empty;
+    defer freeSegments(allocator, &component_segments);
     var component_id: usize = 0;
-    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, 0, &component_scripts, &component_id);
+    // An empty file name leaves whatever the caller (the router) already
+    // recorded: compose is handed page contents, not their path.
+    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, "", 0, &component_scripts, &component_segments, &component_id);
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
     defer allocator.free(page_parts.body);
@@ -41,11 +188,29 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     // the markup below is folded inside-out.
     var layout_scripts: std.ArrayList(u8) = .empty;
     defer layout_scripts.deinit(allocator);
-    for (layouts) |layout_source| {
-        const extracted = try script.extractAlloc(allocator, layout_source);
+    var layout_segments: std.ArrayList(ScriptSeg) = .empty;
+    defer freeSegments(allocator, &layout_segments);
+    for (layouts) |layout| {
+        diagnostic.setFile(layout.path);
+        const extracted = try script.extractAlloc(allocator, layout.contents);
         defer allocator.free(extracted.source);
         defer allocator.free(extracted.script);
+        defer allocator.free(extracted.blocks);
         if (extracted.script.len == 0) continue;
+        // Lines already in the buffer sit above this layout's own, so its
+        // segments start counting from the next line the body will use.
+        const base = countLines(layout_scripts.items);
+        if (layout.path.len > 0) {
+            for (extracted.blocks) |block| {
+                try layout_segments.append(allocator, .{
+                    .file = try allocator.dupe(u8, layout.path),
+                    .local_line = base + countLines(extracted.script[0..block.offset]) + 1,
+                    .line = block.line,
+                    .n = countLines(block.content) + 1,
+                    .content = try allocator.dupe(u8, block.content),
+                });
+            }
+        }
         try layout_scripts.appendSlice(allocator, extracted.script);
         try layout_scripts.append(allocator, '\n');
     }
@@ -53,11 +218,13 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     var layout_index = layouts.len;
     while (layout_index > 0) {
         layout_index -= 1;
-        const extracted = try script.extractAlloc(allocator, layouts[layout_index]);
+        diagnostic.setFile(layouts[layout_index].path);
+        const extracted = try script.extractAlloc(allocator, layouts[layout_index].contents);
         defer allocator.free(extracted.source);
         defer allocator.free(extracted.script);
+        defer allocator.free(extracted.blocks);
 
-        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, 0, &component_scripts, &component_id);
+        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id);
         defer allocator.free(expanded_layout);
         const layout_parts = try extractHeadAlloc(allocator, expanded_layout);
         defer allocator.free(layout_parts.body);
@@ -78,7 +245,11 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     }
 
     // Compile bindings once for head and body so marker ids stay unique, and
-    // collect the JavaScript that rebinds them to the script state.
+    // collect the JavaScript that rebinds them to the script state. The
+    // document being compiled is the merged one, so point the report back at
+    // the document the request asked for; a failure is re-attributed to the
+    // real source file by `attributeBindingFailure` on its way out.
+    diagnostic.restoreRoot();
     var next_id: usize = 0;
     var bindings_js: std.ArrayList(u8) = .empty;
     defer bindings_js.deinit(allocator);
@@ -88,6 +259,7 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     const compiled_app = try compileAndCollectAlloc(allocator, app, &next_id, &bindings_js);
     defer allocator.free(compiled_app);
 
+    diagnostic.setFile("src/index.html");
     var document = try replacePlaceholderAlloc(allocator, index, "<Norsa />", compiled_app);
     defer allocator.free(document);
 
@@ -105,7 +277,12 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
 
     const needs_script = layout_scripts.items.len > 0 or page_extracted.script.len > 0 or component_scripts.items.len > 0 or bindings_js.items.len > 0;
     const document_with_script = if (needs_script) blk: {
-        const block = try buildScriptBlockAlloc(allocator, layout_scripts.items, page_extracted.script, component_scripts.items, bindings_js.items);
+        const parts = [_]ScriptPart{
+            .{ .text = layout_scripts.items, .segs = layout_segments.items },
+            .{ .text = page_extracted.script, .segs = page_segments.items },
+            .{ .text = component_scripts.items, .segs = component_segments.items },
+        };
+        const block = try buildScriptBlockAlloc(allocator, &parts, bindings_js.items);
         defer allocator.free(block);
         break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", block);
     } else try allocator.dupe(u8, document_with_head);
@@ -130,6 +307,88 @@ pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator,
     return navigation.injectIntoDocumentAlloc(allocator, with_stylesheet);
 }
 
+/// Re-attributes a binding failure to the source file it came from.
+///
+/// Bindings compile against the merged document — page inside layouts, with
+/// components expanded and the `page` state script prepended — so the position
+/// recorded there belongs to a document no file on disk holds. Recompiling the
+/// raw sources finds the file that fails with the very same error; when none
+/// does, the report falls back to the document the request asked for and drops
+/// the position rather than guess.
+fn attributeBindingFailure(io: std.Io, allocator: std.mem.Allocator, err: anyerror, index: []const u8, layouts: []const Source, page: []const u8) void {
+    if (!diagnostic.isBindingError(err)) return;
+    diagnostic.clearPosition();
+
+    const root = diagnostic.rootFile();
+    if (root.len > 0 and failsWith(allocator, err, stripPageState(page))) {
+        diagnostic.nameFile(root);
+        return;
+    }
+    for (layouts) |layout| {
+        if (layout.path.len == 0) continue;
+        if (failsWith(allocator, err, layout.contents)) {
+            diagnostic.nameFile(layout.path);
+            return;
+        }
+    }
+    if (index.len > 0 and failsWith(allocator, err, index)) {
+        diagnostic.nameFile("src/index.html");
+        return;
+    }
+    if (scanComponentsForFailure(io, allocator, err)) return;
+    diagnostic.restoreRoot();
+}
+
+/// True when compiling `source` fails with exactly `want`: the same two steps
+/// (extract the scripts, then compile the markup) a real render takes.
+fn failsWith(allocator: std.mem.Allocator, want: anyerror, source: []const u8) bool {
+    var next_id: usize = 0;
+    const extracted = script.extractAlloc(allocator, source) catch return false;
+    defer allocator.free(extracted.source);
+    defer allocator.free(extracted.script);
+    defer allocator.free(extracted.blocks);
+    const compiled = bindings.compileAlloc(allocator, extracted.source, &next_id) catch |err| {
+        return err == want;
+    };
+    allocator.free(compiled.html);
+    allocator.free(compiled.js);
+    return false;
+}
+
+/// Looks for `want` in the component and section templates under src/, which
+/// a page failure can also come from. Only runs once a render has failed.
+fn scanComponentsForFailure(io: std.Io, allocator: std.mem.Allocator, want: anyerror) bool {
+    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch return false;
+    defer src_dir.close(io);
+    var walker = src_dir.walk(allocator) catch return false;
+    defer walker.deinit();
+    while (walker.next(io) catch return false) |entry| {
+        if (entry.kind != .file) continue;
+        if (std.mem.startsWith(u8, entry.path, "pages/")) continue;
+        if (!std.mem.endsWith(u8, entry.basename, ".nsn")) continue;
+        const path = std.fmt.allocPrint(allocator, "src/{s}", .{entry.path}) catch continue;
+        defer allocator.free(path);
+        const source = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch continue;
+        defer allocator.free(source);
+        if (failsWith(allocator, want, source)) {
+            // `nameFile` copies the bytes, so the path can be freed below.
+            diagnostic.nameFile(path);
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The page without the `page` state script the router prepends to it: the
+/// raw file is what a recompile has to see for line numbers to line up.
+fn stripPageState(page: []const u8) []const u8 {
+    const prefix = "<norsa:script>const page = ";
+    if (!std.mem.startsWith(u8, page, prefix)) return page;
+    const close = std.mem.indexOf(u8, page, "</norsa:script>") orelse return page;
+    const rest = page[close + "</norsa:script>".len ..];
+    return if (rest.len > 0 and rest[0] == '\n') rest[1..] else rest;
+}
+
 /// Runs the binding compiler and appends the produced JavaScript to `js_out`,
 /// returning the rewritten markup.
 fn compileAndCollectAlloc(allocator: std.mem.Allocator, source: []const u8, next_id: *usize, js_out: *std.ArrayList(u8)) ![]u8 {
@@ -143,21 +402,40 @@ fn compileAndCollectAlloc(allocator: std.mem.Allocator, source: []const u8, next
 
 /// Wraps the runtime, the transpiled `<norsa:script>` code and the binding
 /// updates into one blocking script that runs after the markup it targets.
-fn buildScriptBlockAlloc(allocator: std.mem.Allocator, layout_script: []const u8, page_script: []const u8, component_scripts: []const u8, bindings_js: []const u8) ![]u8 {
+///
+/// The script travels with a JSON map of its user-written lines: every line
+/// the browser can report an error against is tied to its file, its line in
+/// that file and its original text, so the dev overlay can say `file:line`
+/// and underline the word instead of showing a line inside an anonymous
+/// script. The map is a separate element so it still parses when the script
+/// itself does not.
+fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart, bindings_js: []const u8) ![]u8 {
+    var mapped: std.ArrayList(MappedSeg) = .empty;
+    defer mapped.deinit(allocator);
+
+    // Where each part starts in the body: the runtime opens on line 1 and
+    // every part (when it has text) is followed by one newline of its own.
+    var line: usize = 1 + countLines(bindings.runtime_js) + 1;
+    for (parts) |part| {
+        for (part.segs) |segment| {
+            try mapped.append(allocator, .{
+                .file = segment.file,
+                .body_line = line + segment.local_line - 1,
+                .line = segment.line,
+                .n = segment.n,
+                .content = segment.content,
+            });
+        }
+        if (part.text.len > 0) line += countLines(part.text) + 1;
+    }
+
     var body: std.ArrayList(u8) = .empty;
     errdefer body.deinit(allocator);
     try body.appendSlice(allocator, bindings.runtime_js);
     try body.append(allocator, '\n');
-    if (layout_script.len > 0) {
-        try body.appendSlice(allocator, layout_script);
-        try body.append(allocator, '\n');
-    }
-    if (page_script.len > 0) {
-        try body.appendSlice(allocator, page_script);
-        try body.append(allocator, '\n');
-    }
-    if (component_scripts.len > 0) {
-        try body.appendSlice(allocator, component_scripts);
+    for (parts) |part| {
+        if (part.text.len == 0) continue;
+        try body.appendSlice(allocator, part.text);
         try body.append(allocator, '\n');
     }
     try body.appendSlice(allocator, bindings_js);
@@ -166,10 +444,37 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, layout_script: []const u8
     // state they changed is visible.
     try body.appendSlice(allocator, "__n.flush();\n__n.mount();\n");
 
+    const map = if (mapped.items.len > 0) try sourceMapTagAlloc(allocator, mapped.items) else null;
+    defer if (map) |tag| allocator.free(tag);
+
     const escaped = try escapeScriptEndTagsAlloc(allocator, body.items);
     body.deinit(allocator);
     defer allocator.free(escaped);
+    if (map) |tag| {
+        return std.fmt.allocPrint(allocator, "{s}<script>(function () {{\n{s}\n}})();</script>", .{ tag, escaped });
+    }
     return std.fmt.allocPrint(allocator, "<script>(function () {{\n{s}\n}})();</script>", .{escaped});
+}
+
+/// The source map as the JSON script element that rides before the script
+/// reporting against it. Every string goes through the JSON escaper, which
+/// also neutralises `<`, so the element cannot be closed from the inside.
+fn sourceMapTagAlloc(allocator: std.mem.Allocator, segs: []const MappedSeg) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "<script type=\"application/json\" id=\"norsa-srcmap\">{\"s\":[");
+    for (segs, 0..) |seg, index| {
+        if (index > 0) try out.append(allocator, ',');
+        try out.appendSlice(allocator, "{\"f\":");
+        try bindings.appendJsonString(allocator, &out, seg.file);
+        const fields = try std.fmt.allocPrint(allocator, ",\"b\":{d},\"l\":{d},\"n\":{d},\"x\":", .{ seg.body_line, seg.line, seg.n });
+        defer allocator.free(fields);
+        try out.appendSlice(allocator, fields);
+        try bindings.appendJsonString(allocator, &out, seg.content);
+        try out.append(allocator, '}');
+    }
+    try out.appendSlice(allocator, "]}</script>");
+    return out.toOwnedSlice(allocator);
 }
 
 /// The HTML parser terminates a script element at `</script` regardless of
@@ -292,7 +597,7 @@ fn matchingComponentClose(allocator: std.mem.Allocator, source: []const u8, tag:
     return null;
 }
 
-fn readComponentTemplateAlloc(io: std.Io, allocator: std.mem.Allocator, component_name: []const u8) !?[]u8 {
+fn readComponentTemplateAlloc(io: std.Io, allocator: std.mem.Allocator, component_name: []const u8) !?ComponentTemplate {
     const filename = try std.fmt.allocPrint(allocator, "{s}.nsn", .{component_name});
     defer allocator.free(filename);
 
@@ -308,13 +613,25 @@ fn readComponentTemplateAlloc(io: std.Io, allocator: std.mem.Allocator, componen
         if (entry.kind != .file or std.mem.startsWith(u8, entry.path, "pages/")) continue;
         if (!std.ascii.eqlIgnoreCase(entry.basename, filename)) continue;
         const path = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
-        defer allocator.free(path);
-        return try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
+        errdefer allocator.free(path);
+        const contents = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
+        return .{ .path = path, .contents = contents };
     }
     return null;
 }
 
-fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_id: *usize) anyerror![]u8 {
+/// A component template together with the file it was read from, so the
+/// report can name the component while its own source is being expanded.
+const ComponentTemplate = struct {
+    path: []u8,
+    contents: []u8,
+};
+
+/// Expands every component tag in `source`, which came from `file` (empty
+/// when unknown: the caller's context is left alone then). Naming the file on
+/// the way in is what lets a failure inside this source name it back.
+fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize) anyerror![]u8 {
+    diagnostic.setFile(file);
     if (depth > 64) return error.ComponentNestingTooDeep;
     var output: std.ArrayList(u8) = .empty;
     errdefer output.deinit(allocator);
@@ -338,24 +655,38 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             continue;
         }
 
+        // Nested expansions rename the file for their own source, so every
+        // iteration points back at the document it is scanning.
+        diagnostic.setFile(file);
         const tag = componentTagAt(source, open) orelse {
             try output.append(allocator, source[open]);
             cursor = open + 1;
             continue;
         };
         const closing = if (tag.self_closing) null else try matchingComponentClose(allocator, source, tag);
-        if (!tag.self_closing and closing == null) return error.UnclosedComponent;
+        if (!tag.self_closing and closing == null) {
+            diagnostic.at(source, open);
+            diagnostic.hintUnclosedComponent(tag.name);
+            return error.UnclosedComponent;
+        }
 
         const children_source = if (closing) |span| source[tag.end..span.start] else "";
-        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, depth + 1, component_scripts, component_id);
+        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, component_scripts, component_segments, component_id);
         defer allocator.free(expanded_children);
 
-        const template_file = (try readComponentTemplateAlloc(io, allocator, tag.name)) orelse return error.ComponentNotFound;
-        defer allocator.free(template_file);
-        const component = try script.extractAlloc(allocator, template_file);
+        const template = (try readComponentTemplateAlloc(io, allocator, tag.name)) orelse {
+            diagnostic.setFile(file);
+            diagnostic.at(source, open);
+            diagnostic.hintMissingComponent(tag.name);
+            return error.ComponentNotFound;
+        };
+        defer allocator.free(template.path);
+        defer allocator.free(template.contents);
+        const component = try script.extractAlloc(allocator, template.contents);
         defer allocator.free(component.source);
         defer allocator.free(component.script);
-        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, depth + 1, component_scripts, component_id);
+        defer allocator.free(component.blocks);
+        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, component_scripts, component_segments, component_id);
         defer allocator.free(expanded_template);
         var rendered = try replaceAllSlotsAlloc(allocator, expanded_template, expanded_children);
         defer allocator.free(rendered);
@@ -366,6 +697,31 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             allocator.free(rendered);
             rendered = prepared.markup;
             forwarded_attrs = prepared.forwarded_attrs;
+            // The instance wrapper shifts every line down by one, and prop
+            // lines are parsed as props instead of being emitted, so each
+            // surviving line is mapped on its own rather than as a range.
+            if (template.path.len > 0) {
+                const base = countLines(component_scripts.items);
+                var kept: usize = 0;
+                var input: usize = 1;
+                var part = std.mem.splitScalar(u8, component.script, '\n');
+                while (part.next()) |line| {
+                    const trimmed = std.mem.trim(u8, line, " \t\r");
+                    if (parseComponentProp(trimmed) == null) {
+                        kept += 1;
+                        if (originOf(component.script, component.blocks, input)) |origin| {
+                            try component_segments.append(allocator, .{
+                                .file = try allocator.dupe(u8, template.path),
+                                .local_line = base + kept + 1,
+                                .line = origin.line,
+                                .n = 1,
+                                .content = try allocator.dupe(u8, origin.text),
+                            });
+                        }
+                    }
+                    input += 1;
+                }
+            }
             try component_scripts.appendSlice(allocator, prepared.javascript);
             try component_scripts.append(allocator, '\n');
             allocator.free(prepared.javascript);
@@ -991,7 +1347,10 @@ test "nested layouts stack outermost around innermost and the page" {
         std.testing.io,
         allocator,
         index,
-        &.{ root_layout, about_layout },
+        &.{
+            .{ .path = "", .contents = root_layout },
+            .{ .path = "", .contents = about_layout },
+        },
         "<norsa:head><title>About</title></norsa:head><h1>About</h1>",
     );
     defer allocator.free(document);
@@ -1206,6 +1565,73 @@ test "norsa script and bindings compose into one reactive document" {
     try std.testing.expect(script_at < body_close);
     try std.testing.expect(std.mem.indexOf(u8, document, "__n.flush();") != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "_norsa.css") != null);
+}
+
+test "the router state prefix counts every generated block" {
+    // A dynamic route is prefixed with both the `page` and the `slug` state
+    // script; both live in no file and must be skipped and subtracted.
+    const dynamic =
+        \\<norsa:script>const page = { status: 200, error: null, url: "/x" };</norsa:script>
+        \\<norsa:script>const slug = "x";</norsa:script>
+        \\<norsa:script>
+        \\fn go() {}
+        \\</norsa:script>
+    ;
+    const prefix = pageStatePrefix(dynamic);
+    try std.testing.expectEqual(@as(usize, 2), prefix.blocks);
+    try std.testing.expectEqual(@as(usize, 2), prefix.lines);
+
+    // A static route only carries `page`.
+    const static =
+        \\<norsa:script>const page = { status: 200 };</norsa:script>
+        \\<norsa:script>
+        \\fn go() {}
+        \\</norsa:script>
+    ;
+    const one = pageStatePrefix(static);
+    try std.testing.expectEqual(@as(usize, 1), one.blocks);
+    try std.testing.expectEqual(@as(usize, 1), one.lines);
+
+    // Compose without a router has no generated prefix at all.
+    const bare = pageStatePrefix("<p>hi</p>");
+    try std.testing.expectEqual(@as(usize, 0), bare.blocks);
+    try std.testing.expectEqual(@as(usize, 0), bare.lines);
+}
+
+test "the composed script carries a map of its source lines" {
+    const allocator = std.testing.allocator;
+    diagnostic.beginDocument("src/pages/demo.nsn");
+    defer diagnostic.reset();
+
+    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
+    const page =
+        \\<norsa:script>
+        \\    let boom = missingName;
+        \\</norsa:script>
+        \\<p>x</p>
+    ;
+
+    const document = try composeDocumentAlloc(std.testing.io, allocator, index, null, page);
+    defer allocator.free(document);
+
+    // The map is a data element riding before the script that reports on it.
+    const opening = "<script type=\"application/json\" id=\"norsa-srcmap\">";
+    const tag_start = std.mem.indexOf(u8, document, opening) orelse return error.TestUnexpectedResult;
+    const tag_end = std.mem.indexOfPos(u8, document, tag_start, "</script>") orelse return error.TestUnexpectedResult;
+    const json = document[tag_start + opening.len .. tag_end];
+    const main_script = std.mem.indexOf(u8, document, "<script>(function () {") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(tag_start < main_script);
+
+    // Every line the browser can fail on is tied to its file, its line there
+    // and the text as it was written.
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"f\":\"src/pages/demo.nsn\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"l\":1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "let boom = missingName;") != null);
+    // The runtime opens the body on line 1 and the page follows it, so the
+    // segment starts on the line right after the runtime plus its separator.
+    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{ countLines(bindings.runtime_js) + 2 });
+    defer allocator.free(expected);
+    try std.testing.expect(std.mem.indexOf(u8, json, expected) != null);
 }
 
 test "a redirect handler compiles into a bound click listener" {

@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const bindings = @import("bindings.zig");
+const diagnostic = @import("diagnostic.zig");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
 
@@ -145,26 +146,37 @@ fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
 /// The walk starts at the directory holding the page and climbs to
 /// `src/pages`, so `src/pages/about/page.nsn` yields the root layout first and
 /// `src/pages/about/layout.nsn` last. Directories without a layout are simply
-/// skipped, which is what makes a single root layout the common case.
-fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const u8) ![][]const u8 {
-    var chain: std.ArrayList([]const u8) = .empty;
+/// skipped, which is what makes a single root layout the common case. Each
+/// entry keeps its path, so a failure inside a layout can name the file.
+fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const u8) ![]template.Source {
+    var chain: std.ArrayList(template.Source) = .empty;
     errdefer {
-        for (chain.items) |contents| allocator.free(contents);
+        for (chain.items) |source| {
+            allocator.free(source.path);
+            allocator.free(source.contents);
+        }
         chain.deinit(allocator);
     }
 
     var current = std.fs.path.dirname(page_path) orelse return try chain.toOwnedSlice(allocator);
     while (std.mem.startsWith(u8, current, "src/pages")) {
         const layout_path = try std.fmt.allocPrint(allocator, "{s}/layout.nsn", .{current});
-        defer allocator.free(layout_path);
 
-        const contents = std.Io.Dir.cwd().readFileAlloc(io, layout_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-            error.FileNotFound => null,
-            else => return err,
+        const contents: ?[]u8 = std.Io.Dir.cwd().readFileAlloc(io, layout_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+            error.FileNotFound => blk: {
+                allocator.free(layout_path);
+                break :blk null;
+            },
+            else => {
+                allocator.free(layout_path);
+                return err;
+            },
         };
         // Collected innermost-first, then reversed below so the root layout
         // ends up at index 0.
-        if (contents) |source| try chain.append(allocator, source);
+        if (contents) |source| {
+            try chain.append(allocator, .{ .path = layout_path, .contents = source });
+        } else allocator.free(layout_path);
 
         if (std.mem.eql(u8, current, "src/pages")) break;
         current = std.fs.path.dirname(current) orelse break;
@@ -197,6 +209,9 @@ fn withPageStateAlloc(allocator: std.mem.Allocator, status: std.http.Status, err
 }
 
 pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Resolved {
+    // Every request starts with a clean slate: a failure in this one must not
+    // inherit the file or position recorded by the previous one on this thread.
+    diagnostic.reset();
     const page_path = try pagePathAlloc(allocator, request_target);
     defer if (page_path) |path| allocator.free(path);
 
@@ -243,6 +258,9 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     }
     defer if (page) |contents| allocator.free(contents);
     const page_source = page orelse return null;
+    // The document the report names when nothing more specific is known by the
+    // time an error surfaces.
+    diagnostic.beginDocument(page_source_path orelse "src/pages/error.nsn");
 
     // Every document gets a `page` object so bindings never hit an undefined
     // identifier: status mirrors the HTTP status, error is null outside failures
@@ -256,10 +274,14 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
 
     const layouts = try layoutChainAlloc(io, allocator, page_source_path orelse "src/pages/error.nsn");
     defer {
-        for (layouts) |contents| allocator.free(contents);
+        for (layouts) |source| {
+            allocator.free(source.path);
+            allocator.free(source.contents);
+        }
         allocator.free(layouts);
     }
 
+    diagnostic.setFile("src/index.html");
     const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
@@ -289,14 +311,36 @@ pub const Fingerprint = struct {
 
 /// Renders `request_target` the way a page response would and hashes the
 /// result, or returns null when the target resolves to no document.
+///
+/// A failed render does not fail the poll: the hash of the error page the
+/// browser would show is reported instead. That is what keeps an open tab in
+/// step with the server — the hash flips when a file breaks (the tab swaps to
+/// the error view) and flips back the moment it is fixed, with no restart.
 pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Fingerprint {
     const watched = try withoutReloadMarker(allocator, request_target);
     defer allocator.free(watched);
-    const resolved = (try resolve(io, allocator, watched)) orelse return null;
-    defer allocator.free(resolved.body);
-    const stylesheet = try styles.generate(io, allocator);
+    const resolved = resolve(io, allocator, watched) catch |err| {
+        const report = diagnostic.capture(io, err, watched);
+        diagnostic.reportOnce(report);
+        const body = try diagnostic.errorPageAlloc(io, allocator, report);
+        defer allocator.free(body);
+        const stylesheet = styles.generate(io, allocator) catch "";
+        defer allocator.free(stylesheet);
+        return Fingerprint{
+            .page = pageHash(body),
+            .stylesheet = std.hash.Wyhash.hash(0, stylesheet),
+        };
+    };
+    const resolved_page = resolved orelse return null;
+    defer allocator.free(resolved_page.body);
+    // The document rendered: anything broken about this path is fixed.
+    diagnostic.recovered();
+    // A stylesheet that cannot be generated hashes as empty: the client then
+    // refreshes the link once and settles, while the css request itself
+    // reports the failure to the terminal.
+    const stylesheet = styles.generate(io, allocator) catch "";
     defer allocator.free(stylesheet);
-    return pageAndStylesheetFingerprint(resolved.body, stylesheet);
+    return pageAndStylesheetFingerprint(resolved_page.body, stylesheet);
 }
 
 /// The request target with the development poll's `__norsa_reload=1` marker

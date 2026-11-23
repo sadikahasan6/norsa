@@ -9,6 +9,7 @@ const Io = std.Io;
 const build_options = @import("build_options");
 const router = @import("router.zig");
 const styles = @import("styles.zig");
+const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 
 const default_port: u16 = 8080;
@@ -350,6 +351,9 @@ fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
 
 fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     const allocator = std.heap.page_allocator;
+    // Each request reads context recorded for it alone; a failure from the
+    // previous one on this thread must not leak into this report.
+    diagnostic.reset();
     if (router.isReloadRequest(request.head.target)) {
         if (try router.fingerprint(io, allocator, request.head.target)) |fingerprint| {
             // `page:stylesheet` lets the client tell a markup/script edit
@@ -380,7 +384,20 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     }
 
     if (styles.isStylesheetRequest(request.head.target)) {
-        const css = try styles.generate(io, allocator);
+        const css = styles.generate(io, allocator) catch |err| {
+            // The browser cannot render an error page where a stylesheet
+            // belongs, so this failure goes to the terminal and a comment
+            // stands in for the css.
+            diagnostic.reportOnce(diagnostic.capture(io, err, request.head.target));
+            try request.respond("/* Norsa could not generate the stylesheet — see the ns dev terminal. */\n", .{
+                .status = .internal_server_error,
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = "text/css; charset=utf-8" },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+            return;
+        };
         defer allocator.free(css);
         try request.respond(css, .{
             .extra_headers = &.{
@@ -391,9 +408,12 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return;
     }
 
-    const page = try router.resolve(io, allocator, request.head.target);
+    const page = router.resolve(io, allocator, request.head.target) catch |err| {
+        return respondRenderFailure(io, request, err);
+    };
     if (page) |resolved| {
         defer allocator.free(resolved.body);
+        diagnostic.recovered();
         // The same hash `fingerprint` reports for this path, so the tag in the
         // head and the endpoint agree about what is being displayed.
         const response_body = try withHotReloadClientAlloc(allocator, resolved.body, router.pageHash(resolved.body));
@@ -413,6 +433,30 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     }
 }
 
+/// Answers a request whose render failed with the error page.
+///
+/// The page carries the same hot reload client and page hash a normal
+/// response does, so the open tab keeps polling: the hash the fingerprint
+/// reports for a broken file is the hash of this very page, which means the
+/// view settles while broken and swaps back to the real page the moment the
+/// source compiles again.
+fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anyerror) !void {
+    const allocator = std.heap.page_allocator;
+    const report = diagnostic.capture(io, err, request.head.target);
+    diagnostic.reportOnce(report);
+    const body = try diagnostic.errorPageAlloc(io, allocator, report);
+    defer allocator.free(body);
+    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body));
+    defer allocator.free(response_body);
+    try request.respond(response_body, .{
+        .status = .internal_server_error,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+        },
+    });
+}
+
 /// Development client injected into the `<head>` of every page response.
 ///
 /// It polls the fingerprint endpoint and hot updates the document in place:
@@ -421,6 +465,14 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
 /// reloads the document, so scroll position and open state survive a save.
 /// `data-norsa-runtime` keeps navigation swaps from executing it again, and
 /// the `__norsaReload` guard makes a duplicated script a no-op.
+///
+/// While the server cannot render a page the fingerprint reports the hash of
+/// the error page, so the tab swaps to that view and back again by itself once
+/// the source compiles — no reload, no restart.
+///
+/// The same client also surfaces runtime errors: uncaught exceptions,
+/// rejections and failures inside an evaluated page script open a dismissible
+/// overlay instead of only vanishing into the console.
 ///
 /// The `meta[data-norsa-page]` tag beside it holds the hash of the markup it
 /// travels with, so the comparison is always "what is on screen" against
@@ -433,6 +485,158 @@ const hot_reload_client =
     \\window.__norsaReload = true;
     \\let cssHash;
     \\let actedOn;
+    \\// Overlay for errors that happen in the browser: created on demand,
+    \\// replaced by a later error, and removed with the body on a swap.
+    \\
+    \\// The server tags the script with a map of every line it wrote: file,
+    \\// line in that file, and the original text. These helpers turn the line
+    \\// a browser reports back into `file:line` plus the offending word.
+    \\const isIdChar = (c) => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c === '_' || c === '$';
+    \\const wordAt = (text, col) => {
+    \\const grab = (i) => {
+    \\if (i < 0 || i >= text.length || !isIdChar(text[i])) return null;
+    \\let a = i; while (a > 0 && isIdChar(text[a - 1])) a--;
+    \\let b = i; while (b < text.length && isIdChar(text[b])) b++;
+    \\return { word: text.slice(a, b), at: a };
+    \\};
+    \\// Browsers disagree about whether the column is zero- or one-based, so
+    \\// the position is accepted as given and one to the left.
+    \\return grab(col) || grab(col - 1) || { word: '', at: col > 0 ? col - 1 : 0 };
+    \\};
+    \\const sourceMap = () => {
+    \\if (window.__norsaSrcMap) return window.__norsaSrcMap;
+    \\// Read from the tag when the script itself never ran, which is exactly
+    \\// what happens while it holds a syntax error.
+    \\const tag = document.getElementById('norsa-srcmap');
+    \\if (tag) { try { window.__norsaSrcMap = JSON.parse(tag.textContent); } catch (e) {} }
+    \\return window.__norsaSrcMap;
+    \\};
+    \\const locate = (bodyLine) => {
+    \\const map = sourceMap();
+    \\if (!map || !map.s || !(bodyLine > 0)) return null;
+    \\for (const seg of map.s) {
+    \\if (bodyLine < seg.b || bodyLine >= seg.b + seg.n) continue;
+    \\const lines = String(seg.x === undefined ? '' : seg.x).split('\n');
+    \\const rel = bodyLine - seg.b;
+    \\return { file: seg.f, line: seg.l + rel, text: lines[rel] === undefined ? '' : lines[rel] };
+    \\}
+    \\return null;
+    \\};
+    \\const wordIndex = (text, word) => {
+    \\let i = text.indexOf(word);
+    \\while (i >= 0) {
+    \\const before = i > 0 ? text[i - 1] : '';
+    \\const after = i + word.length < text.length ? text[i + word.length] : '';
+    \\if (!isIdChar(before) && !isIdChar(after)) return i;
+    \\i = text.indexOf(word, i + 1);
+    \\}
+    \\return -1;
+    \\};
+    \\const describe = (message, loc, col) => {
+    \\// V8 reports the column of the whole statement, not of the name that
+    \\// failed, so the word the message itself carries ("oen is not defined")
+    \\// is the truer culprit whenever it appears on the line.
+    \\let hit = { word: '', at: 0 };
+    \\if (loc.text) hit = wordAt(loc.text, col);
+    \\const named = String(message).match(/([A-Za-z_$][A-Za-z0-9_$]*) is not defined/) || String(message).match(/reading ['"]([^'"]+)['"]/);
+    \\if (named && named[1] && loc.text && named[1] !== hit.word) {
+    \\const at = wordIndex(loc.text, named[1]);
+    \\if (at >= 0) hit = { word: named[1], at: at };
+    \\}
+    \\let out = String(message) + '\n' + loc.file + ':' + loc.line;
+    \\if (loc.text) {
+    \\out += ':' + (hit.word ? hit.at + 1 : (col > 0 ? col : 1));
+    \\out += '\n' + loc.text;
+    \\if (hit.word) out += '\n' + ' '.repeat(hit.at) + '^ ' + hit.word;
+    \\} else if (col > 0) {
+    \\out += ':' + col;
+    \\}
+    \\return out;
+    \\};
+    \\// Position of the top stack frame when it lives in evaluated code, the
+    \\// only kind of frame that maps back through the source map.
+    \\const evalPosition = (stack) => {
+    \\if (typeof stack !== 'string') return null;
+    \\const found = stack.match(/(?:<anonymous>|>\s*eval)\s*:(\d+):(\d+)/);
+    \\return found ? { line: Number(found[1]), col: Number(found[2]) } : null;
+    \\};
+    \\const explain = (reason) => {
+    \\const message = reason && reason.message ? String(reason.message) : String(reason);
+    \\const pos = evalPosition(reason && reason.stack);
+    \\if (pos) {
+    \\const loc = locate(pos.line - 1);
+    \\if (loc) return describe(message, loc, pos.col);
+    \\}
+    \\return reason && reason.stack ? String(reason.stack) : String(reason);
+    \\};
+    \\const showRuntimeError = (message) => {
+    \\let box = document.getElementById('norsa-runtime-error');
+    \\if (!box) {
+    \\box = document.createElement('div');
+    \\box.id = 'norsa-runtime-error';
+    \\box.setAttribute('style', 'position:fixed;right:16px;bottom:16px;max-width:440px;z-index:2147483647;background:#161a21;color:#e6e8ee;border:1px solid rgba(239,68,68,.4);border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.5);font:14px/1.5 ui-sans-serif,system-ui,sans-serif;overflow:hidden');
+    \\const head = document.createElement('div');
+    \\head.setAttribute('style', 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;background:#12151b;border-bottom:1px solid #232833');
+    \\const label = document.createElement('strong');
+    \\label.textContent = 'RUNTIME ERROR';
+    \\label.setAttribute('style', 'color:#ff8b8b;font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em');
+    \\const dismiss = document.createElement('button');
+    \\dismiss.textContent = '×';
+    \\dismiss.setAttribute('aria-label', 'Dismiss');
+    \\dismiss.setAttribute('style', 'background:none;border:0;color:#7d8494;font-size:18px;line-height:1;cursor:pointer');
+    \\dismiss.addEventListener('click', () => box.remove());
+    \\head.appendChild(label);
+    \\head.appendChild(dismiss);
+    \\const pre = document.createElement('pre');
+    \\pre.setAttribute('style', 'margin:0;padding:12px 14px;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,Menlo,monospace;color:#ffd9d9');
+    \\box.appendChild(head);
+    \\box.appendChild(pre);
+    \\document.body.appendChild(box);
+    \\}
+    \\box.querySelector('pre').textContent = String(message);
+    \\};
+    \\window.__norsaShowError = (reason) => showRuntimeError(typeof reason === 'string' ? reason : explain(reason));
+    \\window.addEventListener('error', (event) => {
+    \\const message = String(event.message || 'Uncaught error');
+    \\const source = String(event.filename || '');
+    \\const line = event.lineno | 0;
+    \\const col = event.colno | 0;
+    \\// Evaluated code reports its line inside the evaluated script instead of
+    \\// the document: Chrome leaves the filename empty, other engines name the
+    \\// eval site, and the top stack frame marks both.
+    \\const stack = event.error && event.error.stack ? String(event.error.stack) : '';
+    \\const frame = stack.split('\n').slice(1).find((part) => part.trim().length > 0) || '';
+    \\const marked = (text) => text.indexOf('> eval') >= 0 || text.indexOf('eval at') >= 0 || text.indexOf('eval (') >= 0 || text.indexOf('<anonymous>:') >= 0;
+    \\if (line > 0 && (source === '' || marked(source) || marked(frame))) {
+    \\const loc = locate(line - 1);
+    \\showRuntimeError(loc ? describe(message, loc, col) : message + '\n' + (source || location.pathname || '/') + ':' + line + ':' + col);
+    \\return;
+    \\}
+    \\if (line > 0) {
+    \\// A plain script error names the document, so its line has to be
+    \\// resolved against the page the browser actually parsed. The served
+    \\// HTML is fetched to find where the script begins; until it arrives the
+    \\// document line is shown as-is.
+    \\showRuntimeError(message + '\n' + (location.pathname || '/') + ':' + line + ':' + col);
+    \\fetch(location.href).then((response) => response.text()).then((html) => {
+    \\// The search starts after the head: this client itself quotes the
+    \\// script's opening text, and matching that instead of the real tag
+    \\// would resolve every line against the wrong offset.
+    \\const headEnd = html.indexOf('</head>');
+    \\let at = headEnd >= 0 ? html.indexOf('<script>(function () {', headEnd) : -1;
+    \\if (at < 0) at = html.lastIndexOf('<script>(function () {');
+    \\if (at < 0) return;
+    \\const start = (html.slice(0, at).match(/\n/g) || []).length + 1;
+    \\const loc = locate(line - start);
+    \\if (loc) showRuntimeError(describe(message, loc, col));
+    \\}).catch(() => {});
+    \\return;
+    \\}
+    \\showRuntimeError(message);
+    \\});
+    \\window.addEventListener('unhandledrejection', (event) => {
+    \\showRuntimeError(explain(event.reason));
+    \\});
     \\const refreshStylesheet = () => {
     \\const link = document.querySelector('link[rel="stylesheet"][href*="/_norsa.css"]');
     \\if (link) link.href = '/_norsa.css?rev=' + cssHash;
@@ -507,6 +711,28 @@ test "hot reload client is placed in the head and stays idempotent" {
     defer allocator.free(tail);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
+}
+
+test "the runtime overlay reads the source map and joins lines for real" {
+    // The client is a Zig multiline string, so escapes pass through as they
+    // are written: a doubled backslash would show a literal \n in the overlay
+    // instead of starting a new line.
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "\\\\n") == null);
+
+    // The overlay turns the line a browser reports back into file, line and
+    // word through the map the server renders beside the script.
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "norsa-srcmap") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "__norsaSrcMap") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "describe(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "> eval") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "^ ' + hit.word") != null);
+
+    // The document line is resolved against the real script tag: the client
+    // quotes that very pattern, so the search has to skip its own source.
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "lastIndexOf('<script>(function") != null);
+    // The word named in the message is preferred over the statement column
+    // V8 reports, so `oen is not defined` underlines `oen`.
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "is not defined") != null);
 }
 
 test "default command shows welcome" {

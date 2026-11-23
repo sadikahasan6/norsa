@@ -18,6 +18,26 @@ pub const Extracted = struct {
     source: []u8,
     /// Concatenated, transpiled JavaScript (empty when there is no script).
     script: []u8,
+    /// Where each block came from, in source order: enough to point a browser
+    /// error back at the file, the line and the original text. The array is
+    /// owned by the caller; the `content` slices alias the source passed in.
+    blocks: []Block,
+};
+
+/// One `<norsa:script>` block's origin.
+pub const Block = struct {
+    /// 1-based line in the original source that holds the opening tag. The
+    /// content starts on that same line, so content line `n` is source line
+    /// `line + n - 1`.
+    line: usize,
+    /// Offset of this block's transpiled chunk inside `Extracted.script`.
+    offset: usize,
+    /// Length of that transpiled chunk. Transpilation never changes the line
+    /// count, so this matches `content`'s line count.
+    len: usize,
+    /// The block's original, untranspiled content (between the tags): a slice
+    /// of the source `extractAlloc` received, not owned by the block.
+    content: []const u8,
 };
 
 /// Removes every `<norsa:script>` block from `source` and returns the
@@ -29,6 +49,13 @@ pub fn extractAlloc(allocator: std.mem.Allocator, source: []const u8) !Extracted
     var script: std.ArrayList(u8) = .empty;
     errdefer script.deinit(allocator);
 
+    var blocks: std.ArrayList(Block) = .empty;
+    errdefer blocks.deinit(allocator);
+
+    // Bytes dropped from `body` so far: they translate an index in the
+    // shrinking copy back to the same position in the untouched `source`.
+    var removed: usize = 0;
+
     while (std.mem.indexOf(u8, body, opening_tag)) |start| {
         const content_start = start + opening_tag.len;
         const close_relative = std.mem.indexOf(u8, body[content_start..], closing_tag) orelse return error.UnclosedNorsaScript;
@@ -37,15 +64,27 @@ pub fn extractAlloc(allocator: std.mem.Allocator, source: []const u8) !Extracted
 
         const chunk = try transpileAlloc(allocator, body[content_start..content_end]);
         defer allocator.free(chunk);
+
+        try blocks.append(allocator, .{
+            .line = std.mem.count(u8, source[0 .. start + removed], "\n") + 1,
+            .offset = script.items.len,
+            .len = chunk.len,
+            .content = source[content_start + removed .. content_end + removed],
+        });
         try script.appendSlice(allocator, chunk);
         try script.append(allocator, '\n');
 
         const next = try std.fmt.allocPrint(allocator, "{s}{s}", .{ body[0..start], body[close_end..] });
+        removed += close_end - start;
         allocator.free(body);
         body = next;
     }
 
-    return .{ .source = body, .script = try script.toOwnedSlice(allocator) };
+    return .{
+        .source = body,
+        .script = try script.toOwnedSlice(allocator),
+        .blocks = try blocks.toOwnedSlice(allocator),
+    };
 }
 
 /// Rewrites Norsa declarations into their JavaScript form.
@@ -206,6 +245,44 @@ fn isDeclarationAhead(source: []const u8, from: usize) bool {
     while (i < source.len and std.ascii.isWhitespace(source[i])) i += 1;
     if (i >= source.len) return false;
     return isIdentStart(source[i]) or source[i] == '{' or source[i] == '[';
+}
+
+test "extraction records the origin of every script block" {
+    const source =
+        \\<norsa:script>
+        \\fn one() {}
+        \\</norsa:script>
+        \\<p>hi</p>
+        \\
+        \\<norsa:script>
+        \\const two = 1;
+        \\</norsa:script>
+    ;
+    const extracted = try extractAlloc(std.testing.allocator, source);
+    defer std.testing.allocator.free(extracted.source);
+    defer std.testing.allocator.free(extracted.script);
+    defer std.testing.allocator.free(extracted.blocks);
+
+    try std.testing.expectEqual(@as(usize, 2), extracted.blocks.len);
+
+    // The first block sits on line 1; its content starts right after the tag
+    // and the alias points into the original source, not the shrinking copy.
+    const first = extracted.blocks[0];
+    try std.testing.expectEqual(@as(usize, 1), first.line);
+    try std.testing.expectEqual(@as(usize, 0), first.offset);
+    try std.testing.expectEqualStrings("\nfn one() {}\n", first.content);
+    try std.testing.expect(@intFromPtr(first.content.ptr) >= @intFromPtr(source.ptr));
+    try std.testing.expect(@intFromPtr(first.content.ptr) < @intFromPtr(source.ptr) + source.len);
+
+    // The second block keeps its real line even though the first was removed
+    // from the copy being scanned, and its offset lands on its own chunk.
+    const second = extracted.blocks[1];
+    try std.testing.expectEqual(@as(usize, 6), second.line);
+    try std.testing.expectEqualStrings("\nconst two = 1;\n", second.content);
+    try std.testing.expectEqualStrings(
+        "\nlet two = 1;\n",
+        extracted.script[second.offset .. second.offset + second.len],
+    );
 }
 
 test "onMount registrations and inline arrows pass through transpilation" {
