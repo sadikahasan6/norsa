@@ -11,8 +11,15 @@ const router = @import("router.zig");
 const styles = @import("styles.zig");
 const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
+const db = @import("db.zig");
+const bindings = @import("bindings.zig");
 
 const default_port: u16 = 8080;
+
+const QueryReq = struct {
+    sql: []const u8,
+    params: ?[]const std.json.Value,
+};
 
 const CliMode = enum {
     welcome,
@@ -79,7 +86,10 @@ fn parseDevPortArgs(args: []const []const u8) !?u16 {
     return selected_port;
 }
 
-fn readEnvFilePort(io: std.Io, allocator: std.mem.Allocator) !?u16 {
+/// Value of `key` in the nearest `.env` (or `asset/.env`) walking up from the
+/// working directory. The value is trimmed and unquoted; null when no file
+/// defines it.
+fn readEnvFileValue(io: std.Io, allocator: std.mem.Allocator, key: []const u8) !?[]u8 {
     const cwd = try std.process.currentPathAlloc(io, allocator);
     defer allocator.free(cwd);
 
@@ -87,13 +97,13 @@ fn readEnvFilePort(io: std.Io, allocator: std.mem.Allocator) !?u16 {
     const env_paths = [_][]const u8{ "asset/.env", ".env" };
     while (true) {
         for (env_paths) |env_path| {
-            if (try readEnvPathPort(io, allocator, directory, env_path)) |port| return port;
+            if (try readEnvPathValue(io, allocator, directory, env_path, key)) |value| return value;
         }
         directory = std.fs.path.dirname(directory) orelse return null;
     }
 }
 
-fn readEnvPathPort(io: std.Io, allocator: std.mem.Allocator, directory: []const u8, path: []const u8) !?u16 {
+fn readEnvPathValue(io: std.Io, allocator: std.mem.Allocator, directory: []const u8, path: []const u8, key: []const u8) !?[]u8 {
     var dir = try std.Io.Dir.openDirAbsolute(io, directory, .{});
     defer dir.close(io);
     const contents = dir.readFileAlloc(io, path, allocator, .limited(4096)) catch |err| switch (err) {
@@ -107,12 +117,24 @@ fn readEnvPathPort(io: std.Io, allocator: std.mem.Allocator, directory: []const 
         const trimmed = std.mem.trim(u8, line, " \t\r");
         if (trimmed.len == 0 or trimmed[0] == '#') continue;
         var parts = std.mem.splitScalar(u8, trimmed, '=');
-        const key = std.mem.trim(u8, parts.next() orelse continue, " \t");
-        if (!std.mem.eql(u8, key, "PORT")) continue;
+        const name = std.mem.trim(u8, parts.next() orelse continue, " \t");
+        if (!std.mem.eql(u8, name, key)) continue;
         const raw_value = parts.next() orelse return null;
-        return @as(?u16, try parsePort(std.mem.trim(u8, raw_value, " \t\r\"'")));
+        return try allocator.dupe(u8, std.mem.trim(u8, raw_value, " \t\r\"'"));
     }
     return null;
+}
+
+fn readEnvFilePort(io: std.Io, allocator: std.mem.Allocator) !?u16 {
+    const value = (try readEnvFileValue(io, allocator, "PORT")) orelse return null;
+    return @as(?u16, try parsePort(value));
+}
+
+/// An exported variable wins over the project's `.env`, which wins over
+/// `fallback` — the order the help text promises for `PORT`.
+fn resolveEnv(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, key: []const u8, fallback: []const u8) ![]const u8 {
+    if (init.minimal.environ.getPosix(key)) |raw| return raw;
+    return (try readEnvFileValue(io, allocator, key)) orelse fallback;
 }
 
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
@@ -273,6 +295,19 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         return err;
     };
 
+    // The browser's `query(sql, params)` talks to Postgres through this dev
+    // server. Each setting comes from an exported variable, else from the
+    // project's `.env`, else from the local defaults.
+    const db_host = try resolveEnv(init, io, allocator, "DB_HOST", "127.0.0.1");
+    const db_port: u16 = parsePort(try resolveEnv(init, io, allocator, "DB_PORT", "5432")) catch 5432;
+    const db_database = try resolveEnv(init, io, allocator, "DB_DATABASE", "myapp");
+    const db_user = try resolveEnv(init, io, allocator, "DB_USERNAME", "postgres");
+    const db_password = try resolveEnv(init, io, allocator, "DB_PASSWORD", "");
+    db.initAddress(db_host, db_port, db_database, db_user, db_password) catch |err| {
+        std.debug.print("\x1b[31mCould not resolve database address {s}:{d}: {}\x1b[0m\n", .{ db_host, db_port, err });
+        return err;
+    };
+
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
     // so without it a second `ns dev` would bind successfully and both servers
@@ -408,18 +443,96 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return;
     }
 
-    const page = router.resolve(io, allocator, request.head.target) catch |err| {
+    const target = try allocator.dupe(u8, request.head.target);
+    defer allocator.free(target);
+
+    // `POST /_norsa/query` is what the browser's `query(sql, params)` talks
+    // to: one round trip to Postgres, typed rows back as JSON.
+    if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        const gpa = allocator;
+        const len = request.head.content_length orelse 0;
+        var query_buf: [16384]u8 = undefined;
+        const body_reader = request.readerExpectNone(&query_buf);
+        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(len)), 16384));
+        defer allocator.free(body);
+        std.debug.print("query: reading {d} body bytes\n", .{body.len});
+        try body_reader.readSliceAll(body);
+        std.debug.print("query: read {d} bytes\n", .{body.len});
+        const parsed = try std.json.parseFromSlice(QueryReq, gpa, body, .{ .ignore_unknown_fields = true });
+        defer parsed.deinit();
+        const params_slice = if (parsed.value.params) |p| p else &[_]std.json.Value{};
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        var rdbuf: [16384]u8 = undefined;
+        std.debug.print("query: sql={s}\n", .{parsed.value.sql});
+        const result = db.pgQuery(io, arena.allocator(), parsed.value.sql, params_slice, &rdbuf) catch |err| {
+            const msg = try std.fmt.allocPrint(gpa, "database error: {s}\n", .{@errorName(err)});
+            defer allocator.free(msg);
+            try request.respond(msg, .{
+                .status = .internal_server_error,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        };
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(gpa, "{\"rows\":[");
+        for (result.rows, 0..) |row, ri| {
+            if (ri > 0) try out.append(gpa, ',');
+            try out.append(gpa, '{');
+            for (row, 0..) |cell, ci| {
+                if (ci > 0) try out.append(gpa, ',');
+                try bindings.appendJsonString(allocator, &out, result.cols[ci].name);
+                try out.append(gpa, ':');
+                switch (cell) {
+                    .null => try out.appendSlice(gpa, "null"),
+                    .boolean => try out.appendSlice(gpa, if (cell.boolean) "true" else "false"),
+                    .integer => {
+                        var nb: [24]u8 = undefined;
+                        const text = try std.fmt.bufPrint(nb[0..], "{}", .{cell.integer});
+                        try out.appendSlice(gpa, text);
+                    },
+                    .text => try bindings.appendJsonString(allocator, &out, cell.text),
+                }
+            }
+            try out.append(gpa, '}');
+        }
+        try out.appendSlice(gpa, "]}");
+        const res_body = try out.toOwnedSlice(gpa);
+        defer allocator.free(res_body);
+        try request.respond(res_body, .{
+            .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
+        });
+        return;
+    }
+
+    // Form actions: GET/POST /path?/action embed the submitted fields as page
+    // state. The body is read now so an unread body cannot corrupt the next
+    // request on a keep-alive connection.
+    var post_body: ?[]const u8 = null;
+    var post_body_buf: ?[]u8 = null;
+    defer if (post_body_buf) |buf| allocator.free(buf);
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        const len = request.head.content_length orelse 0;
+        var body_buf: [16384]u8 = undefined;
+        const body_reader = request.readerExpectNone(&body_buf);
+        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(len)), 16384));
+        try body_reader.readSliceAll(body);
+        post_body = body;
+        post_body_buf = body;
+    }
+
+    const resolved = router.resolve(io, allocator, target, post_body) catch |err| {
         return respondRenderFailure(io, request, err);
     };
-    if (page) |resolved| {
-        defer allocator.free(resolved.body);
+    if (resolved) |resolved_page| {
+        defer allocator.free(resolved_page.body);
         diagnostic.recovered();
         // The same hash `fingerprint` reports for this path, so the tag in the
         // head and the endpoint agree about what is being displayed.
-        const response_body = try withHotReloadClientAlloc(allocator, resolved.body, router.pageHash(resolved.body));
+        const response_body = try withHotReloadClientAlloc(allocator, resolved_page.body, router.pageHash(resolved_page.body));
         defer allocator.free(response_body);
         try request.respond(response_body, .{
-            .status = resolved.status,
+            .status = resolved_page.status,
             .extra_headers = &.{
                 .{ .name = "content-type", .value = "text/html; charset=utf-8" },
                 .{ .name = "cache-control", .value = "no-store" },
@@ -619,11 +732,11 @@ const hot_reload_client =
     \\// document line is shown as-is.
     \\showRuntimeError(message + '\n' + (location.pathname || '/') + ':' + line + ':' + col);
     \\fetch(location.href).then((response) => response.text()).then((html) => {
-    \\// The search starts after the head: this client itself quotes the
-    \\// script's opening text, and matching that instead of the real tag
-    \\// would resolve every line against the wrong offset.
-    \\const headEnd = html.indexOf('</head>');
-    \\let at = headEnd >= 0 ? html.indexOf('<script>(function () {', headEnd) : -1;
+    \\// The search works backwards from the end of the document: this client
+    \\// and the navigation runtime both quote these very patterns, so a
+    \\// forward search would match their source instead of the real tags.
+    \\const bodyEnd = html.lastIndexOf('</body>');
+    \\let at = bodyEnd >= 0 ? html.lastIndexOf('<script>(function () {', bodyEnd) : -1;
     \\if (at < 0) at = html.lastIndexOf('<script>(function () {');
     \\if (at < 0) return;
     \\const start = (html.slice(0, at).match(/\n/g) || []).length + 1;

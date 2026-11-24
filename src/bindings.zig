@@ -273,6 +273,22 @@ pub const runtime_js =
     \\globalThis.goto = __n_goto;
     \\globalThis.redirect = __n_redirect;
     \\globalThis.onMount = __n.onMount;
+    \\// `formData()` is the fields submitted to a form action, or an empty
+    \\// object on a plain page load, so a page can read it without guarding.
+    \\globalThis.formData = () => __n_formData;
+    \\// `query(sql, params)` talks to the dev server's `POST /_norsa/query`,
+    \\// which runs the SQL against Postgres and returns `{ rows }`. Synchronous
+    \\// so a Norsa script can use its result like an ordinary value.
+    \\globalThis.query = (sql, params) => {
+    \\const request = new XMLHttpRequest();
+    \\request.open('POST', '/_norsa/query', false);
+    \\request.setRequestHeader('content-type', 'application/json');
+    \\request.send(JSON.stringify({ sql, params: params || [] }));
+    \\if (request.status < 200 || request.status >= 400)
+    \\throw new Error('database query failed (' + request.status + '): ' + request.responseText);
+    \\const parsed = JSON.parse(request.responseText || '{}');
+    \\return parsed && parsed.rows ? parsed : { rows: [] };
+    \\};
     \\}
     \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, onMount: __n.onMount });
 ;
@@ -391,7 +407,12 @@ const Compiler = struct {
             const header = std.mem.trim(u8, parsed.inner["{#each".len - 1 ..], " \t\r\n");
             const sep = std.mem.lastIndexOf(u8, header, " as ") orelse return error.MissingEachBinding;
             const expr = std.mem.trim(u8, header[0..sep], " \t\r\n");
-            const ident = std.mem.trim(u8, header[sep + " as ".len ..], " \t\r\n");
+            const binding = std.mem.trim(u8, header[sep + " as ".len ..], " \t\r\n");
+            // Svelte-style keyed each: `{#each items as item (item.id)}`. The
+            // key is optional and used only for readability here — `__n.each`
+            // re-renders its children from the template on each flush anyway.
+            const ident_end = std.mem.indexOfScalar(u8, binding, '(') orelse binding.len;
+            const ident = std.mem.trim(u8, binding[0..ident_end], " \t\r\n");
             if (expr.len == 0) return error.MissingEachBinding;
             if (!isJsIdent(ident)) return error.BadEachBinding;
             const id = try self.nextId('L');

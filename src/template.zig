@@ -96,12 +96,16 @@ const PagePrefix = struct {
 };
 
 fn pageStatePrefix(page: []const u8) PagePrefix {
-    const page_prefix = "<norsa:script>const page = ";
-    const slug_prefix = "<norsa:script>const slug = ";
+    // The router's generated state blocks all declare a `const`, so they share
+    // this prefix: `page`, `slug` for dynamic routes, and `__n_formAction` /
+    // `__n_formData` for form actions. They live in no file, so their lines are
+    // skipped and every line after them shifted back. A dynamic route carries
+    // both `page` and `slug` blocks; a form action adds two more.
+    const state_prefix = "<norsa:script>const ";
     var lines: usize = 0;
     var blocks: usize = 0;
     var rest = page;
-    while (std.mem.startsWith(u8, rest, page_prefix) or std.mem.startsWith(u8, rest, slug_prefix)) {
+    while (std.mem.startsWith(u8, rest, state_prefix)) {
         const close = std.mem.indexOf(u8, rest, "</norsa:script>") orelse break;
         var end = close + "</norsa:script>".len;
         if (end < rest.len and rest[end] == '\n') end += 1;
@@ -409,6 +413,22 @@ fn compileAndCollectAlloc(allocator: std.mem.Allocator, source: []const u8, next
 /// and underline the word instead of showing a line inside an anonymous
 /// script. The map is a separate element so it still parses when the script
 /// itself does not.
+/// Runs the page's `Actions[__n_formAction]()` for the form that was submitted.
+///
+/// It is appended after every script part, because `Actions` is declared by the
+/// page's own script, and before the first flush so an action that only changes
+/// state is on screen immediately. A successful action then revisits the path
+/// without its action marker: the page script runs again, which is what lets a
+/// query see the write instead of the rows fetched before it.
+const form_action_dispatch_js =
+    \\if (typeof __n_formAction === 'string' && __n_formAction.length > 0 && typeof Actions !== 'undefined' && Actions && typeof Actions[__n_formAction] === 'function') {
+    \\let __n_action_result;
+    \\try { __n_action_result = Actions[__n_formAction](); }
+    \\catch (err) { if (typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else throw err; }
+    \\if (__n_action_result && typeof goto === 'function') goto(location.pathname);
+    \\}
+;
+
 fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart, bindings_js: []const u8) ![]u8 {
     var mapped: std.ArrayList(MappedSeg) = .empty;
     defer mapped.deinit(allocator);
@@ -439,6 +459,7 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
         try body.append(allocator, '\n');
     }
     try body.appendSlice(allocator, bindings_js);
+    try body.appendSlice(allocator, form_action_dispatch_js);
     // Flush renders the initial state, then the mount callbacks registered with
     // `onMount` run (still before the load event) and flush once more so any
     // state they changed is visible.

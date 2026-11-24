@@ -1,0 +1,74 @@
+<norsa:script>
+    const todos = query(
+        "SELECT id, title, completed FROM todos ORDER BY id DESC",
+    ).rows;
+
+    const fd = formData();
+    const title = fd.title;
+    const id = fd.id;
+    const completed = fd.completed;
+
+    fn create() {
+        if (!title) {
+            // return error message
+        } else {
+            query("INSERT INTO todos (title) VALUES ($1)", [title]);
+            return { success: true };
+        }
+    }
+
+    fn update() {
+        if (!title || !id) {
+            // return error message;
+        } else {
+            query("UPDATE todos SET title = $1, completed = $2 WHERE id = $3", [
+                title,
+                completed,
+                id,
+            ]);
+            return { success: true };
+        }
+    }
+
+    fn remove() {
+        if (!id) {
+            // return error message;
+        } else {
+            query("DELETE FROM todos WHERE id = $1", [id]);
+            return { success: true };
+            goto ('/about/home');
+        }
+    }
+
+    Actions = {create, update, remove}; //Form action functions
+
+</norsa:script>
+
+<form method="POST" action="?/create">
+    <input type="text" name="title" placeholder="New todo..." required />
+    <button type="submit">Add</button>
+</form>
+
+<ul>
+    {#each todos as todo}
+    <li>
+        <!-- UPDATE FORM -->
+        <form method="POST" action="?/update" style="display: inline">
+            <input type="hidden" name="id" value="{todo.id}" />
+            <input
+                type="checkbox"
+                name="completed"
+                checked="{todo.completed}"
+            />
+            <input type="text" name="title" value="{todo.title}" required />
+            <button type="submit">Save</button>
+        </form>
+
+        <!-- DELETE FORM -->
+        <form method="POST" action="?/remove" style="display: inline">
+            <input type="hidden" name="id" value="{todo.id}" />
+            <button type="submit">Delete</button>
+        </form>
+    </li>
+    {/each}
+</ul>

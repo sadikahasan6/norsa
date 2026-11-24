@@ -2,10 +2,15 @@
   const value = "Hello, Norsa!";
   let count = 0;
   let open = false;
+
   fn toggleView() {
     open = !open;
   }
+
+
+
   let count_value = "Not started yet";
+
   fn increment(a) {
     count += a;
     count_value = `Count: ${count}`;

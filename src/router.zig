@@ -173,10 +173,11 @@ fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const
             },
         };
         // Collected innermost-first, then reversed below so the root layout
-        // ends up at index 0.
+        // ends up at index 0. A missing layout was already released by the
+        // FileNotFound branch above, so there is nothing to free here.
         if (contents) |source| {
             try chain.append(allocator, .{ .path = layout_path, .contents = source });
-        } else allocator.free(layout_path);
+        }
 
         if (std.mem.eql(u8, current, "src/pages")) break;
         current = std.fs.path.dirname(current) orelse break;
@@ -208,7 +209,102 @@ fn withPageStateAlloc(allocator: std.mem.Allocator, status: std.http.Status, err
     );
 }
 
-pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Resolved {
+/// One submitted form field: key and value, both percent-decoded.
+const FormField = struct {
+    key: []u8,
+    value: []u8,
+};
+
+/// Percent-decodes `source` (`+` → space, `%HH` → byte), allocating the result.
+fn urlDecodeAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < source.len) {
+        if (source[i] == '+') {
+            try out.append(allocator, ' ');
+            i += 1;
+        } else if (source[i] == '%' and i + 2 < source.len) {
+            const hi = hexDigit(source[i + 1]);
+            const lo = hexDigit(source[i + 2]);
+            if (hi != null and lo != null) {
+                try out.append(allocator, @intCast(@as(u16, hi.?) * 16 + @as(u16, lo.?)));
+                i += 3;
+                continue;
+            }
+            try out.append(allocator, source[i]);
+            i += 1;
+        } else {
+            try out.append(allocator, source[i]);
+            i += 1;
+        }
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+fn hexDigit(c: u8) ?u8 {
+    if (c >= '0' and c <= '9') return c - '0';
+    if (c >= 'a' and c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' and c <= 'F') return c - 'A' + 10;
+    return null;
+}
+
+/// Parses `key=value` segments (percent-decoded) into `fields`.
+fn parseFormFields(allocator: std.mem.Allocator, segments: std.mem.SplitIterator(u8, .scalar), fields: *std.ArrayList(FormField)) !void {
+    var it = segments;
+    while (it.next()) |segment| {
+        const eq = std.mem.indexOfScalar(u8, segment, '=');
+        const key = if (eq) |e| segment[0..e] else segment;
+        const value = if (eq) |e| segment[e + 1..] else "";
+        try fields.append(allocator, .{
+            .key = try urlDecodeAlloc(allocator, key),
+            .value = try urlDecodeAlloc(allocator, value),
+        });
+    }
+}
+
+/// `GET`/`POST /path?/action` names the action: the first query segment that
+/// starts with `/`, everything after it are submitted fields.
+pub fn parseFormAction(request_target: []const u8) ?[]const u8 {
+    const qi = std.mem.indexOfScalar(u8, request_target, '?') orelse return null;
+    var parts = std.mem.splitScalar(u8, request_target[qi + 1 ..], '&');
+    const first = parts.next() orelse return null;
+    if (first.len == 0 or first[0] != '/') return null;
+    return first[1 .. ];
+}
+
+/// Prepends `__n_formAction` and `__n_formData` state blocks to `source` so the
+/// page's script can read the submitted form (`const formData = __n_formData || {};`)
+/// and dispatch `Actions[__n_formAction]()` before rendering.
+fn injectFormStateAlloc(
+    allocator: std.mem.Allocator,
+    action: []const u8,
+    fields: std.ArrayList(FormField),
+    source: []const u8,
+) ![]u8 {
+    var action_lit: std.ArrayList(u8) = .empty;
+    defer action_lit.deinit(allocator);
+    try bindings.appendJsonString(allocator, &action_lit, action);
+
+    var fields_lit: std.ArrayList(u8) = .empty;
+    defer fields_lit.deinit(allocator);
+    try fields_lit.appendSlice(allocator, "{ ");
+    var first = true;
+    for (fields.items) |f| {
+        if (!first) try fields_lit.appendSlice(allocator, ", ");
+        first = false;
+        try bindings.appendJsonString(allocator, &fields_lit, f.key);
+        try fields_lit.appendSlice(allocator, ": ");
+        try bindings.appendJsonString(allocator, &fields_lit, f.value);
+    }
+    try fields_lit.appendSlice(allocator, " }");
+
+    return std.fmt.allocPrint(allocator,
+        "<norsa:script>const __n_formAction = {s};</norsa:script>\n<norsa:script>const __n_formData = {s};</norsa:script>\n{s}",
+        .{ action_lit.items, fields_lit.items, source },
+    );
+}
+
+pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8) !?Resolved {
     // Every request starts with a clean slate: a failure in this one must not
     // inherit the file or position recorded by the previous one on this thread.
     diagnostic.reset();
@@ -220,12 +316,18 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     // it, so a 404 rendered from `error.nsn` only picks up the root layout.
     var page_source_path: ?[]u8 = null;
     defer if (page_source_path) |path| allocator.free(path);
+    // True only when the page was really read from `src/pages` (including
+    // dynamic routes): form-action state is embedded only for those.
+    var real_page = false;
     if (page_path) |path| {
         page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
             error.FileNotFound => null,
             else => return err,
         };
-        if (page != null) page_source_path = try allocator.dupe(u8, path);
+        if (page != null) {
+            page_source_path = try allocator.dupe(u8, path);
+            real_page = true;
+        }
         if (page == null) {
             if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
                 defer allocator.free(dynamic_route.page_path);
@@ -243,6 +345,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
                         .{ dynamic_route.slug, page_with_outlet },
                     );
                     page_source_path = try allocator.dupe(u8, dynamic_route.page_path);
+                    real_page = true;
                 }
             }
         }
@@ -257,6 +360,44 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
         status = .not_found;
     }
     defer if (page) |contents| allocator.free(contents);
+
+    // GET/POST /path?/action: embed the submitted form fields as page state so
+    // the page script can read them as `__n_formData` and dispatch
+    // `Actions[__n_formAction]()` — a form post that renders its own result.
+    // The state is always injected, even for a plain page with no action: a
+    // script's documented `__n_formData || {}` would otherwise throw on its
+    // first load, which stopped the rest of the page script — including the
+    // bindings — from ever running.
+    if (real_page) {
+        var fields: std.ArrayList(FormField) = .empty;
+        defer {
+            for (fields.items) |f| {
+                allocator.free(f.key);
+                allocator.free(f.value);
+            }
+            fields.deinit(allocator);
+        }
+        const action = parseFormAction(request_target) orelse "";
+        if (action.len > 0) {
+            // GET: fields ride in the query string after the action marker.
+            const qi = std.mem.indexOfScalar(u8, request_target, '?');
+            if (qi) |q| {
+                var parts = std.mem.splitScalar(u8, request_target[q + 1 ..], '&');
+                _ = parts.next(); // skip the action marker itself
+                try parseFormFields(allocator, parts, &fields);
+            }
+            // POST: fields ride in the body and override same-named GET fields
+            // by being emitted later (last wins in the object literal).
+            if (post_body) |body| {
+                const parts = std.mem.splitScalar(u8, body, '&');
+                try parseFormFields(allocator, parts, &fields);
+            }
+        }
+        const injected = try injectFormStateAlloc(allocator, action, fields, page orelse "");
+        if (page) |old| allocator.free(old);
+        page = injected;
+    }
+
     const page_source = page orelse return null;
     // The document the report names when nothing more specific is known by the
     // time an error surfaces.
@@ -319,7 +460,7 @@ pub const Fingerprint = struct {
 pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Fingerprint {
     const watched = try withoutReloadMarker(allocator, request_target);
     defer allocator.free(watched);
-    const resolved = resolve(io, allocator, watched) catch |err| {
+    const resolved = resolve(io, allocator, watched, null) catch |err| {
         const report = diagnostic.capture(io, err, watched);
         diagnostic.reportOnce(report);
         const body = try diagnostic.errorPageAlloc(io, allocator, report);
