@@ -6,7 +6,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
-- Directive completions that fire as you type: `#if`, `#each`, `#await`, `#key`, `:else`, and closers such as `/if` and `/each`. They previously existed only as snippets, but `#` and `:` are not part of the word pattern, so `#if` and `#each` never expanded
+- `<form>` tags get their own rule: `method` and `action` are highlighted as the attributes Norsa gives meaning to, and the handler name in `action="?/create"` is highlighted too
+- `Actions`, `query`, `formData`, `goto`, `redirect` and `onMount` are highlighted inside `<norsa:script>`, and `Actions` / form-to-action snippets are available
+- Completions and hovers for the script helpers the runtime provides: `query(sql, params)`, `formData()`, `Actions`, `goto(url)`, `redirect(url)` and `onMount(fn)`. They previously had no editor support at all
+- `{page.url}`, `{page.status}` and `{page.error.message}` complete in every template and are documented on hover, and `{page.url}` / `{page.error.message}` are offered as bindings
+- Hovers for the attribute directives: `urlMatch(…):class` (with or without a pattern) and conditional attributes such as `:class` and `:disabled`
+- Directive completions that fire as you type: `#if`, `#each`, `:else`, and closers such as `/if` and `/each`. They previously existed only as snippets, but `#` and `:` are not part of the word pattern, so `#if` and `#each` never expanded
 - Binding completions inside tags and expressions (`{title}`, `onclick`, `bind:value`, `style:color`, …), triggered by `{`, `:`, or a key name
 - Route parameter support in dynamic `[slug]` pages: `{slug}` completes (wherever the page lives) and hovers, and `<slug />` is completed and documented as the outlet it is
 - Hover descriptions for SVG `svg` and `path` tags

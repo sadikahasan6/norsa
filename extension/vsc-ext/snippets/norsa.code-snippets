@@ -20,6 +20,22 @@
     "body": "onchange={${1:handler}}$0",
     "description": "Change event handler attribute bound to a function from <norsa:script>"
   },
+  "Norsa Actions": {
+    "prefix": "Actions",
+    "body": [
+      "Actions = { ${1:create} };"
+    ],
+    "description": "Form action handlers: a form posting to ?/create runs Actions.create()"
+  },
+  "Norsa Form Action": {
+    "prefix": "action",
+    "body": [
+      "<form method=\"POST\" action=\"?/${1:create}\">",
+      "    $0",
+      "</form>"
+    ],
+    "description": "Form that submits to an Actions handler"
+  },
   "Norsa Text Binding": {
     "prefix": "bind",
     "body": "{${1:expression}}$0",

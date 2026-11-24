@@ -29,7 +29,8 @@ const {
 
 // Snippet items for a template position: '{#', '{#i', '{:e', '{/if' and the
 // brace-less '#if', ':else', '/each'. `slug` is only offered where the router
-// actually injects it — files under a '[slug]' directory (src/router.zig).
+// actually injects it — files under a '[slug]' directory (src/router.zig) —
+// while bindings marked `always` (the `page` object) exist on every page.
 function getTemplateItems(document, position, template) {
  const lineText = document.lineAt(position.line).text;
  // The editor auto-closes '{' to '{}', so the brace after the cursor belongs
@@ -42,8 +43,9 @@ function getTemplateItems(document, position, template) {
    position.line,
    swallow ? position.character + 1 : position.character,
  );
+ const dynamic = document.uri.fsPath.includes("[slug]");
  const entries = template.directives.concat(
-   document.uri.fsPath.includes("[slug]") ? template.bindings : [],
+   template.bindings.filter((entry) => entry.always || dynamic),
  );
  return entries.map((entry) => {
    const item = new vscode.CompletionItem(entry.label, vscode.CompletionItemKind.Snippet);

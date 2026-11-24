@@ -4,6 +4,9 @@
   "scopeName": "text.html.norsa",
   "patterns": [
     {
+      "include": "#form-tag"
+    },
+    {
       "include": "#self-closing-tag"
     },
     {
@@ -23,6 +26,47 @@
     }
   ],
   "repository": {
+    "form-tag": {
+      "comment": "Form tags own their attributes: method and action are not ordinary HTML here. method=\"POST\" submits the fields, and action=\"?/name\" runs Actions.name on the page — so both get a distinct scope instead of the generic attribute colour.",
+      "name": "meta.tag.form.norsa",
+      "begin": "(<)(form)(?=[\\s/>])",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        }
+      },
+      "end": ">",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "patterns": [
+        {
+          "comment": "The two attributes Norsa gives meaning to. The lookbehind keeps data-action='x' from lighting up.",
+          "match": "(?<![\\w:.-])(method|action)(?=[ \\t]*=)",
+          "name": "variable.parameter.norsa"
+        },
+        {
+          "comment": "The action target itself: action=\"?/create\" names the Actions handler.",
+          "match": "\\?/([A-Za-z_$][\\w$]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.norsa"
+            }
+          }
+        },
+        {
+          "include": "#expression-attribute"
+        },
+        {
+          "include": "text.html.basic#attribute"
+        }
+      ]
+    },
     "self-closing-tag": {
       "comment": "Matches any self-closing tag (<div />, <slot />, <Button />, <Norsa />) as one region so the '/' is scoped as tag punctuation instead of invalid.illegal, which themes such as Dark/Light 2026 render as italic pink.",
       "name": "meta.tag.self-closing.html",
@@ -86,6 +130,16 @@
         {
           "match": "\\bfn\\b",
           "name": "storage.type.function.js"
+        },
+        {
+          "comment": "Page form-action map: Actions = { create, update, remove };. Without this it is just an ordinary identifier. The lookbehind/lookahead keep obj.Actions and ActionsList untouched.",
+          "match": "(?<![.\\w$])(Actions)(?![\\w$])",
+          "name": "support.class.norsa"
+        },
+        {
+          "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), onMount(fn).",
+          "match": "(?<![.\\w$])(query|formData|goto|redirect|onMount)(?![\\w$])",
+          "name": "support.function.norsa"
         },
         {
           "comment": "Component prop declaration: type variant = variants.default('primary');. Mirrors template.zig parseComponentProp: 'type' + literal space + name. Lookbehind keeps obj.type and typeof untouched.",

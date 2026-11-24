@@ -104,6 +104,107 @@ const KEYWORDS = {
       "- Must sit on its own line, start with `type ` (with the space), and contain `.default('…')`.",
     ].join("\n"),
   },
+  query: {
+    insert: "query(\"${1:SELECT id, title FROM todos}\").rows$0",
+    doc: [
+      "**`query(sql, params)`** — runs SQL against the project database (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    const todos = query(\"SELECT id, title FROM todos ORDER BY id DESC\").rows;",
+      "    query(\"INSERT INTO todos (title) VALUES ($1)\", [title]);",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Runs synchronously and returns `{ rows }`, so read the result as `.rows`.",
+      "- Only inside `<norsa:script>`: the call goes through the development server, which runs the SQL against the Postgres database configured in `.env`.",
+      "- Use `$1`, `$2`, … placeholders and pass the values in the second argument; never build SQL by concatenating strings.",
+      "- Throws when the statement fails, with the database's own error message.",
+    ].join("\n"),
+  },
+  formData: {
+    insert: "formData()$0",
+    doc: [
+      "**`formData()`** — the fields submitted to the current form action (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<form method=\"POST\" action=\"?/create\">",
+      "    <input type=\"text\" name=\"title\" />",
+      "</form>",
+      "",
+      "<norsa:script>",
+      "    const title = formData().title;",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Returns `{ field: value }` for the submitted form, or `{}` on a plain page load, so it never needs a guard.",
+      "- Read it at the top level of the script: the same values are still there when an `Actions` handler runs.",
+    ].join("\n"),
+  },
+  Actions: {
+    insert: "Actions = { ${1:create} };$0",
+    doc: [
+      "**`Actions`** — form action handlers for the page (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "fn create() {",
+      "    query(\"INSERT INTO todos (title) VALUES ($1)\", [formData().title]);",
+      "}",
+      "",
+      "Actions = { create };",
+      "```",
+      "",
+      "- A form posting to `?/create` runs `Actions.create()` once the page has rendered.",
+      "- Inside the handler, `formData()` holds the submitted fields.",
+      "- Returning a truthy value revisits the page path, so the script's `query()` fetches the rows after the write instead of the ones it read before.",
+      "- Handlers run in the browser, so they need the page's script to load.",
+    ].join("\n"),
+  },
+  goto: {
+    insert: "goto('${1:/path}')$0",
+    doc: [
+      "**`goto(url)`** — navigates to another page and adds a history entry",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    fn openHome() {",
+      "        goto('/about/home');",
+      "    }",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Paths resolve against the current page, so a relative target works too.",
+      "- Same-origin pages are swapped in place by the navigation runtime; other origins fall back to a normal browser navigation.",
+      "- Use `redirect(url)` when the current page should not stay in the history.",
+    ].join("\n"),
+  },
+  redirect: {
+    insert: "redirect('${1:/path}')$0",
+    doc: [
+      "**`redirect(url)`** — navigates to another page, replacing the current history entry",
+      "",
+      "- Same navigation as `goto(url)`, but pressing Back returns to the page before the current one instead of to the page that redirected.",
+      "- Handy in an `onMount` callback for a page that should never be shown again.",
+    ].join("\n"),
+  },
+  onMount: {
+    insert: "onMount({ ${1:handler} });$0",
+    doc: [
+      "**`onMount(fn)`** — runs a callback once the page has mounted (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "fn focusSearch() {",
+      "    document.querySelector('input')?.focus();",
+      "}",
+      "",
+      "onMount({ focusSearch });",
+      "```",
+      "",
+      "- Accepts a function, an array of functions, or an object of functions.",
+      "- Callbacks run after the first flush and before the `load` event, so the bound markup is already on screen.",
+      "- A callback registered after mounting runs immediately.",
+    ].join("\n"),
+  },
 };
 
 const DIRECTIVES = {
@@ -153,6 +254,17 @@ const DIRECTIVES = {
 // by the router (src/router.zig) as `const slug = "…"` for dynamic routes, so
 // it resolves in the page and in everything it renders.
 const BINDINGS = {
+  page: [
+    "**`{page.*}`** — state about the current response",
+    "",
+    "Available in every page, layout and component:",
+    "",
+    "- `{page.url}` — the request target the page was rendered for, e.g. `/products/pen`.",
+    "- `{page.status}` — the HTTP status of the response, e.g. `404`.",
+    "- `{page.error.message}` — the error message; `page.error` is `null` on a successful response.",
+    "",
+    "`src/pages/error.nsn` uses these to render its own not-found and failure views.",
+  ].join("\n"),
   slug: [
     "**`{slug}`** — current route parameter",
     "",
@@ -197,6 +309,14 @@ const DIRECTIVE_SNIPPETS = [
 // The insert carries its own '}' because the provider swallows the editor's
 // auto-closed brace when there is one.
 const BINDING_SNIPPETS = [
+  { prefix: "page", label: "{page.url}", insert: "page.url}", doc: BINDINGS.page, always: true },
+  {
+    prefix: "page.error",
+    label: "{page.error.message}",
+    insert: "page.error.message}",
+    doc: BINDINGS.page,
+    always: true,
+  },
   { prefix: "slug", label: "{slug}", insert: "slug}", doc: BINDINGS.slug },
 ];
 
@@ -335,8 +455,84 @@ function eventAttributeDoc(name) {
   ].join("\n");
 }
 
-/// Cursor hover lookup: template directive > on* attribute > script keyword.
+/// True when `offset` sits inside an open tag ('<a …|… >'), not in text.
+function insideTag(text, offset) {
+  let i = offset;
+  while (i > 0) {
+    const char = text[i - 1];
+    if (char === "<") return true;
+    if (char === ">") return false;
+    i--;
+  }
+  return false;
+}
+
+/// `urlMatch` inside a tag. It guards the `:attr` directives written after it:
+/// `urlMatch():class="{active}"` compares the element's own `href` with the
+/// current url, `urlMatch('test2'):class` compares the last path segment.
+function getUrlMatchAt(text, offset) {
+  const word = getWordAt(text, offset);
+  if (!word || word.word !== "urlMatch") return null;
+  if (!insideTag(text, word.start)) return null;
+  return { start: word.start, end: word.end };
+}
+
+/// `:class`, `:style`, … — an attribute applied only while its expression is
+/// truthy. The word itself loses the ':' to the word pattern, so the caller
+/// looks at the character before it.
+function getConditionalAttributeAt(text, offset) {
+  const word = getWordAt(text, offset);
+  if (!word || word.start === 0) return null;
+  if (text[word.start - 1] !== ":") return null;
+  if (!insideTag(text, word.start)) return null;
+  return { start: word.start - 1, end: word.end, name: word.word };
+}
+
+function urlMatchDoc() {
+  return [
+    "**`urlMatch(…):attr`** — Norsa attribute directive",
+    "",
+    "Applies the attribute only while the current url matches:",
+    "",
+    "```nsn",
+    "<a urlMatch():class=\"{active}\" href=\"/home\">Home</a>",
+    "<a urlMatch('test2'):class=\"{active}\" href=\"/test2\">Test 2</a>",
+    "```",
+    "",
+    "- With no argument, the element's own `href` is compared with the current url.",
+    "- A pattern without `/` is compared with the last path segment; a pattern containing `/` with the whole path.",
+    "- The expression is re-evaluated after every client-side navigation, so the active link follows the page.",
+  ].join("\n");
+}
+
+function conditionalAttributeDoc(name) {
+  return [
+    "**`:" + name + "=\"{expr}\"`** — conditional attribute",
+    "",
+    "Sets `" + name + "` on the element only while `expr` is truthy, and removes it otherwise.",
+    "",
+    "```nsn",
+    "<button :disabled=\"{saving}\" class=\"{base}\">Save</button>",
+    "```",
+    "",
+    "- Combine it with a `urlMatch(…)` guard to react to navigation: `urlMatch():class=\"{active}\"`.",
+    "- The expression is evaluated in the browser and re-applied on every flush.",
+  ].join("\n");
+}
+
+/// Cursor hover lookup: template directive > urlMatch / :attr > on* attribute >
+/// binding > script keyword.
 function getKeywordHover(text, offset) {
+  const guard = getUrlMatchAt(text, offset);
+  if (guard) return { documentation: urlMatchDoc(), start: guard.start, end: guard.end };
+  const conditional = getConditionalAttributeAt(text, offset);
+  if (conditional) {
+    return {
+      documentation: conditionalAttributeDoc(conditional.name),
+      start: conditional.start,
+      end: conditional.end,
+    };
+  }
   const directive = getDirectiveAt(text, offset);
   if (directive) {
     return {
@@ -389,6 +585,7 @@ function keywordContextOk(linePrefix) {
 
 module.exports = {
   KEYWORDS,
+  BINDINGS,
   DIRECTIVE_SNIPPETS,
   BINDING_SNIPPETS,
   getKeywordHover,

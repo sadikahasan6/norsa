@@ -23,7 +23,9 @@
         } else {
             query("UPDATE todos SET title = $1, completed = $2 WHERE id = $3", [
                 title,
-                completed,
+                // An unchecked checkbox sends no field at all, so only an
+                // explicitly checked one counts as completed.
+                completed === "on" || completed === "true",
                 id,
             ]);
             return { success: true };
@@ -35,12 +37,11 @@
             // return error message;
         } else {
             query("DELETE FROM todos WHERE id = $1", [id]);
-            return { success: true } && goto ('/about/home');
+            return { success: true } && goto("/about/home");
         }
     }
 
-    Actions = {create, update, remove}; //Form action functions
-
+    Actions = { create, update, remove }; //Form action functions
 </norsa:script>
 
 <form method="POST" action="?/create">
@@ -57,7 +58,7 @@
             <input
                 type="checkbox"
                 name="completed"
-                checked="{todo.completed}"
+                :checked="{todo.completed}"
             />
             <input type="text" name="title" value="{todo.title}" required />
             <button type="submit">Save</button>

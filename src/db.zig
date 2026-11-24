@@ -36,6 +36,28 @@ var pg_database: []const u8 = undefined;
 var pg_user: []const u8 = undefined;
 var pg_password: []const u8 = undefined;
 
+/// The last error the server itself reported (unknown database, bad
+/// credentials, syntax error), copied out of the protocol message so it
+/// outlives the connection buffer. Empty when the failure was local.
+var last_error_buf: [400]u8 = undefined;
+pub var last_error: []const u8 = "";
+
+fn rememberError(text: []const u8) void {
+    const n = @min(text.len, last_error_buf.len);
+    @memcpy(last_error_buf[0..n], text[0..n]);
+    last_error = last_error_buf[0..n];
+}
+
+/// Checks that the configured database answers, for the dev server's startup
+/// notice. `last_error` carries the server's own reason when there is one.
+pub fn pgProbe(io: std.Io) !void {
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    var rd_buf: [16384]u8 = undefined;
+    last_error = "";
+    _ = try pgQuery(io, arena_state.allocator(), "SELECT 1", &.{}, &rd_buf);
+}
+
 pub fn initAddress(host: []const u8, port: u16, database: []const u8, user: []const u8, password: []const u8) !void {
     pg_address = try std.Io.net.IpAddress.parse(host, port);
     pg_database = database;
@@ -86,6 +108,7 @@ pub fn pgQuery(
             'Z' => break, // ReadyForQuery
             'E' => {
                 const detail = pgErrorText(msg[5..]);
+                rememberError(detail);
                 std.debug.print("pg: server error {s}\n", .{detail});
                 return error.ServerError;
             },
@@ -145,7 +168,9 @@ fn pgStartup(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream, read
             'E' => {
                 // A failed startup (unknown database, bad credentials) is the
                 // most common way `query()` breaks, so name the reason.
-                std.debug.print("pg: server error {s}\n", .{pgErrorText(msg[5..])});
+                const detail = pgErrorText(msg[5..]);
+                rememberError(detail);
+                std.debug.print("pg: server error {s}\n", .{detail});
                 return error.ServerError;
             },
             else => return error.Protocol,

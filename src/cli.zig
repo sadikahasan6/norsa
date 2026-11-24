@@ -137,6 +137,107 @@ fn resolveEnv(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, 
     return (try readEnvFileValue(io, allocator, key)) orelse fallback;
 }
 
+/// The Postgres connection the dev server uses for `query(sql, params)`.
+const DbSettings = struct {
+    host: []const u8,
+    port: u16,
+    database: []const u8,
+    user: []const u8,
+    password: []const u8,
+};
+
+fn defaultDbSettings() DbSettings {
+    return .{ .host = "127.0.0.1", .port = 5432, .database = "myapp", .user = "postgres", .password = "" };
+}
+
+/// The value of `key` when the project actually sets it. Empty is treated as
+/// unset, so `DB_PASSWORD=` on its own does not turn the database on.
+fn envSetting(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, key: []const u8) !?[]const u8 {
+    if (init.minimal.environ.getPosix(key)) |raw| {
+        const value = std.mem.trim(u8, raw, " \t");
+        if (value.len > 0) return value;
+    }
+    if (try readEnvFileValue(io, allocator, key)) |value| {
+        if (value.len > 0) return value;
+    }
+    return null;
+}
+
+/// The database settings, or null when neither the environment nor a `.env`
+/// file sets any `DB_*` value: that is what tells `dev` the project did not
+/// ask for a database, so it shows no notice and skips the connection probe.
+fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !?DbSettings {
+    const host = try envSetting(init, io, allocator, "DB_HOST");
+    const port = try envSetting(init, io, allocator, "DB_PORT");
+    const database = try envSetting(init, io, allocator, "DB_DATABASE");
+    const user = try envSetting(init, io, allocator, "DB_USERNAME");
+    const password = try envSetting(init, io, allocator, "DB_PASSWORD");
+    if (host == null and port == null and database == null and user == null and password == null) return null;
+
+    const defaults = defaultDbSettings();
+    return .{
+        .host = host orelse defaults.host,
+        .port = if (port) |value| (parsePort(value) catch defaults.port) else defaults.port,
+        .database = database orelse defaults.database,
+        .user = user orelse defaults.user,
+        .password = password orelse defaults.password,
+    };
+}
+
+/// Appends `text` as a JSON string literal. `<`, `>` and `&` are escaped so a
+/// database error containing markup (or `</script>`) can never end the script
+/// tag the notice travels in.
+fn appendJsonString(out: *std.ArrayList(u8), allocator: std.mem.Allocator, text: []const u8) !void {
+    try out.append(allocator, '"');
+    for (text) |c| {
+        switch (c) {
+            '"' => try out.appendSlice(allocator, "\\\""),
+            '\\' => try out.appendSlice(allocator, "\\\\"),
+            '\n', '\r', '\t' => try out.append(allocator, ' '),
+            '<', '>', '&' => {
+                var escaped: [6]u8 = undefined;
+                _ = std.fmt.bufPrint(&escaped, "\\u{x:0>4}", .{c}) catch unreachable;
+                try out.appendSlice(allocator, &escaped);
+            },
+            else => if (c < 0x20) try out.append(allocator, ' ') else try out.append(allocator, c),
+        }
+    }
+    try out.append(allocator, '"');
+}
+
+fn dbNoticeJsonAlloc(allocator: std.mem.Allocator, connected: bool, message: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, if (connected) "{\"ok\":true,\"info\":" else "{\"ok\":false,\"error\":");
+    try appendJsonString(&out, allocator, message);
+    try out.append(allocator, '}');
+    return try out.toOwnedSlice(allocator);
+}
+
+/// Probes the configured database once and returns the notice the development
+/// client shows in the page corner: the address that answered, or the reason
+/// it did not.
+fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings) ![]const u8 {
+    var where_buf: [240]u8 = undefined;
+    const where = std.fmt.bufPrint(&where_buf, "{s}@{s}:{d}/{s}", .{ settings.user, settings.host, settings.port, settings.database }) catch settings.database;
+
+    var detail_buf: [400]u8 = undefined;
+    const failure: ?[]const u8 = blk: {
+        if (std.Io.net.IpAddress.parse(settings.host, settings.port)) |_| {} else |err| {
+            break :blk std.fmt.bufPrint(&detail_buf, "{s} is not a usable address ({s})", .{ where, @errorName(err) }) catch @errorName(err);
+        }
+        db.pgProbe(io) catch |err| {
+            break :blk if (db.last_error.len > 0)
+                db.last_error
+            else
+                std.fmt.bufPrint(&detail_buf, "{s} — {s}", .{ where, @errorName(err) }) catch @errorName(err);
+        };
+        break :blk null;
+    };
+
+    return dbNoticeJsonAlloc(allocator, failure == null, failure orelse where);
+}
+
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     if (cli_port) |port| return port;
 
@@ -235,7 +336,23 @@ fn initializeProject(init: std.process.Init) !void {
     try cwd.createDirPath(init.io, "src/pages");
     try cwd.createDirPath(init.io, "public");
 
-    const env_created = createTemplateFile(init.io, ".env", "PORT=8080\n") catch |err| return err;
+    // The database lines are examples, commented out on purpose: a project
+    // that leaves them commented runs without a database, and `ns dev` then
+    // shows no database notice at all. Uncommenting them makes the server
+    // probe that database at startup and report it in the page corner.
+    const env_template =
+        \\PORT=8080
+        \\
+        \\# Database — used by query(sql, params) inside <norsa:script>.
+        \\# Uncomment to connect; commented out, the project runs without one.
+        \\# DB_HOST=127.0.0.1
+        \\# DB_PORT=5432
+        \\# DB_DATABASE=myapp
+        \\# DB_USERNAME=postgres
+        \\# DB_PASSWORD=
+        \\
+    ;
+    const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", "@import \"norsa-tw\";\n") catch |err| return err;
@@ -298,15 +415,18 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     // The browser's `query(sql, params)` talks to Postgres through this dev
     // server. Each setting comes from an exported variable, else from the
     // project's `.env`, else from the local defaults.
-    const db_host = try resolveEnv(init, io, allocator, "DB_HOST", "127.0.0.1");
-    const db_port: u16 = parsePort(try resolveEnv(init, io, allocator, "DB_PORT", "5432")) catch 5432;
-    const db_database = try resolveEnv(init, io, allocator, "DB_DATABASE", "myapp");
-    const db_user = try resolveEnv(init, io, allocator, "DB_USERNAME", "postgres");
-    const db_password = try resolveEnv(init, io, allocator, "DB_PASSWORD", "");
-    db.initAddress(db_host, db_port, db_database, db_user, db_password) catch |err| {
-        std.debug.print("\x1b[31mCould not resolve database address {s}:{d}: {}\x1b[0m\n", .{ db_host, db_port, err });
+    //
+    // The corner notice is a separate decision: it is shown only when the
+    // project sets at least one `DB_*` value. A project that never mentions a
+    // database still gets the local defaults, so `query()` works, but it hears
+    // nothing about a database it did not ask for.
+    const configured = try resolveDbSettings(init, io, allocator);
+    const db_settings = configured orelse defaultDbSettings();
+    db.initAddress(db_settings.host, db_settings.port, db_settings.database, db_settings.user, db_settings.password) catch |err| {
+        std.debug.print("\x1b[31mCould not resolve database address {s}:{d}: {}\x1b[0m\n", .{ db_settings.host, db_settings.port, err });
         return err;
     };
+    if (configured != null) db_notice = try dbNoticeAlloc(io, allocator, db_settings);
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -592,6 +712,12 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 /// "what the server has now". Client-side navigation swaps that tag along
 /// with the content, which is what stops a normal navigation from looking
 /// like a file edit.
+/// The database notice the development client shows in the page corner,
+/// already JSON (`{"ok":true,"info":"…"}` or `{"ok":false,"error":"…"}`).
+/// Empty when the project configures no database: nothing is injected then,
+/// so no notice appears.
+var db_notice: []const u8 = "";
+
 const hot_reload_client =
     \\<script data-norsa-runtime="reload">
     \\if (!window.__norsaReload) {
@@ -682,6 +808,15 @@ const hot_reload_client =
     \\}
     \\return reason && reason.stack ? String(reason.stack) : String(reason);
     \\};
+    \\// Both overlays share the bottom-right corner: the database notice keeps
+    \\// clear of the runtime error card by moving above it whenever it shows.
+    \\const stackDbNotice = () => {
+    \\const notice = document.getElementById('norsa-db-notice');
+    \\if (!notice) return;
+    \\const error = document.getElementById('norsa-runtime-error');
+    \\const lift = error && error.parentNode ? error.getBoundingClientRect().height + 12 : 0;
+    \\notice.style.bottom = (16 + lift) + 'px';
+    \\};
     \\const showRuntimeError = (message) => {
     \\let box = document.getElementById('norsa-runtime-error');
     \\if (!box) {
@@ -697,7 +832,7 @@ const hot_reload_client =
     \\dismiss.textContent = '×';
     \\dismiss.setAttribute('aria-label', 'Dismiss');
     \\dismiss.setAttribute('style', 'background:none;border:0;color:#7d8494;font-size:18px;line-height:1;cursor:pointer');
-    \\dismiss.addEventListener('click', () => box.remove());
+    \\dismiss.addEventListener('click', () => { box.remove(); stackDbNotice(); });
     \\head.appendChild(label);
     \\head.appendChild(dismiss);
     \\const pre = document.createElement('pre');
@@ -707,6 +842,7 @@ const hot_reload_client =
     \\document.body.appendChild(box);
     \\}
     \\box.querySelector('pre').textContent = String(message);
+    \\stackDbNotice();
     \\};
     \\window.__norsaShowError = (reason) => showRuntimeError(typeof reason === 'string' ? reason : explain(reason));
     \\window.addEventListener('error', (event) => {
@@ -750,6 +886,49 @@ const hot_reload_client =
     \\window.addEventListener('unhandledrejection', (event) => {
     \\showRuntimeError(explain(event.reason));
     \\});
+    \\// Database notice: one card in the bottom-right corner per document load,
+    \\// injected by the server only when `.env` (or the environment) configures a
+    \\// database. Green names the connection that answered; red carries the
+    \\// reason it did not. No configuration, no card.
+    \\const dbNotice = window.__norsaDb;
+    \\if (dbNotice) {
+    \\const accent = dbNotice.ok ? '#22c55e' : '#ef4444';
+    \\const box = document.createElement('div');
+    \\box.id = 'norsa-db-notice';
+    \\box.setAttribute('role', 'status');
+    \\box.setAttribute('style', 'position:fixed;right:16px;bottom:16px;max-width:380px;z-index:2147483647;background:#161a21;color:#e6e8ee;border:1px solid ' + accent + '66;border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.45);font:13px/1.5 ui-sans-serif,system-ui,sans-serif;overflow:hidden');
+    \\const head = document.createElement('div');
+    \\head.setAttribute('style', 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;background:#12151b;border-bottom:1px solid #232833');
+    \\const label = document.createElement('strong');
+    \\label.textContent = dbNotice.ok ? 'DATABASE CONNECTED' : 'DATABASE ERROR';
+    \\label.setAttribute('style', 'color:' + accent + ';font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em');
+    \\const dismiss = document.createElement('button');
+    \\dismiss.textContent = '×';
+    \\dismiss.setAttribute('aria-label', 'Dismiss');
+    \\dismiss.setAttribute('style', 'background:none;border:0;color:#7d8494;font-size:18px;line-height:1;cursor:pointer');
+    \\dismiss.addEventListener('click', () => box.remove());
+    \\head.appendChild(label);
+    \\head.appendChild(dismiss);
+    \\const body = document.createElement('div');
+    \\body.setAttribute('style', 'padding:10px 12px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,monospace;color:' + (dbNotice.ok ? '#cfe9d8' : '#ffd9d9'));
+    \\const line = (text) => {
+    \\const row = document.createElement('div');
+    \\row.textContent = text;
+    \\body.appendChild(row);
+    \\};
+    \\if (dbNotice.ok) { line('Database connected successfully'); line(dbNotice.info); }
+    \\else line(String(dbNotice.error));
+    \\box.appendChild(head);
+    \\box.appendChild(body);
+    \\const place = () => {
+    \\document.body.appendChild(box);
+    \\stackDbNotice();
+    \\// The success card is informational, so it leaves on its own; an error
+    \\// stays long enough to be read and can always be dismissed by hand.
+    \\setTimeout(() => { if (box.parentNode) box.remove(); }, dbNotice.ok ? 7000 : 20000);
+    \\};
+    \\if (document.body) place(); else document.addEventListener('DOMContentLoaded', place, { once: true });
+    \\}
     \\const refreshStylesheet = () => {
     \\const link = document.querySelector('link[rel="stylesheet"][href*="/_norsa.css"]');
     \\if (link) link.href = '/_norsa.css?rev=' + cssHash;
@@ -790,7 +969,12 @@ const hot_reload_client =
 /// `page_hash` of the markup it was rendered from, falling back to the end of
 /// the document when it has no head to hold them.
 fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64) ![]u8 {
-    const head = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}", .{ page_hash, hot_reload_client });
+    const notice = if (db_notice.len > 0)
+        try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{db_notice})
+    else
+        "";
+    defer if (notice.len > 0) allocator.free(notice);
+    const head = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}{s}", .{ page_hash, notice, hot_reload_client });
     defer allocator.free(head);
     if (std.mem.indexOf(u8, document, "</head>")) |index| {
         return std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ document[0..index], head, document[index..] });
@@ -824,6 +1008,50 @@ test "hot reload client is placed in the head and stays idempotent" {
     defer allocator.free(tail);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
+}
+
+test "database notices are escaped json" {
+    const allocator = std.testing.allocator;
+    const also = try dbNoticeJsonAlloc(allocator, false, "database \"x\" </script>\nnext");
+    defer allocator.free(also);
+
+    // The message can never close the script tag it travels in, and the parsed
+    // value is exactly what the database reported.
+    try std.testing.expect(std.mem.indexOf(u8, also, "</script") == null);
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, also, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings("database \"x\" </script> next", parsed.value.object.get("error").?.string);
+
+    const connected = try dbNoticeJsonAlloc(allocator, true, "postgres@127.0.0.1:5432/myapp");
+    defer allocator.free(connected);
+    try std.testing.expectEqualStrings(
+        "{\"ok\":true,\"info\":\"postgres@127.0.0.1:5432/myapp\"}",
+        connected,
+    );
+}
+
+test "the database notice is injected only when the project configures one" {
+    const allocator = std.testing.allocator;
+    const markup = "<html><head></head><body></body></html>";
+
+    const saved = db_notice;
+    defer db_notice = saved;
+
+    // No DB_* setting: the client carries no database data at all.
+    db_notice = "";
+    const quiet = try withHotReloadClientAlloc(allocator, markup, 1);
+    defer allocator.free(quiet);
+    try std.testing.expect(std.mem.indexOf(u8, quiet, "<script>window.__norsaDb = ") == null);
+
+    // Configured: the notice rides ahead of the client, in the head.
+    db_notice = "{\"ok\":false,\"error\":\"ConnectionRefused\"}";
+    const loud = try withHotReloadClientAlloc(allocator, markup, 1);
+    defer allocator.free(loud);
+    const notice = std.mem.indexOf(u8, loud, "<script>window.__norsaDb = {") orelse return error.TestUnexpectedResult;
+    const head_end = std.mem.indexOf(u8, loud, "</head>") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(notice < head_end);
+    try std.testing.expect(std.mem.indexOf(u8, loud, "\"ok\":false") != null);
+    try std.testing.expect(std.mem.indexOf(u8, loud, "norsa-db-notice") != null);
 }
 
 test "the runtime overlay reads the source map and joins lines for real" {
