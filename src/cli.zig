@@ -9,6 +9,7 @@ const Io = std.Io;
 const build_options = @import("build_options");
 const router = @import("router.zig");
 const styles = @import("styles.zig");
+const production = @import("production.zig");
 const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 const db = @import("db.zig");
@@ -28,6 +29,10 @@ const CliMode = enum {
     version,
     dev_help,
     dev,
+    build_help,
+    build,
+    serve_help,
+    serve,
     init_help,
     init,
 };
@@ -40,6 +45,14 @@ pub fn cliMode(args: []const []const u8) CliMode {
     if (std.mem.eql(u8, args[1], "dev")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .dev_help;
         return .dev;
+    }
+    if (std.mem.eql(u8, args[1], "build")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .build_help;
+        return .build;
+    }
+    if (std.mem.eql(u8, args[1], "serve")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .serve_help;
+        return .serve;
     }
     if (std.mem.eql(u8, args[1], "init")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .init_help;
@@ -263,6 +276,8 @@ fn printHelp() !void {
             "Usage: ns <command> [flags]\n" ++
             "\x1b[34mCommands:\x1b[0m\n" ++
             "  dev           Start the development server\n" ++
+            "  build         Build a production bundle into dist/\n" ++
+            "  serve         Serve the production bundle from dist/\n" ++
             "  init          Create a project in the current directory\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
@@ -278,6 +293,28 @@ fn printDevHelp() !void {
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
             "  --help, -h    Show help for the dev command\n",
+        .{},
+    );
+}
+
+fn printBuildHelp() !void {
+    std.debug.print(
+        "\x1b[32mBuild the production bundle into dist/.\x1b[0m\n" ++
+            "Usage: ns build [flags]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --no-minify   Keep the rendered HTML and CSS unminified\n" ++
+            "  --help, -h    Show help for the build command\n",
+        .{},
+    );
+}
+
+fn printServeHelp() !void {
+    std.debug.print(
+        "\x1b[32mServe the production bundle from dist/.\x1b[0m\n" ++
+            "Usage: ns serve [--port <port>]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
+            "  --help, -h    Show help for the serve command\n",
         .{},
     );
 }
@@ -321,6 +358,37 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return dev(init, cli_port);
+    }
+    if (std.mem.eql(u8, first_arg, "build")) {
+        var minify_output = true;
+        while (args_it.next()) |argument| {
+            if (std.mem.eql(u8, argument, "--no-minify")) {
+                minify_output = false;
+                continue;
+            }
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printBuildHelp();
+            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify]\n", .{argument});
+            std.process.exit(2);
+        }
+        return buildBundle(init, minify_output);
+    }
+    if (std.mem.eql(u8, first_arg, "serve")) {
+        var serve_args: std.ArrayList([]const u8) = .empty;
+        defer serve_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try serve_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printServeHelp();
+        }
+        const cli_port = parseDevPortArgs(serve_args.items) catch |err| {
+            switch (err) {
+                error.MissingPort => std.debug.print("Missing port value. Usage: ns serve [--port <port>]\n", .{}),
+                error.InvalidPort => std.debug.print("Invalid port. Use a number from 1 to 65535.\n", .{}),
+                error.DuplicatePortOption => std.debug.print("Specify the port only once.\n", .{}),
+                else => std.debug.print("Unknown serve option. Usage: ns serve [--port <port>]\n", .{}),
+            }
+            std.process.exit(2);
+        };
+        return serveBundle(init, cli_port);
     }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next();
@@ -383,6 +451,45 @@ fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
     defer file.close(io);
     try file.writeStreamingAll(io, contents);
     return true;
+}
+
+/// `ns build`: render the project into `dist/` and report what was written.
+fn buildBundle(init: std.process.Init, minify_output: bool) !void {
+    const report = production.build(init.io, std.heap.page_allocator, .{ .minify_output = minify_output }) catch |err| switch (err) {
+        error.NoPages => {
+            std.debug.print("\x1b[31mNo src/pages directory to build. Run ns build from a project root.\x1b[0m\n", .{});
+            std.process.exit(1);
+        },
+        else => {
+            std.debug.print("\x1b[31mBuild failed: {}\x1b[0m\n", .{err});
+            std.process.exit(1);
+        },
+    };
+
+    // `.env` is not served: production reads the environment, which is what a
+    // process manager sets. The file still configures the port for this CLI,
+    // exactly as it does for `ns dev`.
+    std.debug.print(
+        "Built \x1b[32m{d}\x1b[0m route(s) and \x1b[32m{d}\x1b[0m asset(s) into \x1b[34mdist/\x1b[0m — {d} B html, {d} B css{s}\n",
+        .{ report.routes, report.assets, report.html_bytes, report.css_bytes, if (minify_output) " (minified)" else "" },
+    );
+}
+
+/// `ns serve`: answer requests from the prebuilt `dist/` bundle.
+fn serveBundle(init: std.process.Init, cli_port: ?u16) !void {
+    const io = init.io;
+    const port = try resolvePort(init, io, cli_port);
+
+    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
+
+    production.serve(io, std.heap.page_allocator, port) catch |err| switch (err) {
+        error.NoDistBundle => {
+            std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
+            std.process.exit(1);
+        },
+        error.AddressInUse => reportPortInUse(port, port_owner.find(io, std.heap.page_allocator, port) catch null),
+        else => return err,
+    };
 }
 
 /// Names the process holding `port` (when it can be read) and stops the CLI.
@@ -1097,6 +1204,10 @@ test "dev help is scoped to the dev command" {
 }
 
 test "init command and help are recognized" {
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "build" }) == .build);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "build", "--help" }) == .build_help);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "serve" }) == .serve);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "serve", "--help" }) == .serve_help);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init" }) == .init);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init", "--help" }) == .init_help);
 }

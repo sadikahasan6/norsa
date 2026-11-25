@@ -10,6 +10,7 @@ const styles = @import("styles.zig");
 const diagnostic = @import("diagnostic.zig");
 const navigation = @import("navigation.zig");
 const template = @import("template.zig");
+const minify = @import("minify.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -103,4 +104,381 @@ fn productionDocumentAlloc(
     _ = status;
     const doc = try navigation.injectIntoDocumentAlloc(allocator, body);
     return doc;
+}
+
+// --- `ns build` -----------------------------------------------------------
+
+pub const BuildOptions = struct {
+    /// `false` for `ns build --no-minify`: dump the documents as rendered.
+    minify_output: bool = true,
+};
+
+pub const BuildReport = struct {
+    routes: usize = 0,
+    assets: usize = 0,
+    html_bytes: usize = 0,
+    css_bytes: usize = 0,
+};
+
+/// `ns build`: render every static route into `dist/`, minify it, generate the
+/// stylesheet there and copy only the `public/` files the output links to.
+/// Dynamic (`[slug]`) and protected (`+name`) routes are not rendered: they
+/// need a request to resolve, and `ns serve` answers them with the 404 page.
+pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !BuildReport {
+    const cwd = std.Io.Dir.cwd();
+    cwd.deleteTree(io, "dist") catch {};
+    try cwd.createDirPath(io, "dist");
+
+    // Every document written, so `public/` can be narrowed to what is linked.
+    var documents: std.ArrayList([]u8) = .empty;
+    defer {
+        for (documents.items) |document| allocator.free(document);
+        documents.deinit(allocator);
+    }
+
+    var pages = cwd.openDir(io, "src/pages", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return error.NoPages,
+        else => return err,
+    };
+    defer pages.close(io);
+
+    var targets: std.ArrayList([]u8) = .empty;
+    defer {
+        for (targets.items) |target| allocator.free(target);
+        targets.deinit(allocator);
+    }
+    var walker = try pages.walk(allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !std.mem.eql(u8, entry.basename, "page.nsn")) continue;
+        const directory = std.fs.path.dirname(entry.path) orelse "";
+        if (needsRequest(directory)) continue;
+        try targets.append(allocator, try routeTargetAlloc(allocator, directory));
+    }
+
+    var report = BuildReport{};
+    for (targets.items) |target| {
+        const rendered = (try renderRoute(io, allocator, target)) orelse continue;
+        defer allocator.free(rendered.body);
+        const document = try finalizeAlloc(allocator, rendered.body, options.minify_output);
+        errdefer allocator.free(document);
+        const path = try distPathAlloc(allocator, target);
+        defer allocator.free(path);
+        try writeDistFile(io, path, document);
+        try documents.append(allocator, document);
+        report.routes += 1;
+        report.html_bytes += document.len;
+    }
+
+    // The 404 document `ns serve` falls back to for anything not built.
+    const error_page = renderErrorPage(io, allocator) catch |err| switch (err) {
+        error.ErrorPageNotFound => try allocator.dupe(u8, "<!DOCTYPE html><title>Not Found</title><h1>404</h1>"),
+        else => return err,
+    };
+    defer allocator.free(error_page);
+    const not_found = try finalizeAlloc(allocator, error_page, options.minify_output);
+    defer allocator.free(not_found);
+    try writeDistFile(io, "dist/404.html", not_found);
+    try documents.append(allocator, try allocator.dupe(u8, not_found));
+
+    const generated = try stylesheet(io, allocator);
+    defer allocator.free(generated);
+    const css = if (options.minify_output) try minify.css(allocator, generated) else try allocator.dupe(u8, generated);
+    defer allocator.free(css);
+    try writeDistFile(io, "dist/_norsa.css", css);
+    report.css_bytes = css.len;
+
+    var public = cwd.openDir(io, "public", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return report,
+        else => return err,
+    };
+    defer public.close(io);
+    var assets = try public.walk(allocator);
+    defer assets.deinit();
+    while (try assets.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        const url = try std.fmt.allocPrint(allocator, "/{s}", .{entry.path});
+        defer allocator.free(url);
+        if (!isLinked(documents.items, css, url)) continue;
+
+        const contents = try public.readFileAlloc(io, entry.path, allocator, .limited(64 * 1024 * 1024));
+        defer allocator.free(contents);
+        const path = try std.fmt.allocPrint(allocator, "dist/{s}", .{entry.path});
+        defer allocator.free(path);
+        try writeDistFile(io, path, contents);
+        report.assets += 1;
+    }
+
+    return report;
+}
+
+/// True for a route that cannot be rendered without a request: a dynamic
+/// `[slug]` or auth protected `+name` directory anywhere in its path.
+fn needsRequest(directory: []const u8) bool {
+    var segments = std.mem.splitScalar(u8, directory, '/');
+    while (segments.next()) |segment| {
+        if (segment.len > 0 and (segment[0] == '[' or segment[0] == '+')) return true;
+    }
+    return false;
+}
+
+fn routeTargetAlloc(allocator: std.mem.Allocator, directory: []const u8) ![]u8 {
+    if (directory.len == 0) return allocator.dupe(u8, "/");
+    return std.fmt.allocPrint(allocator, "/{s}", .{directory});
+}
+
+fn distPathAlloc(allocator: std.mem.Allocator, target: []const u8) ![]u8 {
+    if (std.mem.eql(u8, target, "/")) return allocator.dupe(u8, "dist/index.html");
+    return std.fmt.allocPrint(allocator, "dist{s}/index.html", .{target});
+}
+
+fn writeDistFile(io: std.Io, path: []const u8, contents: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    if (std.fs.path.dirname(path)) |directory| try cwd.createDirPath(io, directory);
+    try cwd.writeFile(io, .{ .sub_path = path, .data = contents });
+}
+
+/// The production form of one document: the development source map removed,
+/// then every comment and every avoidable byte of whitespace gone. The inline
+/// scripts and `<style>` blocks are minified by `minify.html` itself.
+fn finalizeAlloc(allocator: std.mem.Allocator, document: []const u8, run_minify: bool) ![]u8 {
+    const stripped = try stripSourceMapAlloc(allocator, document);
+    if (!run_minify) return stripped;
+    defer allocator.free(stripped);
+    return minify.html(allocator, stripped);
+}
+
+/// Removes the `<script id="norsa-srcmap">` block the development error
+/// overlay reads. It names local files and lines, which a deployed page has no
+/// use for, so production ships neither the block nor its bytes.
+fn stripSourceMapAlloc(allocator: std.mem.Allocator, document: []const u8) ![]u8 {
+    const opening = "<script type=\"application/json\" id=\"norsa-srcmap\">";
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, document, cursor, opening)) |start| {
+        const close = std.mem.indexOfPos(u8, document, start, "</script>") orelse break;
+        try out.appendSlice(allocator, document[cursor..start]);
+        cursor = close + "</script>".len;
+    }
+    try out.appendSlice(allocator, document[cursor..]);
+    return out.toOwnedSlice(allocator);
+}
+
+/// True when one of `documents` or the stylesheet links to `url`. The byte after
+/// the match must end the reference, so `/logo` is not satisfied by
+/// `/logo-full.png`.
+fn isLinked(documents: []const []u8, css: []const u8, url: []const u8) bool {
+    for (documents) |document| {
+        if (references(document, url)) return true;
+    }
+    return references(css, url);
+}
+
+fn references(contents: []const u8, url: []const u8) bool {
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, contents, cursor, url)) |at| {
+        const end = at + url.len;
+        if (end == contents.len) return true;
+        switch (contents[end]) {
+            '"', '\'', '?', '#', ')', ' ', '>', ',', '\n', '\r', '\t' => return true,
+            else => cursor = end,
+        }
+    }
+    return false;
+}
+
+// --- `ns serve` -----------------------------------------------------------
+
+/// One file of the built bundle, ready to write: no per-request rendering, no
+/// per-request allocation and no disk read.
+const Asset = struct {
+    body: []const u8,
+    content_type: []const u8,
+    cache_control: []const u8,
+    status: std.http.Status = .ok,
+};
+
+const Bundle = std.StringHashMapUnmanaged(Asset);
+
+/// `ns serve`: load `dist/` into memory once and answer every request from it.
+/// The command does not read project sources, so a production server has no
+/// development-only paths at all.
+pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16) !void {
+    const cwd = std.Io.Dir.cwd();
+    var dist = cwd.openDir(io, "dist", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return error.NoDistBundle,
+        else => return err,
+    };
+    defer dist.close(io);
+
+    // The bundle lives for the whole process: its arena is never reset, which
+    // is what makes every response a plain write of bytes loaded at startup.
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const bundle_allocator = arena_state.allocator();
+
+    var bundle: Bundle = .empty;
+    var walker = try dist.walk(bundle_allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+
+        const url = try std.fmt.allocPrint(bundle_allocator, "/{s}", .{entry.path});
+        const asset = Asset{
+            .body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024)),
+            .content_type = contentType(entry.path),
+            .cache_control = if (isHtml(entry.path)) "no-cache" else "public, max-age=86400",
+            .status = if (std.mem.eql(u8, entry.path, "404.html")) .not_found else .ok,
+        };
+        try bundle.put(bundle_allocator, url, asset);
+
+        // `/about/index.html` also answers `/about` and `/about/`, so the
+        // lookup below stays a single hash map read.
+        if (std.mem.eql(u8, entry.basename, "index.html")) {
+            const directory = std.fs.path.dirname(entry.path) orelse "";
+            if (directory.len == 0) {
+                try bundle.put(bundle_allocator, "/", asset);
+            } else {
+                const bare = try std.fmt.allocPrint(bundle_allocator, "/{s}", .{directory});
+                try bundle.put(bundle_allocator, bare, asset);
+                try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}/", .{bare}), asset);
+            }
+        }
+    }
+
+    const not_found = bundle.get("/404.html") orelse Asset{
+        .body = "<!DOCTYPE html><title>Not Found</title><h1>404</h1>",
+        .content_type = "text/html; charset=utf-8",
+        .cache_control = "no-cache",
+        .status = .not_found,
+    };
+
+    const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
+        std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
+        return err;
+    };
+    var server = try address.listen(io, .{ .reuse_address = true });
+    defer server.deinit(io);
+
+    std.debug.print("\x1b[32mProduction\x1b[0m: serving dist/ at http://127.0.0.1:{d}/\n", .{port});
+
+    while (true) {
+        const stream = try server.accept(io);
+        const thread = std.Thread.spawn(.{}, serveAssetConnection, .{ io, stream, &bundle, not_found }) catch {
+            serveAssetConnection(io, stream, &bundle, not_found);
+            continue;
+        };
+        thread.detach();
+    }
+}
+
+fn serveAssetConnection(io: std.Io, stream: std.Io.net.Stream, bundle: *const Bundle, not_found: Asset) void {
+    defer stream.close(io);
+
+    // The writer holds a whole minified page plus its headers, so a response
+    // leaves in one write instead of a syscall per 4 KiB.
+    var reader_buf: [8192]u8 = undefined;
+    var writer_buf: [64 * 1024]u8 = undefined;
+    var reader_impl = stream.reader(io, &reader_buf);
+    var writer_impl = stream.writer(io, &writer_buf);
+    var http_server = std.http.Server.init(&reader_impl.interface, &writer_impl.interface);
+
+    while (true) {
+        var request = http_server.receiveHead() catch |err| {
+            if (err == error.HttpConnectionClosing) return;
+            return;
+        };
+        const persistent = request.head.keep_alive;
+        const asset = assetFor(bundle, request.head.target) orelse not_found;
+        request.respond(asset.body, .{
+            .status = asset.status,
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = asset.content_type },
+                .{ .name = "cache-control", .value = asset.cache_control },
+                .{ .name = "x-content-type-options", .value = "nosniff" },
+            },
+        }) catch return;
+        if (!persistent) return;
+    }
+}
+
+/// The bundle entry for a request target, or null when nothing was built for
+/// it. The aliases made at load time mean the query string is the only thing
+/// to strip here.
+fn assetFor(bundle: *const Bundle, target: []const u8) ?Asset {
+    const end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
+    return bundle.get(target[0..end]);
+}
+
+fn isHtml(path: []const u8) bool {
+    return std.mem.endsWith(u8, path, ".html");
+}
+
+fn contentType(path: []const u8) []const u8 {
+    const extension = std.fs.path.extension(path);
+    const table = [_]struct { extension: []const u8, type: []const u8 }{
+        .{ .extension = ".html", .type = "text/html; charset=utf-8" },
+        .{ .extension = ".css", .type = "text/css; charset=utf-8" },
+        .{ .extension = ".js", .type = "text/javascript; charset=utf-8" },
+        .{ .extension = ".mjs", .type = "text/javascript; charset=utf-8" },
+        .{ .extension = ".json", .type = "application/json; charset=utf-8" },
+        .{ .extension = ".svg", .type = "image/svg+xml" },
+        .{ .extension = ".png", .type = "image/png" },
+        .{ .extension = ".jpg", .type = "image/jpeg" },
+        .{ .extension = ".jpeg", .type = "image/jpeg" },
+        .{ .extension = ".webp", .type = "image/webp" },
+        .{ .extension = ".gif", .type = "image/gif" },
+        .{ .extension = ".ico", .type = "image/x-icon" },
+        .{ .extension = ".woff", .type = "font/woff" },
+        .{ .extension = ".woff2", .type = "font/woff2" },
+        .{ .extension = ".ttf", .type = "font/ttf" },
+        .{ .extension = ".txt", .type = "text/plain; charset=utf-8" },
+        .{ .extension = ".xml", .type = "application/xml; charset=utf-8" },
+        .{ .extension = ".wasm", .type = "application/wasm" },
+        .{ .extension = ".mp4", .type = "video/mp4" },
+        .{ .extension = ".pdf", .type = "application/pdf" },
+    };
+    for (table) |row| {
+        if (std.ascii.eqlIgnoreCase(extension, row.extension)) return row.type;
+    }
+    return "application/octet-stream";
+}
+
+test "only static route directories are built" {
+    try std.testing.expect(!needsRequest(""));
+    try std.testing.expect(!needsRequest("about/home"));
+    try std.testing.expect(needsRequest("products/[slug]"));
+    try std.testing.expect(needsRequest("+protected"));
+}
+
+test "routes map to their dist index document" {
+    const allocator = std.testing.allocator;
+    const root = try distPathAlloc(allocator, "/");
+    defer allocator.free(root);
+    try std.testing.expectEqualStrings("dist/index.html", root);
+
+    const nested = try distPathAlloc(allocator, "/about/home");
+    defer allocator.free(nested);
+    try std.testing.expectEqualStrings("dist/about/home/index.html", nested);
+}
+
+test "public assets count only when the output links to them" {
+    const documents = [_][]u8{
+        try std.testing.allocator.dupe(u8, "<link href=\"/favicon.svg\"><img src=\"/logo-full.png\">"),
+    };
+    defer std.testing.allocator.free(documents[0]);
+
+    try std.testing.expect(isLinked(&documents, "", "/favicon.svg"));
+    try std.testing.expect(!isLinked(&documents, "", "/logo"));
+    try std.testing.expect(!isLinked(&documents, "", "/unused.png"));
+}
+
+test "the development source map is stripped from a production document" {
+    const allocator = std.testing.allocator;
+    const document = "<head><script type=\"application/json\" id=\"norsa-srcmap\">{\"s\":[]}</script></head><body></body>";
+    const stripped = try stripSourceMapAlloc(allocator, document);
+    defer allocator.free(stripped);
+    try std.testing.expectEqualStrings("<head></head><body></body>", stripped);
 }
