@@ -11,6 +11,8 @@ const diagnostic = @import("diagnostic.zig");
 const navigation = @import("navigation.zig");
 const template = @import("template.zig");
 const minify = @import("minify.zig");
+const db = @import("db.zig");
+const auth = @import("auth.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -123,7 +125,7 @@ pub const BuildReport = struct {
 /// `ns build`: render every static route into `dist/`, minify it, generate the
 /// stylesheet there and copy only the `public/` files the output links to.
 /// Dynamic (`[slug]`) and protected (`+name`) routes are not rendered: they
-/// need a request to resolve, and `ns serve` answers them with the 404 page.
+/// need a request to resolve, and `ns serve` renders them per request.
 pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !BuildReport {
     const cwd = std.Io.Dir.cwd();
     cwd.deleteTree(io, "dist") catch {};
@@ -302,10 +304,17 @@ const Asset = struct {
 
 const Bundle = std.StringHashMapUnmanaged(Asset);
 
-/// `ns serve`: load `dist/` into memory once and answer every request from it.
-/// The command does not read project sources, so a production server has no
-/// development-only paths at all.
-pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16) !void {
+pub const ServeOptions = struct {
+    /// Render targets the build could not precompile (`[slug]`, `+protected`,
+    /// form actions, `/_norsa/query`) from the project sources at request time.
+    /// Static pages still come straight out of `dist/`.
+    dynamic: bool = true,
+};
+
+/// `ns serve`: load `dist/` into memory once and answer static requests from
+/// it. Only a target with no built file (a dynamic route, a form action, the
+/// `query()` endpoint) touches the project sources.
+pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: ServeOptions) !void {
     const cwd = std.Io.Dir.cwd();
     var dist = cwd.openDir(io, "dist", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return error.NoDistBundle,
@@ -355,6 +364,14 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16) !void {
         .status = .not_found,
     };
 
+    const context = ServeContext{
+        .io = io,
+        .allocator = allocator,
+        .bundle = &bundle,
+        .not_found = not_found,
+        .dynamic = options.dynamic,
+    };
+
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
         std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
         return err;
@@ -366,15 +383,31 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16) !void {
 
     while (true) {
         const stream = try server.accept(io);
-        const thread = std.Thread.spawn(.{}, serveAssetConnection, .{ io, stream, &bundle, not_found }) catch {
-            serveAssetConnection(io, stream, &bundle, not_found);
+        const thread = std.Thread.spawn(.{}, serveConnection, .{&context, stream}) catch {
+            serveConnection(&context, stream);
             continue;
         };
         thread.detach();
     }
 }
 
-fn serveAssetConnection(io: std.Io, stream: std.Io.net.Stream, bundle: *const Bundle, not_found: Asset) void {
+/// Everything one connection needs, shared by its thread.
+const ServeContext = struct {
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    bundle: *const Bundle,
+    not_found: Asset,
+    dynamic: bool,
+};
+
+fn serveConnection(context: *const ServeContext, stream: std.Io.net.Stream) void {
+    serveAssetConnection(context, stream) catch |err| {
+        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    };
+}
+
+fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream) !void {
+    const io = context.io;
     defer stream.close(io);
 
     // The writer holds a whole minified page plus its headers, so a response
@@ -388,20 +421,129 @@ fn serveAssetConnection(io: std.Io, stream: std.Io.net.Stream, bundle: *const Bu
     while (true) {
         var request = http_server.receiveHead() catch |err| {
             if (err == error.HttpConnectionClosing) return;
-            return;
+            return err;
         };
         const persistent = request.head.keep_alive;
-        const asset = assetFor(bundle, request.head.target) orelse not_found;
-        request.respond(asset.body, .{
-            .status = asset.status,
-            .extra_headers = &.{
-                .{ .name = "content-type", .value = asset.content_type },
-                .{ .name = "cache-control", .value = asset.cache_control },
-                .{ .name = "x-content-type-options", .value = "nosniff" },
-            },
-        }) catch return;
+
+        // A POST never matches a built file: form actions and the `query()`
+        // endpoint carry their intent in the query string or the body.
+        const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
+        if (built) |asset| {
+            try respondAsset(&request, asset);
+        } else if (context.dynamic) {
+            // A dynamic page can link a `public/` file no built page mentions,
+            // so the build could not copy it; serve it from the source folder.
+            if (!try respondPublicFile(context, &request)) try respondDynamic(context, &request);
+        } else {
+            try respondAsset(&request, context.not_found);
+        }
         if (!persistent) return;
     }
+}
+
+fn respondAsset(request: *std.http.Server.Request, asset: Asset) !void {
+    try request.respond(asset.body, .{
+        .status = asset.status,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = asset.content_type },
+            .{ .name = "cache-control", .value = asset.cache_control },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
+    });
+}
+
+/// Serves `public/<path>` for a GET/HEAD the bundle does not contain. Returns
+/// false when there is no such file, or for anything but a plain path.
+fn respondPublicFile(context: *const ServeContext, request: *std.http.Server.Request) !bool {
+    if (request.head.method != .GET and request.head.method != .HEAD) return false;
+    const end = std.mem.indexOfScalar(u8, request.head.target, '?') orelse request.head.target.len;
+    const path = request.head.target[0..end];
+    if (path.len < 2 or path[0] != '/') return false;
+    if (std.mem.indexOf(u8, path, "..") != null) return false;
+
+    const io = context.io;
+    const cwd = std.Io.Dir.cwd();
+    var public = cwd.openDir(io, "public", .{}) catch return false;
+    defer public.close(io);
+    const body = public.readFileAlloc(io, path[1..], context.allocator, .limited(64 * 1024 * 1024)) catch return false;
+    defer context.allocator.free(body);
+
+    try request.respond(body, .{
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = contentType(path) },
+            .{ .name = "cache-control", .value = "public, max-age=86400" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
+    });
+    return true;
+}
+
+/// Answers a request the bundle has no file for: the auth endpoints, the
+/// `query()` endpoint, form actions and dynamic (`[slug]`, `+protected`) routes.
+/// The page is rendered from the project sources, minified, and never cached,
+/// because it can embed the signed-in user.
+fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Request) !void {
+    const io = context.io;
+    const allocator = context.allocator;
+    const target = try allocator.dupe(u8, request.head.target);
+    defer allocator.free(target);
+
+    if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        try db.respondQueryRequest(io, allocator, request);
+        return;
+    }
+    if (try auth.handle(io, allocator, request, target)) return;
+
+    // The cookie must be read before the body: iterating headers is only valid
+    // while the request head is the reader's current state.
+    var token_buf: [128]u8 = undefined;
+    const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+
+    // Form actions put their fields in the body; read it so keep-alive can
+    // carry the next request on this connection.
+    var post_body: ?[]const u8 = null;
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        const declared = request.head.content_length orelse 0;
+        var body_buf: [16384]u8 = undefined;
+        const body_reader = request.readerExpectNone(&body_buf);
+        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(declared)), body_buf.len));
+        errdefer allocator.free(body);
+        try body_reader.readSliceAll(body);
+        post_body = body;
+    }
+    defer if (post_body) |body| allocator.free(body);
+
+    diagnostic.reset();
+    const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
+        // Project sources produce the error in `ns dev`; production must not
+        // leak them, so the client only sees the status.
+        std.debug.print("\x1b[31mrender {s}: {}\x1b[0m\n", .{ target, err });
+        try request.respond("Internal Server Error\n", .{
+            .status = .internal_server_error,
+            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+        });
+        return;
+    };
+    const page = resolved orelse {
+        try respondAsset(request, context.not_found);
+        return;
+    };
+    defer allocator.free(page.body);
+
+    diagnostic.recovered();
+    const document = try productionDocumentAlloc(allocator, page.body, page.status);
+    defer allocator.free(document);
+    const minified = try finalizeAlloc(allocator, document, true);
+    defer allocator.free(minified);
+
+    try request.respond(minified, .{
+        .status = page.status,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
+    });
 }
 
 /// The bundle entry for a request target, or null when nothing was built for

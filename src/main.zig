@@ -17,6 +17,7 @@ test {
     _ = @import("root.zig");
     _ = @import("cli.zig");
     _ = @import("production.zig");
+    _ = @import("db.zig");
     _ = @import("diagnostic.zig");
     _ = @import("router.zig");
     _ = @import("template.zig");

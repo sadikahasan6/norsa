@@ -1,4 +1,8 @@
-//! A minimal Postgres (frontend v3) client for `query(sql, params)` in dev.
+//! A minimal Postgres (frontend v3) client for `query(sql, params)`.
+//!
+//! Both `ns dev` and `ns serve` answer `POST /_norsa/query` through this
+//! module, so the database configured in `.env` is the one dynamic routes
+//! query in production too.
 //!
 //! It speaks the simple query protocol over plain TCP to `127.0.0.1:5432`
 //! (trust authentication, which is what `pg_hba.conf` uses for local TCP on
@@ -415,4 +419,108 @@ fn readI16(cursor: *usize, payload: []const u8) !i16 {
     const v = std.mem.readInt(i16, @as(*const [2]u8, @ptrCast(payload[cursor.*..].ptr)), .big);
     cursor.* += 2;
     return v;
+}
+
+// ---------------------------------------------------------------------------
+// `POST /_norsa/query`
+// ---------------------------------------------------------------------------
+
+/// The body of one `query(sql, params)` call from the browser.
+pub const QueryRequest = struct {
+    sql: []const u8,
+    params: ?[]const std.json.Value,
+};
+
+/// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
+/// `{"rows":[...]}`. Shared by the development and production servers so both
+/// use the same database settings and the same JSON shape.
+pub fn respondQueryRequest(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request) !void {
+    const declared = request.head.content_length orelse 0;
+    var body_buf: [16384]u8 = undefined;
+    const body_reader = request.readerExpectNone(&body_buf);
+    const body = try allocator.alloc(u8, @min(@as(usize, @intCast(declared)), body_buf.len));
+    defer allocator.free(body);
+    try body_reader.readSliceAll(body);
+
+    const parsed = std.json.parseFromSlice(QueryRequest, allocator, body, .{ .ignore_unknown_fields = true }) catch {
+        try request.respond("invalid query body\n", .{
+            .status = .bad_request,
+            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+        });
+        return;
+    };
+    defer parsed.deinit();
+
+    const params = if (parsed.value.params) |values| values else &[_]std.json.Value{};
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    var read_buf: [16384]u8 = undefined;
+    const result = pgQuery(io, arena_state.allocator(), parsed.value.sql, params, &read_buf) catch |err| {
+        const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
+        defer allocator.free(message);
+        try request.respond(message, .{
+            .status = .internal_server_error,
+            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+        });
+        return;
+    };
+
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"rows\":[");
+    for (result.rows, 0..) |row, row_index| {
+        if (row_index > 0) try out.append(allocator, ',');
+        try out.append(allocator, '{');
+        for (row, 0..) |cell, cell_index| {
+            if (cell_index > 0) try out.append(allocator, ',');
+            try appendJsonString(allocator, &out, result.cols[cell_index].name);
+            try out.append(allocator, ':');
+            switch (cell) {
+                .null => try out.appendSlice(allocator, "null"),
+                .boolean => try out.appendSlice(allocator, if (cell.boolean) "true" else "false"),
+                .integer => {
+                    var number_buf: [24]u8 = undefined;
+                    try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{}", .{cell.integer}));
+                },
+                .text => try appendJsonString(allocator, &out, cell.text),
+            }
+        }
+        try out.append(allocator, '}');
+    }
+    try out.appendSlice(allocator, "]}");
+
+    try request.respond(out.items, .{
+        .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
+    });
+}
+
+/// Appends `text` as a JSON string literal. Markup characters are escaped as
+/// `\uXXXX`, so a value can never terminate a surrounding script tag.
+fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !void {
+    try out.append(allocator, '"');
+    for (text) |c| {
+        switch (c) {
+            '"' => try out.appendSlice(allocator, "\\\""),
+            '\\' => try out.appendSlice(allocator, "\\\\"),
+            '\n' => try out.appendSlice(allocator, "\\n"),
+            '\r' => try out.appendSlice(allocator, "\\r"),
+            '\t' => try out.appendSlice(allocator, "\\t"),
+            '<', '>', '&' => {
+                var escaped: [6]u8 = undefined;
+                try out.appendSlice(allocator, try std.fmt.bufPrint(&escaped, "\\u{x:0>4}", .{c}));
+            },
+            else => if (c < 0x20) {
+                var escaped: [6]u8 = undefined;
+                try out.appendSlice(allocator, try std.fmt.bufPrint(&escaped, "\\u{x:0>4}", .{c}));
+            } else try out.append(allocator, c),
+        }
+    }
+    try out.append(allocator, '"');
+}
+
+test "query response strings are escaped as JSON" {
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+    try appendJsonString(std.testing.allocator, &out, "a\"b\\c\n</script><b>");
+    try std.testing.expectEqualStrings("\"a\\\"b\\\\c\\n\\u003c/script\\u003e\\u003cb\\u003e\"", out.items);
 }

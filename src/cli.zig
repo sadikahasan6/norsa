@@ -14,14 +14,8 @@ const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
-const bindings = @import("bindings.zig");
 
 const default_port: u16 = 8080;
-
-const QueryReq = struct {
-    sql: []const u8,
-    params: ?[]const std.json.Value,
-};
 
 const CliMode = enum {
     welcome,
@@ -475,14 +469,29 @@ fn buildBundle(init: std.process.Init, minify_output: bool) !void {
     );
 }
 
-/// `ns serve`: answer requests from the prebuilt `dist/` bundle.
+/// `ns serve`: answer static requests from `dist/` and dynamic ones from the
+/// project sources, with the database the same `.env` configures for `ns dev`.
 fn serveBundle(init: std.process.Init, cli_port: ?u16) !void {
     const io = init.io;
+    const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
+    const configured_db = try resolveDbSettings(init, io, allocator);
+    const settings = configured_db orelse defaultDbSettings();
+    db.initAddress(settings.host, settings.port, settings.database, settings.user, settings.password) catch |err| {
+        std.debug.print("\x1b[31mCould not use database {s}:{d}: {}\x1b[0m\n", .{ settings.host, settings.port, err });
+        return err;
+    };
+    // Only a project that configured a database gets its auth tables ensured,
+    // so serving a static site never requires a running Postgres.
+    if (configured_db != null) {
+        auth.ensureSchema(io, allocator) catch |err| {
+            std.debug.print("\x1b[31mauth schema: {}\x1b[0m\n", .{err});
+        };
+    }
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
 
-    production.serve(io, std.heap.page_allocator, port) catch |err| switch (err) {
+    production.serve(io, allocator, port, .{}) catch |err| switch (err) {
         error.NoDistBundle => {
             std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
             std.process.exit(1);
@@ -679,61 +688,10 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     if (try auth.handle(io, allocator, request, target)) return;
 
     // `POST /_norsa/query` is what the browser's `query(sql, params)` talks
-    // to: one round trip to Postgres, typed rows back as JSON.
+    // to: one round trip to Postgres, typed rows back as JSON. The production
+    // server answers it through the same function.
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
-        const gpa = allocator;
-        const len = request.head.content_length orelse 0;
-        var query_buf: [16384]u8 = undefined;
-        const body_reader = request.readerExpectNone(&query_buf);
-        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(len)), 16384));
-        defer allocator.free(body);
-        std.debug.print("query: reading {d} body bytes\n", .{body.len});
-        try body_reader.readSliceAll(body);
-        std.debug.print("query: read {d} bytes\n", .{body.len});
-        const parsed = try std.json.parseFromSlice(QueryReq, gpa, body, .{ .ignore_unknown_fields = true });
-        defer parsed.deinit();
-        const params_slice = if (parsed.value.params) |p| p else &[_]std.json.Value{};
-        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-        defer arena.deinit();
-        var rdbuf: [16384]u8 = undefined;
-        std.debug.print("query: sql={s}\n", .{parsed.value.sql});
-        const result = db.pgQuery(io, arena.allocator(), parsed.value.sql, params_slice, &rdbuf) catch |err| {
-            const msg = try std.fmt.allocPrint(gpa, "database error: {s}\n", .{@errorName(err)});
-            defer allocator.free(msg);
-            try request.respond(msg, .{
-                .status = .internal_server_error,
-                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-            });
-            return;
-        };
-        var out: std.ArrayList(u8) = .empty;
-        try out.appendSlice(gpa, "{\"rows\":[");
-        for (result.rows, 0..) |row, ri| {
-            if (ri > 0) try out.append(gpa, ',');
-            try out.append(gpa, '{');
-            for (row, 0..) |cell, ci| {
-                if (ci > 0) try out.append(gpa, ',');
-                try bindings.appendJsonString(allocator, &out, result.cols[ci].name);
-                try out.append(gpa, ':');
-                switch (cell) {
-                    .null => try out.appendSlice(gpa, "null"),
-                    .boolean => try out.appendSlice(gpa, if (cell.boolean) "true" else "false"),
-                    .integer => {
-                        var nb: [24]u8 = undefined;
-                        const text = try std.fmt.bufPrint(nb[0..], "{}", .{cell.integer});
-                        try out.appendSlice(gpa, text);
-                    },
-                    .text => try bindings.appendJsonString(allocator, &out, cell.text),
-                }
-            }
-            try out.append(gpa, '}');
-        }
-        try out.appendSlice(gpa, "]}");
-        const res_body = try out.toOwnedSlice(gpa);
-        defer allocator.free(res_body);
-        try request.respond(res_body, .{
-            .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
-        });
+        try db.respondQueryRequest(io, allocator, request);
         return;
     }
 
