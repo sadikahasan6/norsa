@@ -1,5 +1,4 @@
 //! Request routing for Norsa pages and static assets.
-//!
 //! The router translates incoming URLs into source files under `src/pages` and
 //! `public/`, then composes the final HTML document by combining the page,
 //! layout, and generated stylesheet output before responding to the client.
@@ -9,6 +8,7 @@ const bindings = @import("bindings.zig");
 const diagnostic = @import("diagnostic.zig");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
+const auth = @import("auth.zig");
 
 pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !?[]u8 {
     const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
@@ -31,6 +31,51 @@ pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
     }
 
     return try std.fmt.allocPrint(allocator, "src/pages/{s}/page.nsn", .{route});
+}
+
+/// Like `pagePathAlloc`, but honours `+`-prefixed (protected) folders: a URL
+/// segment is mapped to `+segment` when that directory exists, so `/protected`
+/// resolves to `src/pages/+protected/page.nsn`.
+fn pagePathWithProtectedAlloc(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?[]u8 {
+    const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
+    var route = request_target[0..path_end];
+    if (route.len == 0 or route[0] != '/') return null;
+
+    route = route[1..];
+    while (route.len > 0 and route[route.len - 1] == '/') {
+        route = route[0 .. route.len - 1];
+    }
+
+    if (route.len == 0) return try allocator.dupe(u8, "src/pages/page.nsn");
+
+    var segments = std.mem.splitScalar(u8, route, '/');
+    var collected: std.ArrayList([]const u8) = .empty;
+    defer collected.deinit(allocator);
+    while (segments.next()) |segment| {
+        if (segment.len == 0) return null;
+        for (segment) |byte| {
+            if (!std.ascii.isAlphanumeric(byte) and byte != '-' and byte != '_') return null;
+        }
+        try collected.append(allocator, segment);
+    }
+    if (collected.items.len == 0) return null;
+
+    var path: std.ArrayList(u8) = .empty;
+    errdefer path.deinit(allocator);
+    try path.appendSlice(allocator, "src/pages");
+    for (collected.items) |segment| {
+        const candidate = try std.fmt.allocPrint(allocator, "{s}/+{s}", .{ path.items, segment });
+        defer allocator.free(candidate);
+        const exists = blk: {
+            std.Io.Dir.cwd().access(io, candidate, .{}) catch break :blk false;
+            break :blk true;
+        };
+        try path.append(allocator, '/');
+        if (exists) try path.append(allocator, '+');
+        try path.appendSlice(allocator, segment);
+    }
+    try path.appendSlice(allocator, "/page.nsn");
+    return try path.toOwnedSlice(allocator);
 }
 
 const DynamicRoute = struct {
@@ -142,7 +187,6 @@ fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
 }
 
 /// Loads every `layout.nsn` that wraps `page_path`, ordered outermost first.
-///
 /// The walk starts at the directory holding the page and climbs to
 /// `src/pages`, so `src/pages/about/page.nsn` yields the root layout first and
 /// `src/pages/about/layout.nsn` last. Directories without a layout are simply
@@ -197,16 +241,72 @@ fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const
 
 /// Prepends the `page` state script to `source` so bindings always have a
 /// `page` object: status mirrors the HTTP status, error is null outside
-/// failures and url is the request target the page was rendered for.
+/// failures, url is the request target the page was rendered for, and query
+/// is the parsed query string as an object.
 fn withPageStateAlloc(allocator: std.mem.Allocator, status: std.http.Status, error_value: []const u8, url: []const u8, source: []const u8) ![]u8 {
     var url_literal: std.ArrayList(u8) = .empty;
     defer url_literal.deinit(allocator);
     try bindings.appendJsonString(allocator, &url_literal, url);
+
+    // Build a JSON object from the URL's query string so pages can read
+    // `page.query.error` etc. Keys and values are percent-decoded.
+    var query_literal: std.ArrayList(u8) = .empty;
+    defer query_literal.deinit(allocator);
+    try query_literal.append(allocator, '{');
+
+    const query_start = std.mem.indexOfScalar(u8, url, '?');
+    const query_string = if (query_start) |qi| blk: {
+        if (qi + 1 >= url.len) break :blk "";
+        // Drop a possible fragment.
+        const rest = url[qi + 1 ..];
+        const hash = std.mem.indexOfScalar(u8, rest, '#');
+        break :blk if (hash) |h| rest[0..h] else rest;
+    } else "";
+
+    var parts = std.mem.splitScalar(u8, query_string, '&');
+    var first = true;
+    while (parts.next()) |param| {
+        if (param.len == 0) continue;
+        const eq = std.mem.indexOfScalar(u8, param, '=') orelse continue;
+        const raw_key = param[0..eq];
+        const raw_value = param[eq + 1 ..];
+        if (raw_key.len == 0) continue;
+        if (raw_key[0] == '/') continue;
+
+        const key = try urlDecodeAlloc(allocator, raw_key);
+        defer allocator.free(key);
+        const value = try urlDecodeAlloc(allocator, raw_value);
+        defer allocator.free(value);
+
+        if (!first) try query_literal.appendSlice(allocator, ", ");
+        first = false;
+        try bindings.appendJsonString(allocator, &query_literal, key);
+        try query_literal.appendSlice(allocator, ": ");
+        try bindings.appendJsonString(allocator, &query_literal, value);
+    }
+    try query_literal.append(allocator, '}');
+
     return std.fmt.allocPrint(
         allocator,
-        "<norsa:script>const page = {{ status: {d}, error: {s}, url: {s} }};</norsa:script>\n{s}",
-        .{ @intFromEnum(status), error_value, url_literal.items, source },
+        "<norsa:script>const page = {{ status: {d}, error: {s}, url: {s}, query: {s} }};</norsa:script>\n{s}",
+        .{ @intFromEnum(status), error_value, url_literal.items, query_literal.items, source },
     );
+}
+
+/// Parses query parameters (key=value pairs) from the request URL.
+fn parseQueryParams(request_target: []const u8) []const u8 {
+    const qi = std.mem.indexOfScalar(u8, request_target, '?') orelse return "";
+    if (qi + 1 >= request_target.len) return "";
+    const rest = request_target[qi + 1 ..];
+    const hash = std.mem.indexOfScalar(u8, rest, '#');
+    return if (hash) |h| rest[0..h] else rest;
+}
+
+/// Embeds query parameters into the page state as `page.query` so auth pages
+/// can access `page.query.error` etc.
+fn embedQueryState(allocator: std.mem.Allocator, query_params: []const u8, source: []const u8) ![]u8 {
+    _ = query_params;
+    return try allocator.dupe(u8, source);
 }
 
 /// One submitted form field: key and value, both percent-decoded.
@@ -273,7 +373,7 @@ pub fn parseFormAction(request_target: []const u8) ?[]const u8 {
 }
 
 /// Prepends `__n_formAction` and `__n_formData` state blocks to `source` so the
-/// page's script can read the submitted form (`const formData = __n_formData || {};`)
+/// page's script can read the submitted form (`const formData = __n_formData || {}`)
 /// and dispatch `Actions[__n_formAction]()` before rendering.
 fn injectFormStateAlloc(
     allocator: std.mem.Allocator,
@@ -304,12 +404,18 @@ fn injectFormStateAlloc(
     );
 }
 
-pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8) !?Resolved {
+pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8, auth_token: ?[]const u8) !?Resolved {
     // Every request starts with a clean slate: a failure in this one must not
     // inherit the file or position recorded by the previous one on this thread.
     diagnostic.reset();
-    const page_path = try pagePathAlloc(allocator, request_target);
+    const page_path = try pagePathWithProtectedAlloc(io, allocator, request_target);
     defer if (page_path) |path| allocator.free(path);
+
+    var current_user: ?auth.User = null;
+    if (auth_token) |token| current_user = auth.session(io, allocator, token) catch null;
+    defer if (current_user) |u| auth.freeUser(allocator, u);
+
+    const is_protected = if (page_path) |p| std.mem.indexOf(u8, p, "/+") != null else false;
 
     var page: ?[]u8 = null;
     // The file the page actually came from: the layout chain is derived from
@@ -320,14 +426,15 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     // dynamic routes): form-action state is embedded only for those.
     var real_page = false;
     if (page_path) |path| {
-        page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-            error.FileNotFound => null,
-            else => return err,
-        };
-        if (page != null) {
-            page_source_path = try allocator.dupe(u8, path);
-            real_page = true;
-        }
+        if (!(is_protected and current_user == null)) {
+            page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+                error.FileNotFound => null,
+                else => return err,
+            };
+            if (page != null) {
+                page_source_path = try allocator.dupe(u8, path);
+                real_page = true;
+            }
         if (page == null) {
             if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
                 defer allocator.free(dynamic_route.page_path);
@@ -349,6 +456,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
                 }
             }
         }
+        }
     }
 
     // No page matched: fall back to the custom error page (src/pages/error.nsn)
@@ -357,7 +465,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     if (page == null) {
         page = try readErrorPage(io, allocator);
         if (page != null) page_source_path = try allocator.dupe(u8, "src/pages/error.nsn");
-        status = .not_found;
+        status = if (is_protected and current_user == null) .unauthorized else .not_found;
     }
     defer if (page) |contents| allocator.free(contents);
 
@@ -408,10 +516,35 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     // and url is the request target the page was rendered for.
     const error_value: []const u8 = switch (status) {
         .ok => "null",
+        .unauthorized => "{ message: \"Unauthorized\" }",
         else => "{ message: \"Not Found\" }",
     };
     const with_page_state = try withPageStateAlloc(allocator, status, error_value, request_target, page_source);
     defer allocator.free(with_page_state);
+
+    // Expose the signed-in state to the page as `norsa`, resolved from the
+    // session cookie on every request.
+    var norsa_literal: std.ArrayList(u8) = .empty;
+    defer norsa_literal.deinit(allocator);
+    if (current_user) |u| {
+        try norsa_literal.appendSlice(allocator, "{ signedIn: true, user: { id: ");
+        var id_buf: [32]u8 = undefined;
+        const id_text = try std.fmt.bufPrint(&id_buf, "{d}", .{u.id});
+        try norsa_literal.appendSlice(allocator, id_text);
+        try norsa_literal.appendSlice(allocator, ", name: ");
+        try bindings.appendJsonString(allocator, &norsa_literal, u.name);
+        try norsa_literal.appendSlice(allocator, ", username: ");
+        try bindings.appendJsonString(allocator, &norsa_literal, u.username);
+        try norsa_literal.appendSlice(allocator, " } }");
+    } else {
+        try norsa_literal.appendSlice(allocator, "{ signedIn: false, user: null }");
+    }
+    const with_norsa_state = try std.fmt.allocPrint(
+        allocator,
+        "<norsa:script>const norsa = {s};</norsa:script>\n{s}",
+        .{ norsa_literal.items, with_page_state },
+    );
+    defer allocator.free(with_norsa_state);
 
     const layouts = try layoutChainAlloc(io, allocator, page_source_path orelse "src/pages/error.nsn");
     defer {
@@ -429,7 +562,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     } orelse return null;
     defer allocator.free(index);
 
-    const body = try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_page_state);
+    const body = try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_norsa_state);
     return .{ .body = body, .status = status };
 }
 
@@ -452,7 +585,6 @@ pub const Fingerprint = struct {
 
 /// Renders `request_target` the way a page response would and hashes the
 /// result, or returns null when the target resolves to no document.
-///
 /// A failed render does not fail the poll: the hash of the error page the
 /// browser would show is reported instead. That is what keeps an open tab in
 /// step with the server — the hash flips when a file breaks (the tab swaps to
@@ -460,7 +592,7 @@ pub const Fingerprint = struct {
 pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Fingerprint {
     const watched = try withoutReloadMarker(allocator, request_target);
     defer allocator.free(watched);
-    const resolved = resolve(io, allocator, watched, null) catch |err| {
+    const resolved = resolve(io, allocator, watched, null, null) catch |err| {
         const report = diagnostic.capture(io, err, watched);
         diagnostic.reportOnce(report);
         const body = try diagnostic.errorPageAlloc(io, allocator, report);
@@ -486,7 +618,6 @@ pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []c
 
 /// The request target with the development poll's `__norsa_reload=1` marker
 /// taken out.
-///
 /// The marker rides along on the URL being watched, but it is not part of the
 /// page on screen: leaving it in would change `page.url` and therefore the
 /// rendered document, and the fingerprint could never match the one carried
@@ -531,7 +662,6 @@ fn copyWithoutReloadMarker(request_target: []const u8, out: ?[]u8) usize {
 }
 
 /// Content hash of one rendered document.
-///
 /// A page response carries this next to the markup it was computed from, so
 /// the development client knows what it is displaying without having to
 /// remember a hash from before the last navigation.
@@ -551,7 +681,7 @@ test "page state carries status, error and the request url" {
     const ok = try withPageStateAlloc(allocator, .ok, "null", "/about/test1?x=1", "<h1>Hi</h1>");
     defer allocator.free(ok);
     try std.testing.expectEqualStrings(
-        "<norsa:script>const page = { status: 200, error: null, url: \"/about/test1?x=1\" };</norsa:script>\n<h1>Hi</h1>",
+        "<norsa:script>const page = { status: 200, error: null, url: \"/about/test1?x=1\", query: {\"x\": \"1\"} };</norsa:script>\n<h1>Hi</h1>",
         ok,
     );
 

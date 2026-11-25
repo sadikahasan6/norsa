@@ -12,6 +12,7 @@ const styles = @import("styles.zig");
 const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 const db = @import("db.zig");
+const auth = @import("auth.zig");
 const bindings = @import("bindings.zig");
 
 const default_port: u16 = 8080;
@@ -427,6 +428,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         return err;
     };
     if (configured != null) db_notice = try dbNoticeAlloc(io, allocator, db_settings);
+    auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -566,6 +568,9 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     const target = try allocator.dupe(u8, request.head.target);
     defer allocator.free(target);
 
+    // Auth routes (signup/signin/signout/me) are handled by auth.zig.
+    if (try auth.handle(io, allocator, request, target)) return;
+
     // `POST /_norsa/query` is what the browser's `query(sql, params)` talks
     // to: one round trip to Postgres, typed rows back as JSON.
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
@@ -641,7 +646,10 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         post_body_buf = body;
     }
 
-    const resolved = router.resolve(io, allocator, target, post_body) catch |err| {
+    var token_buf: [128]u8 = undefined;
+    const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+
+    const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
         return respondRenderFailure(io, request, err);
     };
     if (resolved) |resolved_page| {

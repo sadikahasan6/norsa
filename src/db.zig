@@ -105,6 +105,9 @@ pub fn pgQuery(
                 try rows.append(gpa, row);
             },
             'C' => {}, // CommandComplete
+            'I' => {}, // EmptyQueryResponse
+            'N' => {}, // NoticeResponse
+            'S' => {}, // ParameterStatus
             'Z' => break, // ReadyForQuery
             'E' => {
                 const detail = pgErrorText(msg[5..]);
@@ -394,7 +397,7 @@ fn intToBuf(v: i64, buf: []u8) []u8 {
     while (n > 0) {
         i -= 1;
         buf[i] = '0' + @as(u8, @intCast(@mod(n, 10)));
-        n = @divExact(n, 10);
+        n = n / 10;
     }
     if (v < 0) { i -= 1; buf[i] = '-'; }
     return buf[i..];
