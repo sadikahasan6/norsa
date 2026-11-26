@@ -282,6 +282,15 @@ fn cellInteger(cell: db.PgCell) ?i64 {
 
 const prefix = "/_norsa/auth/";
 
+/// How the server should read the transport of an incoming request.
+pub const Transport = struct {
+    /// Trust `x-forwarded-proto`. Off by default because the header is written
+    /// by the client: with no TLS proxy in front, any caller could decide that
+    /// its own session cookie is marked `Secure`. A deployment that really sits
+    /// behind a TLS-terminating proxy opts in with `TRUST_PROXY_PROTO=1`.
+    trust_proxy_proto: bool = false,
+};
+
 /// Answers `/_norsa/auth/...`. Returns false for every other target so the
 /// caller can keep routing.
 pub fn handle(
@@ -289,6 +298,7 @@ pub fn handle(
     allocator: std.mem.Allocator,
     request: *std.http.Server.Request,
     target: []const u8,
+    transport: Transport,
 ) !bool {
     const path_end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
     const path = target[0..path_end];
@@ -299,7 +309,7 @@ pub fn handle(
     // valid while the request head is the reader's current state.
     var token_buf: [128]u8 = undefined;
     const current_token = readCookie(request, cookie_name, &token_buf);
-    const secure = isSecureRequest(request);
+    const secure = isSecureRequest(request, transport);
 
     if (std.mem.eql(u8, action, "me")) {
         if (current_token) |value| {
@@ -423,21 +433,27 @@ fn redirectTo(
     return true;
 }
 
-/// True when the browser reached this server over HTTPS, either directly or
-/// through a proxy that said so in `x-forwarded-proto`. Cookies only carry the
-/// `Secure` flag then, so plain-HTTP local development keeps working while a
-/// deployed page never sends its session over an unencrypted hop.
+/// True when the request arrived over HTTPS, judged only from what the
+/// deployment allows. This server speaks plain HTTP, so the answer comes from
+/// `x-forwarded-proto` — and only when `transport.trust_proxy_proto` says that
+/// header may be believed.
 ///
 /// Must be called before the body reader is created: it walks the headers.
-pub fn isSecureRequest(request: *const std.http.Server.Request) bool {
+pub fn isSecureRequest(request: *const std.http.Server.Request, transport: Transport) bool {
+    if (!transport.trust_proxy_proto) return false;
     var headers = request.iterateHeaders();
     while (headers.next()) |header| {
         if (!std.ascii.eqlIgnoreCase(header.name, "x-forwarded-proto")) continue;
-        const value = std.mem.trim(u8, header.value, " \t");
-        const first = std.mem.sliceTo(value, ',');
-        return std.ascii.eqlIgnoreCase(std.mem.trim(u8, first, " \t"), "https");
+        return protoHeaderIsHttps(header.value);
     }
     return false;
+}
+
+/// The left-most value of `x-forwarded-proto` is the scheme the client used;
+/// each proxy appends its own hop after it.
+fn protoHeaderIsHttps(value: []const u8) bool {
+    const first = std.mem.sliceTo(value, ',');
+    return std.ascii.eqlIgnoreCase(std.mem.trim(u8, first, " \t"), "https");
 }
 
 fn setCookieAlloc(allocator: std.mem.Allocator, token: []const u8, secure: bool) ![]u8 {
@@ -585,6 +601,15 @@ test "session cookies carry Secure only over https" {
         "norsa_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
         cleared,
     );
+}
+
+test "x-forwarded-proto is read as the client's own hop" {
+    try std.testing.expect(protoHeaderIsHttps("https"));
+    try std.testing.expect(protoHeaderIsHttps("HTTPS"));
+    try std.testing.expect(protoHeaderIsHttps(" https , http"));
+    try std.testing.expect(!protoHeaderIsHttps("http"));
+    try std.testing.expect(!protoHeaderIsHttps("http, https"));
+    try std.testing.expect(!protoHeaderIsHttps(""));
 }
 
 test "url encoding round-trips a message" {

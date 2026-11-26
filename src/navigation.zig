@@ -120,15 +120,15 @@ pub const runtime_js =
     \\const code = el.textContent;
     \\if (!code) continue;
     \\try { (0, eval)(code); } catch (err) {
+    \\// The engine reports no position inside evaluated text, only the eval
+    \\// call site. In development the parse is repeated in a worker, whose
+    \\// error carries the line and column the overlay maps back to a file;
+    \\// nothing is reloaded — a reload would only parse the same text again
+    \\// and lose scroll and open state on every save.
+    \\if (err instanceof SyntaxError && typeof window.__norsaShowParseError === 'function') {
+    \\window.__norsaShowParseError(err, code);
+    \\} else {
     \\logError(err);
-    \\// A parse error only carries the position the overlay maps back to a
-    \\// file when it reaches the window as an uncaught error, which is what
-    \\// a fresh load produces. The page cannot run without this script, so
-    \\// in development the document is reloaded once: the reloaded page
-    \\// reports the error against the served HTML and the overlay points at
-    \\// the exact line. Production keeps the console-only behaviour.
-    \\if (err instanceof SyntaxError && typeof window.__norsaShowError === 'function') {
-    \\setTimeout(() => location.reload(), 0);
     \\}
     \\}
     \\}
@@ -293,6 +293,9 @@ test "navigation runtime exposes the client side hooks" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "nav: (target, replace)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "refresh: () => navigate(location.href, 'refresh', null)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "document.startViewTransition") != null);
+    // a parse error is reported in place; it must never reload the document
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__norsaShowParseError") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "location.reload") == null);
     // the script element must never be terminated early by its own source
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "</") == null);
 }

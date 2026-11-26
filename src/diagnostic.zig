@@ -156,6 +156,80 @@ pub fn hintMissingComponent(name: []const u8) void {
     where.hint.set(text);
 }
 
+/// `no file matching "Name.nsn" under the folder nsnsrc names`.
+pub fn hintMissingComponentAt(name: []const u8, location: []const u8) void {
+    var buffer: [400]u8 = undefined;
+    const text = std.fmt.bufPrint(&buffer, "no file matching \"{s}.nsn\" under nsnsrc=\"{s}\"", .{ name, location }) catch {
+        where.hint.set("nsnsrc names no component file");
+        return;
+    };
+    where.hint.set(text);
+}
+
+/// `Header.nsn is ambiguous: two files share the name; pick one with nsnsrc`.
+/// The suggestion is the folder of the first candidate, written the way a tag
+/// would take it (`/components/one`).
+pub fn hintDuplicateComponent(name: []const u8, first: []const u8, second: []const u8, extra: usize) void {
+    const directory = std.fs.path.dirname(first) orelse first;
+    const suggestion = if (std.mem.startsWith(u8, directory, "src/")) directory["src/".len..] else directory;
+
+    var buffer: [400]u8 = undefined;
+    const text: ?[]u8 = blk: {
+        if (extra > 0) {
+            break :blk std.fmt.bufPrint(
+                &buffer,
+                "{s}.nsn is ambiguous: {s}, {s} and {d} more — add nsnsrc=\"/{s}\" to <{s} /> to choose one",
+                .{ name, first, second, extra, suggestion, name },
+            ) catch null;
+        }
+        break :blk std.fmt.bufPrint(
+            &buffer,
+            "{s}.nsn is ambiguous: {s} and {s} — add nsnsrc=\"/{s}\" to <{s} /> to choose one",
+            .{ name, first, second, suggestion, name },
+        ) catch null;
+    };
+
+    if (text) |hint| {
+        where.hint.set(hint);
+        return;
+    }
+    var fallback: [200]u8 = undefined;
+    const short = std.fmt.bufPrint(
+        &fallback,
+        "{s}.nsn matches more than one file — add nsnsrc=\"/folder\" to <{s} /> to choose one",
+        .{ name, name },
+    ) catch {
+        where.hint.set("this component name matches more than one file; add nsnsrc to the tag");
+        return;
+    };
+    where.hint.set(short);
+}
+
+/// `<div> is opened here and never closed`, or with a closer, the element the
+/// closer interrupted.
+pub fn hintUnclosedTag(name: []const u8, closer: []const u8) void {
+    var buffer: [400]u8 = undefined;
+    const text: ?[]u8 = if (closer.len > 0)
+        std.fmt.bufPrint(&buffer, "<{s}> is still open when </{s}> closes", .{ name, closer }) catch null
+    else
+        std.fmt.bufPrint(&buffer, "<{s}> is opened here and never closed", .{name}) catch null;
+    if (text) |hint| {
+        where.hint.set(hint);
+        return;
+    }
+    where.hint.set("an HTML element is opened and never closed");
+}
+
+/// `</div> has no matching <div>`.
+pub fn hintUnmatchedClose(name: []const u8) void {
+    var buffer: [400]u8 = undefined;
+    const text = std.fmt.bufPrint(&buffer, "</{s}> has no matching <{s}> above it", .{ name, name }) catch {
+        where.hint.set("a closing tag has no opening tag above it");
+        return;
+    };
+    where.hint.set(text);
+}
+
 /// One error, explained for a human.
 pub const Message = struct {
     /// Short headline for the page.
@@ -173,6 +247,10 @@ pub fn describe(err: anyerror) Message {
             .title = "Component not found",
             .guidance = "A component tag has no matching template. Component names are file names without the extension and match case-insensitively, so <SideBar /> needs Sidebar.nsn somewhere under src/ (but not under src/pages).",
         },
+        error.DuplicateComponent => .{
+            .title = "A component name matches more than one file",
+            .guidance = "Two files under src/ share this component's name, so the tag is ambiguous. Add nsnsrc to the tag to pick one, for example <Header nsnsrc=\"/components/one\" />. The value is the folder holding the file (a leading /, ./ or src/ is optional) or the file itself.",
+        },
         error.UnclosedComponent => .{
             .title = "A component tag is never closed",
             .guidance = "Give the component a matching </Name> closing tag, or write it self closing as <Name />.",
@@ -180,6 +258,14 @@ pub fn describe(err: anyerror) Message {
         error.ComponentNestingTooDeep => .{
             .title = "Components are nested too deeply",
             .guidance = "More than 64 levels of nesting usually means a component includes itself. Check for that cycle.",
+        },
+        error.UnclosedHtmlTag => .{
+            .title = "An HTML element is never closed",
+            .guidance = "Close it with the matching end tag. Void elements such as <img>, <br>, <input>, <hr> and <meta> need none, and <p>, <li>, <td>, <tr> and <option> may omit theirs.",
+        },
+        error.UnmatchedHtmlClose => .{
+            .title = "A closing tag has no opening tag",
+            .guidance = "A </tag> appears without a matching <tag> before it. Remove it, or open the element first. A tag opened in one {#if} branch and closed in another is also caught here.",
         },
         error.UnclosedBinding => .{
             .title = "A binding is never closed",

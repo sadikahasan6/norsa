@@ -247,6 +247,27 @@ fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings)
     return dbNoticeJsonAlloc(allocator, failure == null, failure orelse where);
 }
 
+/// `true` for the usual ways of writing "on" (`1`, `true`, `yes`, `on`,
+/// case-insensitively); everything else, an unset variable included, is `false`.
+fn truthySetting(value: []const u8) bool {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n\"'");
+    const on = [_][]const u8{ "1", "true", "yes", "on" };
+    for (on) |spelling| {
+        if (std.ascii.eqlIgnoreCase(trimmed, spelling)) return true;
+    }
+    return false;
+}
+
+/// Whether `x-forwarded-proto` may be trusted when deciding the session
+/// cookie's `Secure` flag. Off unless the deployment opts in with
+/// `TRUST_PROXY_PROTO=1`, because the header is written by the client: without
+/// a TLS proxy in front, any caller could otherwise decide that its own cookie
+/// is `Secure` and lose its session on the next plain-HTTP request.
+fn resolveTrustProxyProto(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !bool {
+    const value = (try envSetting(init, io, allocator, "TRUST_PROXY_PROTO")) orelse return false;
+    return truthySetting(value);
+}
+
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     if (cli_port) |port| return port;
 
@@ -309,7 +330,11 @@ fn printServeHelp() !void {
             "Usage: ns serve [--port <port>]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
-            "  --help, -h    Show help for the serve command\n",
+            "  --help, -h    Show help for the serve command\n" ++
+            "\x1b[34mEnvironment:\x1b[0m\n" ++
+            "  TRUST_PROXY_PROTO=1   Trust `x-forwarded-proto: https`, so session cookies are\n" ++
+            "                        marked Secure. Set it only when a TLS proxy sits in front\n" ++
+            "                        of this server; it is off by default.\n",
         .{},
     );
 }
@@ -415,6 +440,11 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_USERNAME=postgres
         \\# DB_PASSWORD=
         \\
+        \\# Set this to 1 only when a TLS proxy terminates HTTPS in front of
+        \\# `ns serve`, so session cookies are marked Secure from
+        \\# x-forwarded-proto. Leave it unset otherwise.
+        \\# TRUST_PROXY_PROTO=1
+        \\
     ;
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
@@ -490,9 +520,16 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16) !void {
         };
     }
 
-    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
+    // Only an explicit opt-in lets a client's `x-forwarded-proto` mark the
+    // session cookie Secure; see `resolveTrustProxyProto`.
+    const trust_proxy_proto = try resolveTrustProxyProto(init, io, allocator);
 
-    production.serve(io, allocator, port, .{}) catch |err| switch (err) {
+    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
+    if (trust_proxy_proto) {
+        std.debug.print("Trusting \x1b[33mx-forwarded-proto\x1b[0m for cookie security (TRUST_PROXY_PROTO is set).\n", .{});
+    }
+
+    production.serve(io, allocator, port, .{ .trust_proxy_proto = trust_proxy_proto }) catch |err| switch (err) {
         error.NoDistBundle => {
             std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
             std.process.exit(1);
@@ -688,7 +725,9 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     defer allocator.free(target);
 
     // Auth routes (signup/signin/signout/me) are handled by auth.zig.
-    if (try auth.handle(io, allocator, request, target)) return;
+    // Development serves plain HTTP on loopback, so no transport header is
+    // trusted; cookies never carry `Secure` here.
+    if (try auth.handle(io, allocator, request, target, .{})) return;
 
     // `POST /_norsa/query` is what the browser's `query(sql, params)` talks
     // to: one round trip to Postgres, typed rows back as JSON. The production
@@ -926,6 +965,42 @@ const hot_reload_client =
     \\stackDbNotice();
     \\};
     \\window.__norsaShowError = (reason) => showRuntimeError(typeof reason === 'string' ? reason : explain(reason));
+    \\// A syntax error thrown by evaluated script text carries no position inside
+    \\// that text: the engine reports the eval call site instead. Parsing the
+    \\// same text again inside a worker does report line and column, which map
+    \\// back through the source map, so the card can name the file and line
+    \\// without reloading the document. A worker exists only on this path, and
+    \\// `if(false){…}` keeps the check from running the page code.
+    \\window.__norsaShowParseError = (err, code) => {
+    \\const message = err && err.message ? String(err.message) : String(err);
+    \\const plain = () => showRuntimeError('SyntaxError: ' + message + '\n\nThe page script could not be parsed. Fix the unbalanced brace, bracket, quote or comma and save: the page updates without reloading.');
+    \\let url;
+    \\try {
+    \\url = URL.createObjectURL(new Blob(['if(false){\n' + code + '\n}\npostMessage("parsed");'], { type: 'text/javascript' }));
+    \\} catch (e) { plain(); return; }
+    \\let settled = false;
+    \\let worker;
+    \\const finish = () => {
+    \\if (settled) return true;
+    \\settled = true;
+    \\try { if (worker) worker.terminate(); } catch (e) {}
+    \\URL.revokeObjectURL(url);
+    \\return false;
+    \\};
+    \\try { worker = new Worker(url); } catch (e) { finish(); plain(); return; }
+    \\worker.onmessage = () => { if (finish()) return; plain(); };
+    \\worker.onerror = (event) => {
+    \\if (finish()) return;
+    \\const text = String(event.message || message).replace(/^Uncaught /, '');
+    \\const line = (event.lineno | 0) - 1;
+    \\const col = event.colno | 0;
+    \\const loc = line > 0 ? locate(line - 1) : null;
+    \\if (loc) showRuntimeError(describe(text, loc, col));
+    \\else if (line > 0) showRuntimeError(text + '\n\npage script:' + line + ':' + col);
+    \\else plain();
+    \\};
+    \\setTimeout(() => { if (!finish()) plain(); }, 5000);
+    \\};
     \\window.addEventListener('error', (event) => {
     \\const message = String(event.message || 'Uncaught error');
     \\const source = String(event.filename || '');
@@ -1075,6 +1150,8 @@ test "hot reload client is placed in the head and stays idempotent" {
     try std.testing.expect(std.mem.indexOf(u8, document, "window.Norsa.refresh") != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "location.reload()") != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "__norsa_reload=1") != null);
+    // Parse errors are located in place; only the poll's last resort reloads.
+    try std.testing.expect(std.mem.indexOf(u8, document, "__norsaShowParseError") != null);
 
     // The tag carries the hash of the markup beside it, so a navigation
     // brings its own baseline instead of leaving the poller to compare
@@ -1184,6 +1261,17 @@ test "help command shows help" {
 
 test "version command is recognized" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "version" }) == .version);
+}
+
+test "only explicit on-values enable the proxy header" {
+    try std.testing.expect(truthySetting("1"));
+    try std.testing.expect(truthySetting("true"));
+    try std.testing.expect(truthySetting(" YES "));
+    try std.testing.expect(truthySetting("On"));
+    try std.testing.expect(!truthySetting("0"));
+    try std.testing.expect(!truthySetting("false"));
+    try std.testing.expect(!truthySetting(""));
+    try std.testing.expect(!truthySetting("https"));
 }
 
 test "parse port accepts default values" {

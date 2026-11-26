@@ -318,6 +318,11 @@ pub const ServeOptions = struct {
     /// request, is dropped instead of holding its thread forever. 0 disables
     /// the deadline.
     timeout_seconds: u32 = 30,
+    /// Believe `x-forwarded-proto` when deciding whether a session cookie is
+    /// `Secure`. Off by default: the header comes from the client, so only a
+    /// deployment behind a TLS-terminating proxy may turn it on (the CLI reads
+    /// `TRUST_PROXY_PROTO`).
+    trust_proxy_proto: bool = false,
 };
 
 /// `ns serve`: load `dist/` into memory once and answer static requests from
@@ -387,6 +392,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: Serve
         .dynamic = options.dynamic,
         .max_request_bytes = options.max_request_bytes,
         .timeout_seconds = options.timeout_seconds,
+        .trust_proxy_proto = options.trust_proxy_proto,
     };
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
@@ -417,6 +423,7 @@ const ServeContext = struct {
     dynamic: bool,
     max_request_bytes: usize,
     timeout_seconds: u32,
+    trust_proxy_proto: bool,
 };
 
 /// Ends a connection whose client goes quiet or that takes longer than the
@@ -602,7 +609,9 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         try db.respondQueryRequest(io, allocator, request, context.max_request_bytes);
         return;
     }
-    if (try auth.handle(io, allocator, request, target)) return;
+    if (try auth.handle(io, allocator, request, target, .{
+        .trust_proxy_proto = context.trust_proxy_proto,
+    })) return;
 
     // The cookie must be read before the body: iterating headers is only valid
     // while the request head is the reader's current state.

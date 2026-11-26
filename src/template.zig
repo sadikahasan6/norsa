@@ -152,7 +152,11 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // into the file it was written in. The page's own file is the document
     // root the router recorded; without one (a bare compose) there is nothing
     // to name and the page's segments are simply left out.
+    // The page's own markup has to balance; an unclosed element would be
+    // repaired silently by the browser otherwise.
     const page_file = diagnostic.rootFile();
+    try validateMarkup(page_extracted.source, page_file);
+
     const page_prefix = pageStatePrefix(page);
     var page_segments: std.ArrayList(ScriptSeg) = .empty;
     defer freeSegments(allocator, &page_segments);
@@ -200,6 +204,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         defer allocator.free(extracted.source);
         defer allocator.free(extracted.script);
         defer allocator.free(extracted.blocks);
+        try validateMarkup(extracted.source, layout.path);
         if (extracted.script.len == 0) continue;
         // Lines already in the buffer sit above this layout's own, so its
         // segments start counting from the next line the body will use.
@@ -618,7 +623,171 @@ fn matchingComponentClose(allocator: std.mem.Allocator, source: []const u8, tag:
     return null;
 }
 
-fn readComponentTemplateAlloc(io: std.Io, allocator: std.mem.Allocator, component_name: []const u8) !?ComponentTemplate {
+// --- markup validation -----------------------------------------------------
+
+/// Elements that never take a closing tag.
+const void_elements = [_][]const u8{
+    "area", "base", "br",   "col", "embed", "hr",  "img",   "input",
+    "link", "meta", "param", "source", "track", "wbr",
+};
+
+/// Elements whose end tag HTML lets the author omit. They are not tracked, so
+/// markup the browser accepts is never reported as a mistake.
+const optional_end_elements = [_][]const u8{
+    "html",  "head", "body",   "p",   "li",   "dt",  "dd",
+    "tr",    "td",   "th",     "thead", "tbody", "tfoot",
+    "option", "optgroup", "colgroup", "caption", "rt", "rp",
+};
+
+fn listed(list: []const []const u8, name: []const u8) bool {
+    for (list) |candidate| {
+        if (std.ascii.eqlIgnoreCase(candidate, name)) return true;
+    }
+    return false;
+}
+
+fn tagNameByte(byte: u8) bool {
+    return std.ascii.isAlphanumeric(byte) or byte == '-' or byte == ':' or byte == '_' or byte == '.';
+}
+
+/// Checks that every element a whole source file opens is closed again.
+///
+/// Without this a missing `</div>` renders as markup the browser silently
+/// repairs, so the mistake only shows up later as a broken layout. Void
+/// elements (`<img>`, `<br>`, …), the elements whose end tag HTML lets you omit
+/// (`<p>`, `<li>`, `<td>`, …) and component tags (uppercase names, which
+/// component expansion reports on itself) are not tracked.
+///
+/// Only whole files are checked — a page, a layout, a component — never a slice
+/// of one: a tag written inside `{#if}` still appears in file order, so what
+/// matters is whether the file as a whole balances.
+fn validateMarkup(source: []const u8, file: []const u8) !void {
+    const Entry = struct { name: []const u8, at: usize };
+    var stack: [128]Entry = undefined;
+    var depth: usize = 0;
+
+    var cursor: usize = 0;
+    while (std.mem.indexOfScalarPos(u8, source, cursor, '<')) |open| {
+        if (std.mem.startsWith(u8, source[open..], "<!--")) {
+            const close = std.mem.indexOfPos(u8, source, open + 4, "-->") orelse return;
+            cursor = close + 3;
+            continue;
+        }
+        if (open + 1 >= source.len) return;
+        const marker = source[open + 1];
+
+        if (marker == '!' or marker == '?') {
+            const end = std.mem.indexOfScalarPos(u8, source, open, '>') orelse return;
+            cursor = end + 1;
+            continue;
+        }
+
+        if (marker == '/') {
+            var name_end = open + 2;
+            while (name_end < source.len and tagNameByte(source[name_end])) name_end += 1;
+            const name = source[open + 2 .. name_end];
+            const end = std.mem.indexOfScalarPos(u8, source, name_end, '>') orelse return;
+            cursor = end + 1;
+            if (name.len == 0 or std.ascii.isUpper(name[0])) continue;
+            if (listed(&optional_end_elements, name) or listed(&void_elements, name)) continue;
+
+            var match: ?usize = null;
+            var index = depth;
+            while (index > 0) {
+                index -= 1;
+                if (std.ascii.eqlIgnoreCase(stack[index].name, name)) {
+                    match = index;
+                    break;
+                }
+            }
+            const at = match orelse {
+                diagnostic.setFile(file);
+                diagnostic.at(source, open);
+                diagnostic.hintUnmatchedClose(name);
+                return error.UnmatchedHtmlClose;
+            };
+            // An element opened above the one this closer matches is the
+            // mistake: `<div><span></div>` is missing `</span>`.
+            if (at + 1 != depth) {
+                const unclosed = stack[at + 1];
+                diagnostic.setFile(file);
+                diagnostic.at(source, unclosed.at);
+                diagnostic.hintUnclosedTag(unclosed.name, name);
+                return error.UnclosedHtmlTag;
+            }
+            depth -= 1;
+            continue;
+        }
+
+        if (!std.ascii.isAlphabetic(marker)) {
+            cursor = open + 1;
+            continue;
+        }
+
+        var name_end = open + 1;
+        while (name_end < source.len and tagNameByte(source[name_end])) name_end += 1;
+        const name = source[open + 1 .. name_end];
+        const tag_end = bindings.findTagEnd(source, name_end) orelse return;
+        var last = tag_end;
+        while (last > name_end and std.ascii.isWhitespace(source[last - 1])) last -= 1;
+        const self_closing = last > name_end and source[last - 1] == '/';
+        cursor = tag_end + 1;
+
+        if (self_closing or std.ascii.isUpper(name[0])) continue;
+        if (listed(&optional_end_elements, name) or listed(&void_elements, name)) continue;
+        if (std.ascii.eqlIgnoreCase(name, "script") or std.ascii.eqlIgnoreCase(name, "style")) {
+            // Raw text: skip to this element's own closing tag, so markup
+            // written inside a string literal is not read as the document.
+            cursor = skipRawText(source, cursor, name) orelse return;
+            continue;
+        }
+        if (depth < stack.len) {
+            stack[depth] = .{ .name = name, .at = open };
+            depth += 1;
+        }
+    }
+
+    if (depth > 0) {
+        const unclosed = stack[depth - 1];
+        diagnostic.setFile(file);
+        diagnostic.at(source, unclosed.at);
+        diagnostic.hintUnclosedTag(unclosed.name, "");
+        return error.UnclosedHtmlTag;
+    }
+}
+
+/// The index just past `</name>` inside a raw-text element, or null when the
+/// element is never closed (the file is then left to the browser).
+fn skipRawText(source: []const u8, from: usize, name: []const u8) ?usize {
+    var cursor = from;
+    while (std.mem.indexOfScalarPos(u8, source, cursor, '<')) |open| {
+        const name_start = open + 2;
+        if (open + 1 < source.len and source[open + 1] == '/' and
+            name_start + name.len <= source.len and
+            std.ascii.eqlIgnoreCase(source[name_start .. name_start + name.len], name))
+        {
+            const end = std.mem.indexOfScalarPos(u8, source, name_start + name.len, '>') orelse return null;
+            return end + 1;
+        }
+        cursor = open + 1;
+    }
+    return null;
+}
+
+/// Reads the template for `component_name`, optionally from the location its
+/// `nsnsrc` names.
+///
+/// Component names are file names without the extension and match
+/// case-insensitively. When several files share the name, the tag has to say
+/// which one it means: guessing would make a page depend on directory walk
+/// order, so `error.DuplicateComponent` is reported with both candidates in the
+/// hint, and `nsnsrc` on the tag picks one.
+fn readComponentTemplateAlloc(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    component_name: []const u8,
+    location: ?[]const u8,
+) !?ComponentTemplate {
     const filename = try std.fmt.allocPrint(allocator, "{s}.nsn", .{component_name});
     defer allocator.free(filename);
 
@@ -630,15 +799,119 @@ fn readComponentTemplateAlloc(io: std.Io, allocator: std.mem.Allocator, componen
 
     var walker = try src_dir.walk(allocator);
     defer walker.deinit();
+
+    // The first candidate, then the second one (only named in the report), then
+    // a count of the rest so the hint stays short on a large project.
+    var chosen: ?[]u8 = null;
+    var other: ?[]u8 = null;
+    var extra: usize = 0;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or std.mem.startsWith(u8, entry.path, "pages/")) continue;
         if (!std.ascii.eqlIgnoreCase(entry.basename, filename)) continue;
-        const path = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
-        errdefer allocator.free(path);
-        const contents = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024));
-        return .{ .path = path, .contents = contents };
+        if (location) |wanted| {
+            if (!pathMatchesLocation(entry.path, wanted)) continue;
+        }
+        if (chosen == null) {
+            chosen = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
+        } else if (other == null) {
+            other = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
+        } else {
+            extra += 1;
+        }
+    }
+
+    const path = chosen orelse return null;
+    if (other) |second| {
+        // `hintDuplicateComponent` copies what it keeps, so both paths can be
+        // released right after it.
+        diagnostic.hintDuplicateComponent(component_name, path, second, extra);
+        allocator.free(path);
+        allocator.free(second);
+        return error.DuplicateComponent;
+    }
+
+    const contents = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+        // Gone between the walk and the read: treat it like any other missing
+        // component instead of reporting a file-system failure.
+        error.FileNotFound => {
+            allocator.free(path);
+            return null;
+        },
+        else => {
+            allocator.free(path);
+            return err;
+        },
+    };
+    return .{ .path = path, .contents = contents };
+}
+
+/// True when the `src/`-relative path of a candidate (`components/one/Header.nsn`)
+/// is the one `nsnsrc` names. The value may be the folder or the file itself and
+/// is written with or without a leading `/`, `./` or `src/`, so
+/// `nsnsrc="/components/one"` and `nsnsrc="src/components/one/Header.nsn"`
+/// select the same file. Matching ignores case, like the component name does.
+fn pathMatchesLocation(component_path: []const u8, location: []const u8) bool {
+    var wanted = std.mem.trim(u8, location, " \t\r\n");
+    while (true) {
+        if (std.mem.startsWith(u8, wanted, "./")) {
+            wanted = wanted[2..];
+            continue;
+        }
+        if (std.mem.startsWith(u8, wanted, "src/")) {
+            wanted = wanted["src/".len..];
+            continue;
+        }
+        if (wanted.len > 0 and wanted[0] == '/') {
+            wanted = wanted[1..];
+            continue;
+        }
+        break;
+    }
+    while (wanted.len > 1 and wanted[wanted.len - 1] == '/') wanted = wanted[0 .. wanted.len - 1];
+    if (wanted.len == 0) return false;
+
+    if (std.ascii.eqlIgnoreCase(wanted, component_path)) return true;
+    const directory = std.fs.path.dirname(component_path) orelse "";
+    return std.ascii.eqlIgnoreCase(wanted, directory);
+}
+
+/// The `nsnsrc` value on a component tag, when it has one.
+fn componentLocation(attrs: []const bindings.Attribute) ?[]const u8 {
+    for (attrs) |attr| {
+        if (!std.ascii.eqlIgnoreCase(attr.name, "nsnsrc")) continue;
+        const value = attr.value orelse continue;
+        const trimmed = std.mem.trim(u8, value, " \t\r\n");
+        if (trimmed.len > 0) return trimmed;
     }
     return null;
+}
+
+/// The tag's raw attribute text without every `nsnsrc`. The directive picks a
+/// file, so it must not be forwarded into the component's markup as if it were
+/// a real HTML attribute.
+fn withoutLocationAttrAlloc(
+    allocator: std.mem.Allocator,
+    attrs: []const u8,
+    parsed: []const bindings.Attribute,
+) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    var cursor: usize = 0;
+    var removed = false;
+    for (parsed) |attr| {
+        if (!std.ascii.eqlIgnoreCase(attr.name, "nsnsrc")) continue;
+        try out.appendSlice(allocator, attrs[cursor..attr.span_start]);
+        cursor = attr.span_end;
+        removed = true;
+    }
+    if (!removed) return allocator.dupe(u8, attrs);
+
+    try out.appendSlice(allocator, attrs[cursor..]);
+    const trimmed = std.mem.trim(u8, out.items, " \t\r\n");
+    const result = try allocator.dupe(u8, trimmed);
+    out.deinit(allocator);
+    return result;
 }
 
 /// A component template together with the file it was read from, so the
@@ -695,10 +968,28 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, component_scripts, component_segments, component_id);
         defer allocator.free(expanded_children);
 
-        const template = (try readComponentTemplateAlloc(io, allocator, tag.name)) orelse {
+        // `nsnsrc` chooses which file a component name refers to when several
+        // share it. It is a resolution directive, so it is consumed here and
+        // never reaches the rendered markup.
+        const parsed_attrs = try bindings.parseAttributes(allocator, tag.attrs, 0, tag.attrs.len);
+        defer allocator.free(parsed_attrs);
+        const location = componentLocation(parsed_attrs);
+        const remaining_attrs = try withoutLocationAttrAlloc(allocator, tag.attrs, parsed_attrs);
+        defer allocator.free(remaining_attrs);
+
+        const template = readComponentTemplateAlloc(io, allocator, tag.name, location) catch |err| {
+            // A duplicate name is reported at the tag that is ambiguous.
             diagnostic.setFile(file);
             diagnostic.at(source, open);
-            diagnostic.hintMissingComponent(tag.name);
+            return err;
+        } orelse {
+            diagnostic.setFile(file);
+            diagnostic.at(source, open);
+            if (location) |wanted| {
+                diagnostic.hintMissingComponentAt(tag.name, wanted);
+            } else {
+                diagnostic.hintMissingComponent(tag.name);
+            }
             return error.ComponentNotFound;
         };
         defer allocator.free(template.path);
@@ -707,6 +998,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         defer allocator.free(component.source);
         defer allocator.free(component.script);
         defer allocator.free(component.blocks);
+        try validateMarkup(component.source, template.path);
         const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, component_scripts, component_segments, component_id);
         defer allocator.free(expanded_template);
         var rendered = try replaceAllSlotsAlloc(allocator, expanded_template, expanded_children);
@@ -714,7 +1006,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         var forwarded_attrs: ?[]u8 = null;
         if (component.script.len > 0) {
             component_id.* += 1;
-            const prepared = try prepareComponentAlloc(allocator, rendered, component.script, tag.attrs, component_id.*);
+            const prepared = try prepareComponentAlloc(allocator, rendered, component.script, remaining_attrs, component_id.*);
             allocator.free(rendered);
             rendered = prepared.markup;
             forwarded_attrs = prepared.forwarded_attrs;
@@ -747,8 +1039,8 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             try component_scripts.append(allocator, '\n');
             allocator.free(prepared.javascript);
         }
-        if (tag.attrs.len > 0) {
-            const attrs = forwarded_attrs orelse try allocator.dupe(u8, tag.attrs);
+        if (remaining_attrs.len > 0) {
+            const attrs = forwarded_attrs orelse try allocator.dupe(u8, remaining_attrs);
             const merged = try mergeAttributesAlloc(allocator, rendered, attrs);
             allocator.free(rendered);
             rendered = merged;
@@ -1398,6 +1690,72 @@ test "component close matching handles nested same-name components" {
     const closing = (try matchingComponentClose(std.testing.allocator, source, outer)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("<Button>inner</Button>outer", source[outer.end..closing.start]);
     try std.testing.expectEqual(source.len, closing.end);
+}
+
+test "nsnsrc picks a component location and is stripped from the markup" {
+    const allocator = std.testing.allocator;
+    const attrs = "nsnsrc=\"/components/one\" class=\"chip\"";
+    const parsed = try bindings.parseAttributes(allocator, attrs, 0, attrs.len);
+    defer allocator.free(parsed);
+
+    try std.testing.expectEqualStrings("/components/one", componentLocation(parsed).?);
+
+    const stripped = try withoutLocationAttrAlloc(allocator, attrs, parsed);
+    defer allocator.free(stripped);
+    try std.testing.expectEqualStrings("class=\"chip\"", stripped);
+
+    // A tag without the directive forwards its attributes untouched.
+    const plain = "class=\"chip\" data-x=\"1\"";
+    const plain_parsed = try bindings.parseAttributes(allocator, plain, 0, plain.len);
+    defer allocator.free(plain_parsed);
+    const kept = try withoutLocationAttrAlloc(allocator, plain, plain_parsed);
+    defer allocator.free(kept);
+    try std.testing.expectEqualStrings(plain, kept);
+}
+
+test "a component location names a folder or its file" {
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "/components/one"));
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "./components/one"));
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "src/components/one"));
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "components/one/Header.nsn"));
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "Components/One"));
+    try std.testing.expect(pathMatchesLocation("components/one/Header.nsn", "components/one/"));
+
+    try std.testing.expect(!pathMatchesLocation("components/one/Header.nsn", "components/two"));
+    try std.testing.expect(!pathMatchesLocation("components/one/Header.nsn", "components"));
+    try std.testing.expect(!pathMatchesLocation("Header.nsn", "/"));
+}
+
+test "balanced markup passes validation" {
+    const cases = [_][]const u8{
+        "<div><p>x</p></div>",
+        "<img src=\"a.png\"><br><input type=\"text\">",
+        "<ul><li>a<li>b</ul>",
+        "<div title=\"a>b\">x</div>",
+        "<script>var html = '<div>';</script>",
+        "<div>{#if open}<span>x</span>{/if}</div>",
+        "<Card><div>x</div></Card>",
+        "<!-- <div> -->",
+        "<div>{value}</div>",
+    };
+    for (cases) |source| {
+        try validateMarkup(source, "src/pages/test/page.nsn");
+    }
+}
+
+test "markup validation reports elements that are never closed" {
+    const file = "src/pages/test/page.nsn";
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<div>hello\n", file));
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<section><div>x</div>", file));
+    // The inner element is the one left open when the outer one closes.
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<div><span>x</div>", file));
+}
+
+test "markup validation reports a closer without an opener" {
+    try std.testing.expectError(
+        error.UnmatchedHtmlClose,
+        validateMarkup("<div></div></span>", "src/pages/test/page.nsn"),
+    );
 }
 
 test "component slots replace every insertion point" {
