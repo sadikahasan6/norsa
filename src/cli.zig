@@ -14,6 +14,7 @@ const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
+const request_body = @import("body.zig");
 
 const default_port: u16 = 8080;
 
@@ -545,6 +546,8 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     };
     if (configured != null) db_notice = try dbNoticeAlloc(io, allocator, db_settings);
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
+    // Only the `query()` statements written in the project sources may run.
+    db.loadProjectStatements(io, allocator) catch |err| std.debug.print("query allowlist: {}\n", .{err});
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -691,7 +694,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // to: one round trip to Postgres, typed rows back as JSON. The production
     // server answers it through the same function.
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
-        try db.respondQueryRequest(io, allocator, request);
+        try db.respondQueryRequest(io, allocator, request, db.default_max_request_bytes);
         return;
     }
 
@@ -702,11 +705,16 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     var post_body_buf: ?[]u8 = null;
     defer if (post_body_buf) |buf| allocator.free(buf);
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
-        const len = request.head.content_length orelse 0;
-        var body_buf: [16384]u8 = undefined;
-        const body_reader = request.readerExpectNone(&body_buf);
-        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(len)), 16384));
-        try body_reader.readSliceAll(body);
+        const body = request_body.readAlloc(allocator, request, db.default_max_request_bytes) catch |err| switch (err) {
+            error.BodyTooLarge => {
+                try request.respond("Request body too large\n", .{
+                    .status = .payload_too_large,
+                    .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+                });
+                return;
+            },
+            else => return err,
+        };
         post_body = body;
         post_body_buf = body;
     }

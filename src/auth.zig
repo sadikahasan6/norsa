@@ -20,10 +20,14 @@
 
 const std = @import("std");
 const db = @import("db.zig");
+const request_body = @import("body.zig");
 
 pub const cookie_name = "norsa_session";
 const session_days = 30;
 const min_password_len = 8;
+
+/// The largest sign-in/sign-up form body accepted; a bigger one is a 413.
+const max_body_bytes = 16 * 1024;
 
 /// Argon2id cost. `m` is kibibytes, so 64 MiB per hash: slow enough to be a
 /// real password hash, fast enough for a development server.
@@ -291,10 +295,11 @@ pub fn handle(
     if (!std.mem.startsWith(u8, path, prefix)) return false;
     const action = path[prefix.len..];
 
-    // Read the cookie before the body: `iterateHeaders` is only valid while the
-    // request head is the reader's current state.
+    // Read the cookie and the scheme before the body: `iterateHeaders` is only
+    // valid while the request head is the reader's current state.
     var token_buf: [128]u8 = undefined;
     const current_token = readCookie(request, cookie_name, &token_buf);
+    const secure = isSecureRequest(request);
 
     if (std.mem.eql(u8, action, "me")) {
         if (current_token) |value| {
@@ -330,7 +335,16 @@ pub fn handle(
         return true;
     }
 
-    const body = try readBody(allocator, request);
+    const body = readBody(allocator, request) catch |err| switch (err) {
+        error.BodyTooLarge => {
+            try request.respond("Request body too large\n", .{
+                .status = .payload_too_large,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return true;
+        },
+        else => return err,
+    };
     defer allocator.free(body);
 
     var arena_state = std.heap.ArenaAllocator.init(allocator);
@@ -339,7 +353,7 @@ pub fn handle(
 
     if (std.mem.eql(u8, action, "signout")) {
         if (current_token) |value| signOut(io, arena, value) catch {};
-        return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator));
+        return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure));
     }
 
     const username = try formValueAlloc(arena, body, "username") orelse "";
@@ -364,7 +378,7 @@ pub fn handle(
         return true;
     };
 
-    const cookie = try setCookieAlloc(allocator, opened.token);
+    const cookie = try setCookieAlloc(allocator, opened.token, secure);
     return redirectTo(request, allocator, "/protected", cookie);
 }
 
@@ -409,19 +423,41 @@ fn redirectTo(
     return true;
 }
 
-fn setCookieAlloc(allocator: std.mem.Allocator, token: []const u8) ![]u8 {
+/// True when the browser reached this server over HTTPS, either directly or
+/// through a proxy that said so in `x-forwarded-proto`. Cookies only carry the
+/// `Secure` flag then, so plain-HTTP local development keeps working while a
+/// deployed page never sends its session over an unencrypted hop.
+///
+/// Must be called before the body reader is created: it walks the headers.
+pub fn isSecureRequest(request: *const std.http.Server.Request) bool {
+    var headers = request.iterateHeaders();
+    while (headers.next()) |header| {
+        if (!std.ascii.eqlIgnoreCase(header.name, "x-forwarded-proto")) continue;
+        const value = std.mem.trim(u8, header.value, " \t");
+        const first = std.mem.sliceTo(value, ',');
+        return std.ascii.eqlIgnoreCase(std.mem.trim(u8, first, " \t"), "https");
+    }
+    return false;
+}
+
+fn setCookieAlloc(allocator: std.mem.Allocator, token: []const u8, secure: bool) ![]u8 {
     return std.fmt.allocPrint(
         allocator,
-        "{s}={s}; Path=/; HttpOnly; SameSite=Lax; Max-Age={d}",
-        .{ cookie_name, token, session_days * 24 * 60 * 60 },
+        "{s}={s}; Path=/; HttpOnly; {s}SameSite=Lax; Max-Age={d}",
+        .{
+            cookie_name,
+            token,
+            if (secure) "Secure; " else "",
+            session_days * 24 * 60 * 60,
+        },
     );
 }
 
-fn clearCookieAlloc(allocator: std.mem.Allocator) ![]u8 {
+fn clearCookieAlloc(allocator: std.mem.Allocator, secure: bool) ![]u8 {
     return std.fmt.allocPrint(
         allocator,
-        "{s}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0",
-        .{cookie_name},
+        "{s}=; Path=/; HttpOnly; {s}SameSite=Lax; Max-Age=0",
+        .{ cookie_name, if (secure) "Secure; " else "" },
     );
 }
 
@@ -445,13 +481,7 @@ pub fn readCookie(request: *const std.http.Server.Request, name: []const u8, buf
 }
 
 fn readBody(allocator: std.mem.Allocator, request: *std.http.Server.Request) ![]u8 {
-    const declared = request.head.content_length orelse 0;
-    var body_buf: [16384]u8 = undefined;
-    const reader = request.readerExpectNone(&body_buf);
-    const body = try allocator.alloc(u8, @min(@as(usize, @intCast(declared)), body_buf.len));
-    errdefer allocator.free(body);
-    try reader.readSliceAll(body);
-    return body;
+    return request_body.readAlloc(allocator, request, max_body_bytes);
 }
 
 fn formValueAlloc(allocator: std.mem.Allocator, body: []const u8, key: []const u8) !?[]u8 {
@@ -532,6 +562,29 @@ test "password hashes verify and reject the wrong password" {
     try std.testing.expect(std.mem.startsWith(u8, hash, "argon2id$"));
     try std.testing.expect(try verifyPassword(std.testing.io, std.testing.allocator, "correct horse", hash));
     try std.testing.expect(!try verifyPassword(std.testing.io, std.testing.allocator, "wrong", hash));
+}
+
+test "session cookies carry Secure only over https" {
+    const plain = try setCookieAlloc(std.testing.allocator, "abc", false);
+    defer std.testing.allocator.free(plain);
+    try std.testing.expectEqualStrings(
+        "norsa_session=abc; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000",
+        plain,
+    );
+
+    const tls = try setCookieAlloc(std.testing.allocator, "abc", true);
+    defer std.testing.allocator.free(tls);
+    try std.testing.expectEqualStrings(
+        "norsa_session=abc; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000",
+        tls,
+    );
+
+    const cleared = try clearCookieAlloc(std.testing.allocator, true);
+    defer std.testing.allocator.free(cleared);
+    try std.testing.expectEqualStrings(
+        "norsa_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+        cleared,
+    );
 }
 
 test "url encoding round-trips a message" {

@@ -276,9 +276,12 @@ pub const runtime_js =
     \\// `formData()` is the fields submitted to a form action, or an empty
     \\// object on a plain page load, so a page can read it without guarding.
     \\globalThis.formData = () => __n_formData;
-    \\// `query(sql, params)` talks to the dev server's `POST /_norsa/query`,
+    \\// `query(sql, params)` talks to the server's `POST /_norsa/query`,
     \\// which runs the SQL against Postgres and returns `{ rows }`. Synchronous
-    \\// so a Norsa script can use its result like an ordinary value.
+    \\// so a Norsa script can use its result like an ordinary value. Only
+    \\// statements written literally in this project's sources are accepted:
+    \\// the server holds that allowlist, so a value must arrive as a
+    \\// `$1`-style parameter instead of being pasted into the SQL.
     \\globalThis.query = (sql, params) => {
     \\const request = new XMLHttpRequest();
     \\request.open('POST', '/_norsa/query', false);

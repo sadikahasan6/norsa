@@ -13,6 +13,7 @@ const template = @import("template.zig");
 const minify = @import("minify.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
+const request_body = @import("body.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -309,6 +310,14 @@ pub const ServeOptions = struct {
     /// form actions, `/_norsa/query`) from the project sources at request time.
     /// Static pages still come straight out of `dist/`.
     dynamic: bool = true,
+    /// Largest request body accepted. A bigger one is answered with 413 before
+    /// a byte of it is read.
+    max_request_bytes: usize = 1024 * 1024,
+    /// Deadline for one request on a connection, in seconds. A client that
+    /// opens a socket and then stops talking, or that never finishes its
+    /// request, is dropped instead of holding its thread forever. 0 disables
+    /// the deadline.
+    timeout_seconds: u32 = 30,
 };
 
 /// `ns serve`: load `dist/` into memory once and answer static requests from
@@ -357,6 +366,12 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: Serve
         }
     }
 
+    // The statements the browser's `query()` may run are the ones written in
+    // the project sources; the endpoint refuses anything else.
+    db.loadProjectStatements(io, allocator) catch |err| {
+        std.debug.print("\x1b[31mquery allowlist: {}\x1b[0m\n", .{err});
+    };
+
     const not_found = bundle.get("/404.html") orelse Asset{
         .body = "<!DOCTYPE html><title>Not Found</title><h1>404</h1>",
         .content_type = "text/html; charset=utf-8",
@@ -370,6 +385,8 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: Serve
         .bundle = &bundle,
         .not_found = not_found,
         .dynamic = options.dynamic,
+        .max_request_bytes = options.max_request_bytes,
+        .timeout_seconds = options.timeout_seconds,
     };
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
@@ -398,17 +415,88 @@ const ServeContext = struct {
     bundle: *const Bundle,
     not_found: Asset,
     dynamic: bool,
+    max_request_bytes: usize,
+    timeout_seconds: u32,
+};
+
+/// Ends a connection whose client goes quiet or that takes longer than the
+/// configured deadline to finish a request.
+///
+/// The obvious `SO_RCVTIMEO` socket option cannot be used: this Zig version
+/// treats the `EAGAIN` such a timeout produces as a programming error and
+/// panics the whole process. A watchdog thread waits on an event instead and
+/// shuts the socket down when the deadline passes, which unblocks the request
+/// thread's pending read with end-of-stream. Only the request thread closes the
+/// descriptor, and only after joining the watchdog, so a recycled descriptor
+/// can never be shut down by mistake.
+const ConnectionGuard = struct {
+    io: std.Io,
+    stream: std.Io.net.Stream,
+    timeout: std.Io.Timeout,
+    finished: std.Io.Event = .unset,
+    done: std.atomic.Value(bool) = .init(false),
+    thread: ?std.Thread = null,
+
+    fn start(self: *ConnectionGuard, io: std.Io, stream: std.Io.net.Stream, seconds: u32) void {
+        self.* = .{
+            .io = io,
+            .stream = stream,
+            .timeout = .{ .duration = .{ .raw = .fromSeconds(seconds), .clock = .awake } },
+        };
+        if (seconds == 0) return;
+        self.thread = std.Thread.spawn(.{}, watch, .{self}) catch null;
+    }
+
+    /// Starts a fresh deadline window for the next request on the connection.
+    fn requestDone(self: *ConnectionGuard) void {
+        if (self.thread == null) return;
+        self.finished.set(self.io);
+    }
+
+    /// Stops the watchdog. Runs before the socket is closed.
+    fn stop(self: *ConnectionGuard) void {
+        self.done.store(true, .release);
+        self.finished.set(self.io);
+        if (self.thread) |thread| thread.join();
+        self.thread = null;
+    }
+
+    fn watch(self: *ConnectionGuard) void {
+        while (true) {
+            self.finished.waitTimeout(self.io, self.timeout) catch |err| switch (err) {
+                error.Timeout => {
+                    self.stream.shutdown(self.io, .both) catch {};
+                    return;
+                },
+                error.Canceled => return,
+            };
+            if (self.done.load(.acquire)) return;
+            self.finished.reset();
+        }
+    }
 };
 
 fn serveConnection(context: *const ServeContext, stream: std.Io.net.Stream) void {
-    serveAssetConnection(context, stream) catch |err| {
-        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    serveAssetConnection(context, stream) catch |err| switch (err) {
+        // The client went away, or the deadline guard shut the socket down
+        // under a stalled request. Closing the connection is the whole
+        // handling for that, so it is not reported as a server fault.
+        error.EndOfStream => {},
+        else => std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err}),
     };
 }
 
 fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream) !void {
     const io = context.io;
-    defer stream.close(io);
+
+    // The deadline covers every wait in this connection, from the first request
+    // head to the last response. The guard is joined before the close below.
+    var guard: ConnectionGuard = undefined;
+    guard.start(io, stream, context.timeout_seconds);
+    defer {
+        guard.stop();
+        stream.close(io);
+    }
 
     // The writer holds a whole minified page plus its headers, so a response
     // leaves in one write instead of a syscall per 4 KiB.
@@ -425,6 +513,16 @@ fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream)
         };
         const persistent = request.head.keep_alive;
 
+        // An oversized body is refused before it is read. The connection is
+        // then closed: the unread bytes would otherwise be parsed as the next
+        // request on it.
+        if (request.head.content_length) |declared| {
+            if (declared > @as(u64, context.max_request_bytes)) {
+                try respondTooLarge(&request);
+                return;
+            }
+        }
+
         // A POST never matches a built file: form actions and the `query()`
         // endpoint carry their intent in the query string or the body.
         const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
@@ -438,7 +536,19 @@ fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream)
             try respondAsset(&request, context.not_found);
         }
         if (!persistent) return;
+        guard.requestDone();
     }
+}
+
+fn respondTooLarge(request: *std.http.Server.Request) !void {
+    try request.respond("Request body too large\n", .{
+        .status = .payload_too_large,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "connection", .value = "close" },
+        },
+    });
 }
 
 fn respondAsset(request: *std.http.Server.Request, asset: Asset) !void {
@@ -489,7 +599,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(target);
 
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
-        try db.respondQueryRequest(io, allocator, request);
+        try db.respondQueryRequest(io, allocator, request, context.max_request_bytes);
         return;
     }
     if (try auth.handle(io, allocator, request, target)) return;
@@ -503,13 +613,13 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     // carry the next request on this connection.
     var post_body: ?[]const u8 = null;
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
-        const declared = request.head.content_length orelse 0;
-        var body_buf: [16384]u8 = undefined;
-        const body_reader = request.readerExpectNone(&body_buf);
-        const body = try allocator.alloc(u8, @min(@as(usize, @intCast(declared)), body_buf.len));
-        errdefer allocator.free(body);
-        try body_reader.readSliceAll(body);
-        post_body = body;
+        post_body = request_body.readAlloc(allocator, request, context.max_request_bytes) catch |err| switch (err) {
+            error.BodyTooLarge => {
+                try respondTooLarge(request);
+                return;
+            },
+            else => return err,
+        };
     }
     defer if (post_body) |body| allocator.free(body);
 

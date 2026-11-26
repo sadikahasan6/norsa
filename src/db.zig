@@ -11,6 +11,7 @@
 //! everything else a string. One connection per query — fine for a dev server.
 
 const std = @import("std");
+const request_body = @import("body.zig");
 
 /// One column of a result set.
 pub const PgCol = struct {
@@ -366,17 +367,32 @@ fn interpolateSql(gpa: std.mem.Allocator, sql: []const u8, params: []const std.j
 fn writeValue(gpa: std.mem.Allocator, out: *std.ArrayList(u8), v: std.json.Value) !void {
     switch (v) {
         .string => {
-            try out.appendSlice(gpa, "'");
+            // A NUL cannot be represented in a text literal and is never a
+            // legitimate value here, so it is refused rather than truncated.
+            if (std.mem.indexOfScalar(u8, v.string, 0) != null) return error.InvalidParameter;
+            // `E'…'` keeps backslashes literal whatever `standard_conforming_
+            // strings` the server was started with; a plain literal needs no
+            // prefix when there is nothing to escape.
+            const escape_syntax = std.mem.indexOfScalar(u8, v.string, '\\') != null;
+            if (escape_syntax) try out.appendSlice(gpa, "E'") else try out.append(gpa, '\'');
             for (v.string) |c| {
                 if (c == '\'') {
                     try out.appendSlice(gpa, "''");
+                } else if (escape_syntax and c == '\\') {
+                    try out.appendSlice(gpa, "\\\\");
                 } else {
                     try out.append(gpa, c);
                 }
             }
-            try out.appendSlice(gpa, "'");
+            try out.append(gpa, '\'');
         },
-        .number_string => try out.appendSlice(gpa, v.number_string),
+        .number_string => {
+            // The JSON parser normally hands back a validated number, but the
+            // value is only pasted into the SQL as text, so it is checked here
+            // instead of trusted.
+            if (!isNumberLiteral(v.number_string)) return error.InvalidParameter;
+            try out.appendSlice(gpa, v.number_string);
+        },
         .integer => {
             var nb: [24]u8 = undefined;
             const text = intToBuf(v.integer, nb[0..]);
@@ -391,6 +407,31 @@ fn writeValue(gpa: std.mem.Allocator, out: *std.ArrayList(u8), v: std.json.Value
         .null => try out.appendSlice(gpa, "NULL"),
         .array, .object => return error.Protocol,
     }
+}
+
+/// True when `text` is a plain JSON number: an optional minus sign, digits, an
+/// optional fraction and an optional exponent. Nothing else reaches the SQL.
+fn isNumberLiteral(text: []const u8) bool {
+    if (text.len == 0) return false;
+    var i: usize = 0;
+    if (text[i] == '-') i += 1;
+    const integer_start = i;
+    while (i < text.len and std.ascii.isDigit(text[i])) i += 1;
+    if (i == integer_start) return false;
+    if (i < text.len and text[i] == '.') {
+        i += 1;
+        const fraction_start = i;
+        while (i < text.len and std.ascii.isDigit(text[i])) i += 1;
+        if (i == fraction_start) return false;
+    }
+    if (i < text.len and (text[i] == 'e' or text[i] == 'E')) {
+        i += 1;
+        if (i < text.len and (text[i] == '+' or text[i] == '-')) i += 1;
+        const exponent_start = i;
+        while (i < text.len and std.ascii.isDigit(text[i])) i += 1;
+        if (i == exponent_start) return false;
+    }
+    return i == text.len;
 }
 
 /// Write a signed 64-bit integer as decimal text into `buf` (from the end).
@@ -431,25 +472,198 @@ pub const QueryRequest = struct {
     params: ?[]const std.json.Value,
 };
 
+/// The largest `POST /_norsa/query` body accepted. Both servers refuse a
+/// bigger one with a 413 before parsing it.
+pub const default_max_request_bytes: usize = 64 * 1024;
+
+// ---------------------------------------------------------------------------
+// Statement allowlist
+// ---------------------------------------------------------------------------
+
+/// The statements a browser may run, keyed by their exact source text. Only the
+/// `query("…")` literals written in the project's own `src/` files are added, so
+/// the endpoint runs SQL the developer wrote and never SQL a client invents.
+/// Connection threads read the map, so it is guarded by a mutex and replaced
+/// whole by each reload.
+var allowed: std.StringHashMapUnmanaged(void) = .empty;
+var allowed_mutex: std.Io.Mutex = .init;
+
+/// Rebuilds the allowlist from the project sources: every `.nsn` page and
+/// `.html` document under `src/`, looking for the string literal first argument
+/// of a `query(...)` call. A statement assembled by concatenation or
+/// interpolation is not registered, so such a query has to become a plain
+/// literal to be runnable from the browser.
+pub fn loadProjectStatements(io: std.Io, allocator: std.mem.Allocator) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var found: std.StringHashMapUnmanaged(void) = .empty;
+    errdefer freeStatements(allocator, &found);
+
+    var src = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer src.close(io);
+
+    var walker = try src.walk(arena);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        if (!std.mem.endsWith(u8, entry.basename, ".nsn") and
+            !std.mem.endsWith(u8, entry.basename, ".html")) continue;
+        const source = src.readFileAlloc(io, entry.path, arena, .limited(4 * 1024 * 1024)) catch continue;
+        try collectStatements(allocator, &found, source);
+    }
+
+    allowed_mutex.lockUncancelable(io);
+    defer allowed_mutex.unlock(io);
+    freeStatements(allocator, &allowed);
+    allowed = found;
+}
+
+fn freeStatements(allocator: std.mem.Allocator, map: *std.StringHashMapUnmanaged(void)) void {
+    var keys = map.keyIterator();
+    while (keys.next()) |key| allocator.free(key.*);
+    map.deinit(allocator);
+    map.* = .empty;
+}
+
+fn collectStatements(
+    allocator: std.mem.Allocator,
+    out: *std.StringHashMapUnmanaged(void),
+    source: []const u8,
+) !void {
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, source, cursor, "query(")) |at| {
+        cursor = at + "query(".len;
+        var i = cursor;
+        while (i < source.len and std.ascii.isWhitespace(source[i])) i += 1;
+        if (i >= source.len) return;
+        const quote = source[i];
+        if (quote != '"' and quote != '\'' and quote != '`') continue;
+        const literal = statementLiteral(source, i + 1, quote) orelse continue;
+        const sql = std.mem.trim(u8, literal, " \t\r\n");
+        if (!isRunnableStatement(sql) or out.contains(sql)) continue;
+        const copy = try allocator.dupe(u8, sql);
+        errdefer allocator.free(copy);
+        try out.put(allocator, copy, {});
+    }
+}
+
+/// The text between `start` and its closing `quote`, or null when the literal
+/// uses an escape sequence: the scan does not decode escapes, so registering
+/// the mangled text would only ever produce a statement that never matches.
+fn statementLiteral(source: []const u8, start: usize, quote: u8) ?[]const u8 {
+    var i = start;
+    while (i < source.len) : (i += 1) {
+        if (source[i] == '\\') return null;
+        if (source[i] == quote) return source[start..i];
+    }
+    return null;
+}
+
+/// True for SQL the query endpoint may run: one statement, no NUL bytes and not
+/// blank. Semicolons inside string literals are fine; a second statement after
+/// one is not, so a single request can never smuggle in a batch.
+pub fn isRunnableStatement(sql: []const u8) bool {
+    if (std.mem.trim(u8, sql, " \t\r\n").len == 0) return false;
+    if (std.mem.indexOfScalar(u8, sql, 0) != null) return false;
+
+    var quote: ?u8 = null;
+    var i: usize = 0;
+    while (i < sql.len) : (i += 1) {
+        const c = sql[i];
+        if (quote) |open| {
+            if (c != open) continue;
+            // A doubled quote is an escaped quote, not the end of the literal.
+            if (i + 1 < sql.len and sql[i + 1] == open) {
+                i += 1;
+                continue;
+            }
+            quote = null;
+        } else switch (c) {
+            '\'', '"' => quote = c,
+            ';' => if (std.mem.trim(u8, sql[i + 1 ..], " \t\r\n").len != 0) return false,
+            else => {},
+        }
+    }
+    return true;
+}
+
+fn statementAllowed(io: std.Io, allocator: std.mem.Allocator, sql: []const u8) bool {
+    if (hasStatement(io, sql)) return true;
+    // A statement added to a source file since the last scan (an edit in
+    // `ns dev`) is picked up here instead of requiring a restart.
+    loadProjectStatements(io, allocator) catch {};
+    return hasStatement(io, sql);
+}
+
+fn hasStatement(io: std.Io, sql: []const u8) bool {
+    allowed_mutex.lockUncancelable(io);
+    defer allowed_mutex.unlock(io);
+    return allowed.contains(sql);
+}
+
+/// True when the browser says it sent this request from another site. The
+/// endpoint runs project SQL with the server's database identity, so a
+/// cross-site POST is refused even though a JSON body would normally need a
+/// CORS preflight first.
+fn isCrossSite(request: *const std.http.Server.Request) bool {
+    var headers = request.iterateHeaders();
+    while (headers.next()) |header| {
+        if (!std.ascii.eqlIgnoreCase(header.name, "sec-fetch-site")) continue;
+        return std.ascii.eqlIgnoreCase(std.mem.trim(u8, header.value, " \t"), "cross-site");
+    }
+    return false;
+}
+
+fn respondError(request: *std.http.Server.Request, status: std.http.Status, text: []const u8) !void {
+    try request.respond(text, .{
+        .status = status,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+        },
+    });
+}
+
 /// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
 /// `{"rows":[...]}`. Shared by the development and production servers so both
 /// use the same database settings and the same JSON shape.
-pub fn respondQueryRequest(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request) !void {
-    const declared = request.head.content_length orelse 0;
-    var body_buf: [16384]u8 = undefined;
-    const body_reader = request.readerExpectNone(&body_buf);
-    const body = try allocator.alloc(u8, @min(@as(usize, @intCast(declared)), body_buf.len));
+///
+/// The browser does not get to choose the SQL freely: only statements present
+/// in the project's own sources run (see `loadProjectStatements`), values can
+/// only arrive as `$n` parameters, and only one statement per request is
+/// accepted. A crafted request therefore cannot read the auth tables or write
+/// rows no page asked for.
+pub fn respondQueryRequest(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    request: *std.http.Server.Request,
+    max_body: usize,
+) !void {
+    if (isCrossSite(request)) return respondError(request, .forbidden, "cross-site query rejected\n");
+
+    const body = request_body.readAlloc(allocator, request, max_body) catch |err| switch (err) {
+        error.BodyTooLarge => return respondError(request, .payload_too_large, "query body too large\n"),
+        else => return err,
+    };
     defer allocator.free(body);
-    try body_reader.readSliceAll(body);
 
     const parsed = std.json.parseFromSlice(QueryRequest, allocator, body, .{ .ignore_unknown_fields = true }) catch {
-        try request.respond("invalid query body\n", .{
-            .status = .bad_request,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
-        return;
+        return respondError(request, .bad_request, "invalid query body\n");
     };
     defer parsed.deinit();
+
+    const sql = std.mem.trim(u8, parsed.value.sql, " \t\r\n");
+    if (!isRunnableStatement(sql)) {
+        return respondError(request, .bad_request, "query must be a single statement\n");
+    }
+    if (!statementAllowed(io, allocator, sql)) {
+        return respondError(request, .forbidden, "query is not part of this project\n");
+    }
 
     const params = if (parsed.value.params) |values| values else &[_]std.json.Value{};
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -458,11 +672,7 @@ pub fn respondQueryRequest(io: std.Io, allocator: std.mem.Allocator, request: *s
     const result = pgQuery(io, arena_state.allocator(), parsed.value.sql, params, &read_buf) catch |err| {
         const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
         defer allocator.free(message);
-        try request.respond(message, .{
-            .status = .internal_server_error,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
-        return;
+        return respondError(request, .internal_server_error, message);
     };
 
     var out: std.ArrayList(u8) = .empty;
@@ -490,7 +700,11 @@ pub fn respondQueryRequest(io: std.Io, allocator: std.mem.Allocator, request: *s
     try out.appendSlice(allocator, "]}");
 
     try request.respond(out.items, .{
-        .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
     });
 }
 
@@ -516,6 +730,59 @@ fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text:
         }
     }
     try out.append(allocator, '"');
+}
+
+test "only a single statement is runnable" {
+    try std.testing.expect(isRunnableStatement("SELECT 1"));
+    try std.testing.expect(isRunnableStatement("SELECT ';' AS semicolon"));
+    try std.testing.expect(isRunnableStatement("SELECT 1;   "));
+    try std.testing.expect(!isRunnableStatement("SELECT 1; DROP TABLE todos"));
+    try std.testing.expect(!isRunnableStatement("SELECT 1\x00"));
+    try std.testing.expect(!isRunnableStatement("  \n\t "));
+}
+
+test "parameters are interpolated as escaped literals" {
+    const params = [_]std.json.Value{
+        .{ .string = "it's" },
+        .{ .string = "back\\slash" },
+        .{ .number_string = "12" },
+    };
+    const sql = try interpolateSql(std.testing.allocator, "SELECT $1, $2, $3", &params);
+    defer std.testing.allocator.free(sql);
+    try std.testing.expectEqualStrings("SELECT 'it''s', E'back\\\\slash', 12", sql);
+}
+
+test "a parameter cannot break out of its literal or smuggle SQL" {
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+
+    try writeValue(std.testing.allocator, &out, .{ .string = "'; DROP TABLE todos; --" });
+    try std.testing.expectEqualStrings("'''; DROP TABLE todos; --'", out.items);
+
+    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .string = "a\x00b" }));
+    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .number_string = "1; DROP TABLE todos" }));
+    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .number_string = "--" }));
+}
+
+test "project sources register the statements the browser may run" {
+    var map: std.StringHashMapUnmanaged(void) = .empty;
+    defer freeStatements(std.testing.allocator, &map);
+
+    try collectStatements(
+        std.testing.allocator,
+        &map,
+        "const rows = query(\n  \"SELECT id FROM todos WHERE id = $1\", [1]).rows;\n" ++
+            "query(\"SELECT * FROM norsa_users\");\n" ++
+            "query('DELETE FROM todos WHERE id = $1', [id]);\n",
+    );
+
+    try std.testing.expect(map.contains("SELECT id FROM todos WHERE id = $1"));
+    try std.testing.expect(map.contains("DELETE FROM todos WHERE id = $1"));
+    // A statement nobody wrote in the sources is absent, so it is refused.
+    try std.testing.expect(!map.contains("SELECT password_hash FROM norsa_users"));
+    // ... but the literal that *was* written is registered, which is the point:
+    // the allowlist is what stops a crafted request from inventing SQL.
+    try std.testing.expect(map.contains("SELECT * FROM norsa_users"));
 }
 
 test "query response strings are escaped as JSON" {
