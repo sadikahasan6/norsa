@@ -1,0 +1,10 @@
+<norsa:script>
+	const baseline = "shrink-0 bg-slate-200 dark:bg-slate-800";
+	const orientations = {
+		vertical: "h-full w-px",
+		horizontal: "h-px w-full",
+	};
+	type orientation = orientations.default("horizontal");
+</norsa:script>
+
+<div class="{baseline} {orientation}"></div>

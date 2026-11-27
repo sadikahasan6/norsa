@@ -315,11 +315,21 @@ pub fn handle(
         if (current_token) |value| {
             if (session(io, allocator, value) catch null) |user| {
                 defer freeUser(allocator, user);
-                const body = try std.fmt.allocPrint(
-                    allocator,
-                    "{{\"signedIn\":true,\"user\":{{\"id\":{d},\"name\":\"{s}\",\"username\":\"{s}\"}}}}",
-                    .{ user.id, user.name, user.username },
-                );
+                // Build the JSON with the same escaper the query endpoint uses,
+                // so a name or username containing a quote or control byte
+                // cannot terminate the string.
+                var out: std.ArrayList(u8) = .empty;
+                defer out.deinit(allocator);
+                const id_text = try std.fmt.allocPrint(allocator, "{d}", .{user.id});
+                defer allocator.free(id_text);
+                try out.appendSlice(allocator, "{\"signedIn\":true,\"user\":{\"id\":");
+                try out.appendSlice(allocator, id_text);
+                try out.appendSlice(allocator, ",\"name\":");
+                try db.appendJsonString(allocator, &out, user.name);
+                try out.appendSlice(allocator, ",\"username\":");
+                try db.appendJsonString(allocator, &out, user.username);
+                try out.appendSlice(allocator, "}}");
+                const body = try allocator.dupe(u8, out.items);
                 defer allocator.free(body);
                 return respondJson(request, body);
             }
@@ -477,6 +487,41 @@ fn clearCookieAlloc(allocator: std.mem.Allocator, secure: bool) ![]u8 {
     );
 }
 
+/// Whether a `POST /_norsa/query` request may run: the project opted out of the
+/// check, or the request carries a live session.
+fn queryPermitted(allow_anonymous: bool, has_session: bool) bool {
+    return allow_anonymous or has_session;
+}
+
+/// Decides `POST /_norsa/query` access for one request.
+///
+/// The statement allowlist in `db.zig` decides *which* SQL may run; this decides
+/// *who* may run it. A request passes when the project opted out of the check,
+/// or when its cookie names a live session. No cookie, an unknown or expired
+/// token, or a database that cannot answer is refused: a failed lookup never
+/// falls open.
+///
+/// Call this before the body is read — `readCookie` walks the headers, which is
+/// only valid while the request head is the reader's current state.
+pub fn queryAuthorized(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    request: *const std.http.Server.Request,
+    allow_anonymous: bool,
+) !bool {
+    if (allow_anonymous) return true;
+
+    var token_buf: [128]u8 = undefined;
+    const token = readCookie(request, cookie_name, &token_buf) orelse return false;
+
+    const signed_in = if (session(io, allocator, token) catch null) |user| blk: {
+        freeUser(allocator, user);
+        break :blk true;
+    } else false;
+
+    return queryPermitted(allow_anonymous, signed_in);
+}
+
 /// The value of `name` from the request's `Cookie` header, copied into `buf`.
 pub fn readCookie(request: *const std.http.Server.Request, name: []const u8, buf: []u8) ?[]const u8 {
     var it = request.iterateHeaders();
@@ -558,6 +603,12 @@ fn urlEncodeAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
         }
     }
     return out.toOwnedSlice(allocator);
+}
+
+test "the query endpoint is closed unless anonymous access is enabled" {
+    try std.testing.expect(!queryPermitted(false, false));
+    try std.testing.expect(queryPermitted(false, true));
+    try std.testing.expect(queryPermitted(true, false));
 }
 
 test "cookie parser reads the session token" {

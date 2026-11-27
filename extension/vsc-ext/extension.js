@@ -26,6 +26,7 @@ const {
  getTagContext,
  getMatchingComponents,
 } = require("./component-completions");
+const { createProvider } = require("./diagnostics");
 
 // Snippet items for a template position: '{#', '{#i', '{:e', '{/if' and the
 // brace-less '#if', ':else', '/each'. `slug` is only offered where the router
@@ -63,6 +64,17 @@ function getTemplateItems(document, position, template) {
 
 function activate(context) {
  void activateComponentDiscovery(context);
+
+ const diagnostics = createProvider();
+ context.subscriptions.push(diagnostics.collection);
+ for (const document of vscode.workspace.textDocuments) {
+   diagnostics.validateNow(document);
+ }
+ context.subscriptions.push(
+   vscode.workspace.onDidOpenTextDocument((document) => diagnostics.validateNow(document)),
+   vscode.workspace.onDidChangeTextDocument((event) => diagnostics.schedule(event.document)),
+   vscode.workspace.onDidSaveTextDocument((document) => diagnostics.validateNow(document)),
+ );
 
  const provider = {
  provideCompletionItems(document, position) {

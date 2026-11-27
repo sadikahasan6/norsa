@@ -18,6 +18,15 @@ const request_body = @import("body.zig");
 
 const default_port: u16 = 8080;
 
+/// `ns serve` binds this unless `--host`, `HOST` in the environment, or `HOST`
+/// in `.env` says otherwise. Loopback keeps an unconfigured server local.
+const default_host: []const u8 = "127.0.0.1";
+
+/// Whether `POST /_norsa/query` accepts requests without a session. Set once at
+/// startup from `QUERY_ALLOW_ANONYMOUS`; the dev server has no context struct to
+/// carry it, and both servers must enforce the same rule.
+var query_allow_anonymous = false;
+
 const CliMode = enum {
     welcome,
     help,
@@ -93,6 +102,58 @@ fn parseDevPortArgs(args: []const []const u8) !?u16 {
         selected_port = try parsePort(value);
     }
     return selected_port;
+}
+
+/// Options of `ns serve`. Unlike `ns dev`, the production server can be told
+/// which address to bind, so a container can listen on `0.0.0.0`.
+const ServeArgs = struct {
+    port: ?u16 = null,
+    host: ?[]const u8 = null,
+};
+
+fn parseServeArgs(args: []const []const u8) !ServeArgs {
+    var parsed = ServeArgs{};
+    var index: usize = 0;
+    while (index < args.len) : (index += 1) {
+        const argument = args[index];
+
+        if (std.mem.eql(u8, argument, "--port") or std.mem.eql(u8, argument, "-p")) {
+            index += 1;
+            if (index >= args.len) return error.MissingPort;
+            if (parsed.port != null) return error.DuplicatePortOption;
+            parsed.port = try parsePort(args[index]);
+            continue;
+        }
+        if (std.mem.startsWith(u8, argument, "--port=")) {
+            if (parsed.port != null) return error.DuplicatePortOption;
+            parsed.port = try parsePort(argument["--port=".len..]);
+            continue;
+        }
+
+        if (std.mem.eql(u8, argument, "--host")) {
+            index += 1;
+            if (index >= args.len) return error.MissingHost;
+            if (parsed.host != null) return error.DuplicateHostOption;
+            parsed.host = try hostArg(args[index]);
+            continue;
+        }
+        if (std.mem.startsWith(u8, argument, "--host=")) {
+            if (parsed.host != null) return error.DuplicateHostOption;
+            parsed.host = try hostArg(argument["--host=".len..]);
+            continue;
+        }
+
+        return error.UnknownServeOption;
+    }
+    return parsed;
+}
+
+/// Trims the quoting a shell or `.env` style value may carry and rejects an
+/// empty address, so `--host` can never bind "somewhere" by accident.
+fn hostArg(value: []const u8) ![]const u8 {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n\"'");
+    if (trimmed.len == 0) return error.MissingHost;
+    return trimmed;
 }
 
 /// Value of `key` in the nearest `.env` (or `asset/.env`) walking up from the
@@ -268,6 +329,15 @@ fn resolveTrustProxyProto(init: std.process.Init, io: std.Io, allocator: std.mem
     return truthySetting(value);
 }
 
+/// Whether `POST /_norsa/query` may run without a session. Off unless the
+/// project opts out with `QUERY_ALLOW_ANONYMOUS=1`: the endpoint executes the
+/// project's SQL with the server's database identity, so anyone who can reach
+/// the port would otherwise be able to run every registered statement.
+fn resolveQueryAllowAnonymous(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !bool {
+    const value = (try envSetting(init, io, allocator, "QUERY_ALLOW_ANONYMOUS")) orelse return false;
+    return truthySetting(value);
+}
+
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     if (cli_port) |port| return port;
 
@@ -280,6 +350,19 @@ fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     }
 
     return default_port;
+}
+
+/// The address `ns serve` binds to: `--host`, then `HOST` in the environment,
+/// then `HOST` in `.env`, then loopback — the same order `PORT` uses. Only a
+/// literal IP address is accepted: `IpAddress.parse` does not resolve
+/// hostnames, so a name fails at startup with the value named instead of
+/// silently binding somewhere unintended.
+fn resolveHost(init: std.process.Init, io: std.Io, cli_host: ?[]const u8) ![]const u8 {
+    if (cli_host) |host| return host;
+
+    const configured = try resolveEnv(init, io, std.heap.page_allocator, "HOST", default_host);
+    const trimmed = std.mem.trim(u8, configured, " \t\r\n\"'");
+    return if (trimmed.len == 0) default_host else trimmed;
 }
 
 fn printWelcome() !void {
@@ -327,11 +410,18 @@ fn printBuildHelp() !void {
 fn printServeHelp() !void {
     std.debug.print(
         "\x1b[32mServe the production bundle from dist/.\x1b[0m\n" ++
-            "Usage: ns serve [--port <port>]\n" ++
+            "Usage: ns serve [--port <port>] [--host <address>]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
+            "      --host    IP address to listen on (overrides HOST in .env or the\n" ++
+            "                environment). Defaults to 127.0.0.1; use 0.0.0.0 or :: to\n" ++
+            "                accept connections from outside this host, e.g. in a container.\n" ++
             "  --help, -h    Show help for the serve command\n" ++
             "\x1b[34mEnvironment:\x1b[0m\n" ++
+            "  HOST=0.0.0.0          Address to bind, as an IP literal. Default 127.0.0.1.\n" ++
+            "  QUERY_ALLOW_ANONYMOUS=1  Let `POST /_norsa/query` run without a session. Off by\n" ++
+            "                        default; set it only when every statement the project\n" ++
+            "                        registers is safe to run for anyone.\n" ++
             "  TRUST_PROXY_PROTO=1   Trust `x-forwarded-proto: https`, so session cookies are\n" ++
             "                        marked Secure. Set it only when a TLS proxy sits in front\n" ++
             "                        of this server; it is off by default.\n",
@@ -399,16 +489,18 @@ pub fn run(init: std.process.Init) !void {
             try serve_args.append(std.heap.page_allocator, argument);
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printServeHelp();
         }
-        const cli_port = parseDevPortArgs(serve_args.items) catch |err| {
+        const serve_options = parseServeArgs(serve_args.items) catch |err| {
             switch (err) {
-                error.MissingPort => std.debug.print("Missing port value. Usage: ns serve [--port <port>]\n", .{}),
+                error.MissingPort => std.debug.print("Missing port value. Usage: ns serve [--port <port>] [--host <address>]\n", .{}),
                 error.InvalidPort => std.debug.print("Invalid port. Use a number from 1 to 65535.\n", .{}),
                 error.DuplicatePortOption => std.debug.print("Specify the port only once.\n", .{}),
-                else => std.debug.print("Unknown serve option. Usage: ns serve [--port <port>]\n", .{}),
+                error.MissingHost => std.debug.print("Missing host value. Usage: ns serve [--host <address>]\n", .{}),
+                error.DuplicateHostOption => std.debug.print("Specify the host only once.\n", .{}),
+                else => std.debug.print("Unknown serve option. Usage: ns serve [--port <port>] [--host <address>]\n", .{}),
             }
             std.process.exit(2);
         };
-        return serveBundle(init, cli_port);
+        return serveBundle(init, serve_options.port, serve_options.host);
     }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next();
@@ -432,6 +524,11 @@ fn initializeProject(init: std.process.Init) !void {
     const env_template =
         \\PORT=8080
         \\
+        \\# Address `ns serve` binds to. 127.0.0.1 keeps it reachable only from
+        \\# this host; use 0.0.0.0 (or ::) in a container so the port can be
+        \\# reached from outside.
+        \\# HOST=127.0.0.1
+        \\
         \\# Database — used by query(sql, params) inside <norsa:script>.
         \\# Uncomment to connect; commented out, the project runs without one.
         \\# DB_HOST=127.0.0.1
@@ -439,6 +536,12 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_DATABASE=myapp
         \\# DB_USERNAME=postgres
         \\# DB_PASSWORD=
+        \\
+        \\# `query(sql, params)` runs project SQL with the server's database
+        \\# identity, so /_norsa/query requires a signed-in session. Set this
+        \\# to 1 only when every statement the project registers is safe for
+        \\# anyone to run, e.g. read-only data on a public page.
+        \\# QUERY_ALLOW_ANONYMOUS=1
         \\
         \\# Set this to 1 only when a TLS proxy terminates HTTPS in front of
         \\# `ns serve`, so session cookies are marked Secure from
@@ -502,10 +605,11 @@ fn buildBundle(init: std.process.Init, minify_output: bool) !void {
 
 /// `ns serve`: answer static requests from `dist/` and dynamic ones from the
 /// project sources, with the database the same `.env` configures for `ns dev`.
-fn serveBundle(init: std.process.Init, cli_port: ?u16) !void {
+fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
+    const host = try resolveHost(init, io, cli_host);
     const configured_db = try resolveDbSettings(init, io, allocator);
     const settings = configured_db orelse defaultDbSettings();
     db.initAddress(settings.host, settings.port, settings.database, settings.user, settings.password) catch |err| {
@@ -523,13 +627,20 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16) !void {
     // Only an explicit opt-in lets a client's `x-forwarded-proto` mark the
     // session cookie Secure; see `resolveTrustProxyProto`.
     const trust_proxy_proto = try resolveTrustProxyProto(init, io, allocator);
+    const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
         std.debug.print("Trusting \x1b[33mx-forwarded-proto\x1b[0m for cookie security (TRUST_PROXY_PROTO is set).\n", .{});
     }
+    if (allow_anonymous_queries) {
+        std.debug.print("\x1b[33m/_norsa/query\x1b[0m accepts requests without a session (QUERY_ALLOW_ANONYMOUS is set).\n", .{});
+    }
 
-    production.serve(io, allocator, port, .{ .trust_proxy_proto = trust_proxy_proto }) catch |err| switch (err) {
+    production.serve(io, allocator, host, port, .{
+        .trust_proxy_proto = trust_proxy_proto,
+        .allow_anonymous_queries = allow_anonymous_queries,
+    }) catch |err| switch (err) {
         error.NoDistBundle => {
             std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
             std.process.exit(1);
@@ -561,6 +672,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
+    query_allow_anonymous = try resolveQueryAllowAnonymous(init, io, allocator);
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
         std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
@@ -733,6 +845,13 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // to: one round trip to Postgres, typed rows back as JSON. The production
     // server answers it through the same function.
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        // It runs project SQL with the server's database identity, so it needs
+        // a signed-in session unless the project opted out; the statement
+        // allowlist in db.zig remains the second layer.
+        if (!try auth.queryAuthorized(io, allocator, request, query_allow_anonymous)) {
+            try db.respondSignInRequired(request);
+            return;
+        }
         try db.respondQueryRequest(io, allocator, request, db.default_max_request_bytes);
         return;
     }
@@ -1246,6 +1365,28 @@ test "dev help is scoped to the dev command" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "dev", "--help" }) == .dev_help);
 }
 
+test "serve host and port accept long and equals forms" {
+    const both = try parseServeArgs(&.{ "--host", "0.0.0.0", "--port", "3000" });
+    try std.testing.expectEqual(@as(?u16, 3000), both.port);
+    try std.testing.expectEqualStrings("0.0.0.0", both.host.?);
+
+    const equals = try parseServeArgs(&.{ "--host=::", "-p", "8081" });
+    try std.testing.expectEqual(@as(?u16, 8081), equals.port);
+    try std.testing.expectEqualStrings("::", equals.host.?);
+
+    const none = try parseServeArgs(&.{});
+    try std.testing.expectEqual(@as(?u16, null), none.port);
+    try std.testing.expect(none.host == null);
+}
+
+test "serve rejects malformed host options" {
+    try std.testing.expectError(error.MissingHost, parseServeArgs(&.{"--host"}));
+    try std.testing.expectError(error.MissingHost, parseServeArgs(&.{"--host="}));
+    try std.testing.expectError(error.MissingHost, parseServeArgs(&.{ "--host", "  " }));
+    try std.testing.expectError(error.DuplicateHostOption, parseServeArgs(&.{ "--host", "0.0.0.0", "--host=::" }));
+    try std.testing.expectError(error.UnknownServeOption, parseServeArgs(&.{"--quiet"}));
+}
+
 test "init command and help are recognized" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "build" }) == .build);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "build", "--help" }) == .build_help);
@@ -1307,7 +1448,29 @@ fn testExchange(stream: std.Io.net.Stream, io: std.Io, target: []const u8, buffe
     var writer_impl = stream.writer(io, &head);
     try writer_impl.interface.print("GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", .{target});
     try writer_impl.interface.flush();
+    return testReadResponse(stream, io, buffer);
+}
 
+/// Sends one `POST` with a JSON body and reads the complete response back.
+fn testPostExchange(
+    stream: std.Io.net.Stream,
+    io: std.Io,
+    target: []const u8,
+    body: []const u8,
+    buffer: []u8,
+) ![]const u8 {
+    var head: [512]u8 = undefined;
+    var writer_impl = stream.writer(io, &head);
+    try writer_impl.interface.print(
+        "POST {s} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {d}\r\n\r\n{s}",
+        .{ target, body.len, body },
+    );
+    try writer_impl.interface.flush();
+    return testReadResponse(stream, io, buffer);
+}
+
+/// Reads one response whose `content-length` marks its end.
+fn testReadResponse(stream: std.Io.net.Stream, io: std.Io, buffer: []u8) ![]const u8 {
     var total: usize = 0;
     var response_end: ?usize = null;
     while (true) {
@@ -1392,6 +1555,31 @@ test "one connection answers repeated requests" {
     // instead of closing after one response while advertising keep-alive.
     const second = try testExchange(client.?, io, "/", buffer);
     try std.testing.expect(std.mem.indexOf(u8, second, "\r\n\r\n") != null);
+}
+
+test "the query endpoint requires a session" {
+    const io = std.testing.io;
+    var endpoint = try testListener(io);
+
+    var client: ?std.Io.net.Stream = null;
+    var server_thread: ?std.Thread = null;
+    defer {
+        if (client) |stream| stream.close(io);
+        if (server_thread) |thread| thread.join();
+        endpoint.listener.deinit(io);
+    }
+
+    client = try endpoint.bound.connect(io, .{ .mode = .stream });
+    server_thread = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+
+    const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(buffer);
+
+    // No cookie: the request is refused before any SQL is considered, so this
+    // holds whether or not a database is reachable.
+    const response = try testPostExchange(client.?, io, "/_norsa/query", "{\"sql\":\"SELECT 1\"}", buffer);
+    try std.testing.expect(std.mem.startsWith(u8, response, "HTTP/1.1 401"));
+    try std.testing.expect(std.mem.indexOf(u8, response, "sign in required") != null);
 }
 
 test "an idle connection does not hold up another" {

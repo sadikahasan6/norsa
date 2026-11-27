@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "animate-pulse rounded-md bg-slate-200 dark:bg-slate-800";
+</norsa:script>
+
+<div class="{baseline}">
+	<slot />
+</div>

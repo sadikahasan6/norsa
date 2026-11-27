@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "w-fit rounded-lg border border-slate-200 p-3 dark:border-slate-800";
+</norsa:script>
+
+<div class="{baseline}">
+	<slot />
+</div>

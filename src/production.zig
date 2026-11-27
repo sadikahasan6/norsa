@@ -292,6 +292,90 @@ fn references(contents: []const u8, url: []const u8) bool {
     return false;
 }
 
+// --- Graceful shutdown ----------------------------------------------------
+//
+// `ns serve` must not drop a response because it was told to stop: a deploy, a
+// `docker stop`, or Ctrl+C sends SIGTERM/SIGINT, and the process should finish
+// what it is writing and then leave. The signal handlers below stop the accept
+// loop; `serve` then waits for the requests already in flight.
+
+/// How long `serve` keeps answering in-flight requests after a signal before
+/// it exits anyway. A process manager's stop timeout is usually 10–30 s, so the
+/// drain has to end on its own rather than wait forever.
+const drain_timeout_ms: usize = 10 * 1000;
+
+/// How often the drain loop re-checks the in-flight count.
+const drain_poll_ms: usize = 10;
+
+/// Set by `onSignal` and only read afterwards; the accept loop stops when it is
+/// true. Written by a signal handler, so it is an atomic and nothing else.
+var stop_requested: std.atomic.Value(bool) = .init(false);
+
+/// Requests whose response is not finished yet. A request is counted from the
+/// moment its head is read until its response is written, which is exactly the
+/// work `serve` must not cut off. `accept` and idle keep-alive connections are
+/// not counted: those can be closed at once.
+var in_flight: std.atomic.Value(usize) = .init(0);
+
+/// The listening socket, published before the handlers are installed so the
+/// handler can shut it down. `-1` while no server is listening.
+var listener_handle = std.atomic.Value(std.posix.fd_t).init(-1);
+
+/// Handles SIGINT (Ctrl+C) and SIGTERM (`docker stop`, process managers).
+///
+/// `accept` retries `EINTR`, so setting a flag cannot interrupt a blocked
+/// accept: the handler shuts the listening socket down instead, and the pending
+/// accept then fails with `SocketNotListening`, which the loop treats as the
+/// stop signal. Only async-signal-safe work happens here: an atomic store and
+/// one `shutdown` syscall.
+fn onSignal(_: std.posix.SIG) callconv(.c) void {
+    stop_requested.store(true, .release);
+    const handle = listener_handle.load(.acquire);
+    if (handle >= 0) _ = std.posix.system.shutdown(handle, std.posix.SHUT.RDWR);
+}
+
+/// Routes SIGINT and SIGTERM to `onSignal`. Without these the process dies on
+/// the spot, mid-response, whenever it is asked to stop.
+fn installSignalHandlers() void {
+    // Windows has no POSIX signals to catch; the process keeps its default
+    // termination behaviour there.
+    if (@import("builtin").os.tag == .windows) return;
+
+    const action: std.posix.Sigaction = .{
+        .handler = .{ .handler = onSignal },
+        .mask = std.posix.sigemptyset(),
+        .flags = 0,
+    };
+    std.posix.sigaction(.INT, &action, null);
+    std.posix.sigaction(.TERM, &action, null);
+}
+
+/// Waits up to `drain_timeout_ms` for the requests already being answered, so
+/// their responses leave instead of dying with the process.
+fn drain(io: std.Io) void {
+    const pending = in_flight.load(.acquire);
+    if (pending > 0) {
+        std.debug.print(
+            "\x1b[33mShutting down\x1b[0m: waiting for {d} in-flight request(s) to finish...\n",
+            .{pending},
+        );
+    }
+
+    var waited_ms: usize = 0;
+    while (in_flight.load(.acquire) > 0 and waited_ms < drain_timeout_ms) : (waited_ms += drain_poll_ms) {
+        std.Io.sleep(io, .{ .nanoseconds = drain_poll_ms * std.time.ns_per_ms }, .awake) catch break;
+    }
+
+    const remaining = in_flight.load(.acquire);
+    if (remaining > 0) {
+        std.debug.print(
+            "\x1b[31mShutdown deadline reached\x1b[0m: {d} request(s) still running; exiting.\n",
+            .{remaining},
+        );
+    }
+    std.debug.print("\x1b[32mStopped\x1b[0m: production server closed.\n", .{});
+}
+
 // --- `ns serve` -----------------------------------------------------------
 
 /// One file of the built bundle, ready to write: no per-request rendering, no
@@ -323,12 +407,22 @@ pub const ServeOptions = struct {
     /// deployment behind a TLS-terminating proxy may turn it on (the CLI reads
     /// `TRUST_PROXY_PROTO`).
     trust_proxy_proto: bool = false,
+    /// Allow `POST /_norsa/query` without a session cookie. Off by default: the
+    /// endpoint runs the project's SQL with the server's database identity, so
+    /// only a project whose registered statements are safe for anyone (say,
+    /// read-only data on a public page) should opt out with
+    /// `QUERY_ALLOW_ANONYMOUS=1`.
+    allow_anonymous_queries: bool = false,
 };
 
 /// `ns serve`: load `dist/` into memory once and answer static requests from
 /// it. Only a target with no built file (a dynamic route, a form action, the
 /// `query()` endpoint) touches the project sources.
-pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: ServeOptions) !void {
+///
+/// `host` is the address to bind: a literal IP such as `127.0.0.1`,
+/// `0.0.0.0` or `::`. The CLI resolves it from `--host`, `HOST` in the
+/// environment, or `HOST` in `.env`.
+pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u16, options: ServeOptions) !void {
     const cwd = std.Io.Dir.cwd();
     var dist = cwd.openDir(io, "dist", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return error.NoDistBundle,
@@ -393,25 +487,61 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, port: u16, options: Serve
         .max_request_bytes = options.max_request_bytes,
         .timeout_seconds = options.timeout_seconds,
         .trust_proxy_proto = options.trust_proxy_proto,
+        .allow_anonymous_queries = options.allow_anonymous_queries,
     };
 
-    const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
-        std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
+    const address = std.Io.net.IpAddress.parse(host, port) catch |err| {
+        std.debug.print(
+            "\x1b[31mInvalid HOST value '{s}': {}. Use a literal IP address such as 127.0.0.1, 0.0.0.0 or ::.\x1b[0m\n",
+            .{ host, err },
+        );
         return err;
     };
     var server = try address.listen(io, .{ .reuse_address = true });
     defer server.deinit(io);
 
-    std.debug.print("\x1b[32mProduction\x1b[0m: serving dist/ at http://127.0.0.1:{d}/\n", .{port});
+    // A fresh process starts accepting; a previous `serve` in this one would
+    // otherwise leave the stop flag set.
+    stop_requested.store(false, .release);
+    in_flight.store(0, .release);
+    listener_handle.store(server.socket.handle, .release);
+    installSignalHandlers();
+
+    // An IPv6 literal needs brackets in a URL, so the address stays usable
+    // when copied out of the terminal.
+    if (std.mem.indexOfScalar(u8, host, ':') != null) {
+        std.debug.print(
+            "\x1b[32mProduction\x1b[0m: serving dist/ at http://[{s}]:{d}/ (Ctrl+C to stop)\n",
+            .{ host, port },
+        );
+    } else {
+        std.debug.print(
+            "\x1b[32mProduction\x1b[0m: serving dist/ at http://{s}:{d}/ (Ctrl+C to stop)\n",
+            .{ host, port },
+        );
+    }
 
     while (true) {
-        const stream = try server.accept(io);
+        const stream = server.accept(io) catch |err| {
+            // The signal handler shut the listening socket down, which is how a
+            // blocked accept is interrupted. That is the stop signal, not a
+            // fault, so the loop ends instead of failing the process.
+            if (err == error.SocketNotListening and stop_requested.load(.acquire)) break;
+            if (err == error.Canceled and stop_requested.load(.acquire)) break;
+            return err;
+        };
         const thread = std.Thread.spawn(.{}, serveConnection, .{&context, stream}) catch {
             serveConnection(&context, stream);
             continue;
         };
         thread.detach();
     }
+
+    // No new connection is accepted past this point. Clearing the handle first
+    // keeps a second signal from shutting down a descriptor that `deinit` is
+    // about to close and the kernel may hand out again.
+    listener_handle.store(-1, .release);
+    drain(io);
 }
 
 /// Everything one connection needs, shared by its thread.
@@ -424,6 +554,7 @@ const ServeContext = struct {
     max_request_bytes: usize,
     timeout_seconds: u32,
     trust_proxy_proto: bool,
+    allow_anonymous_queries: bool,
 };
 
 /// Ends a connection whose client goes quiet or that takes longer than the
@@ -520,30 +651,44 @@ fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream)
         };
         const persistent = request.head.keep_alive;
 
-        // An oversized body is refused before it is read. The connection is
-        // then closed: the unread bytes would otherwise be parsed as the next
-        // request on it.
-        if (request.head.content_length) |declared| {
-            if (declared > @as(u64, context.max_request_bytes)) {
-                try respondTooLarge(&request);
-                return;
-            }
+        // Counted only around the request itself, so a signal lets the process
+        // leave as soon as the response in progress is written. Idle keep-alive
+        // connections are not work and do not hold shutdown open.
+        {
+            _ = in_flight.fetchAdd(1, .acq_rel);
+            defer _ = in_flight.fetchSub(1, .acq_rel);
+            try serveOneRequest(context, &request);
         }
 
-        // A POST never matches a built file: form actions and the `query()`
-        // endpoint carry their intent in the query string or the body.
-        const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
-        if (built) |asset| {
-            try respondAsset(&request, asset);
-        } else if (context.dynamic) {
-            // A dynamic page can link a `public/` file no built page mentions,
-            // so the build could not copy it; serve it from the source folder.
-            if (!try respondPublicFile(context, &request)) try respondDynamic(context, &request);
-        } else {
-            try respondAsset(&request, context.not_found);
-        }
         if (!persistent) return;
         guard.requestDone();
+    }
+}
+
+/// Answers one request whose head has been read. Kept separate so the caller
+/// counts it as in flight for exactly as long as its response is being written.
+fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Request) !void {
+    // An oversized body is refused before it is read. The connection is
+    // then closed: the unread bytes would otherwise be parsed as the next
+    // request on it.
+    if (request.head.content_length) |declared| {
+        if (declared > @as(u64, context.max_request_bytes)) {
+            try respondTooLarge(request);
+            return;
+        }
+    }
+
+    // A POST never matches a built file: form actions and the `query()`
+    // endpoint carry their intent in the query string or the body.
+    const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
+    if (built) |asset| {
+        try respondAsset(request, asset);
+    } else if (context.dynamic) {
+        // A dynamic page can link a `public/` file no built page mentions,
+        // so the build could not copy it; serve it from the source folder.
+        if (!try respondPublicFile(context, request)) try respondDynamic(context, request);
+    } else {
+        try respondAsset(request, context.not_found);
     }
 }
 
@@ -606,6 +751,14 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(target);
 
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        // `query(sql, params)` runs project SQL with the server's database
+        // identity, so it needs a session unless the project opted out. The
+        // statement allowlist inside `respondQueryRequest` still decides which
+        // SQL may run; this decides who may ask for it.
+        if (!try auth.queryAuthorized(io, allocator, request, context.allow_anonymous_queries)) {
+            try db.respondSignInRequired(request);
+            return;
+        }
         try db.respondQueryRequest(io, allocator, request, context.max_request_bytes);
         return;
     }

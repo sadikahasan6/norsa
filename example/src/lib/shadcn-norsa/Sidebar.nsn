@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "flex h-screen w-64 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950";
+</norsa:script>
+
+<aside class="{baseline}">
+	<slot />
+</aside>

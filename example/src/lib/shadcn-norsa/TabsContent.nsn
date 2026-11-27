@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "mt-2";
+</norsa:script>
+
+<div class="{baseline}">
+	<slot />
+</div>

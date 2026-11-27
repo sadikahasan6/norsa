@@ -1,0 +1,9 @@
+<norsa:script>
+	const baseline = "";
+</norsa:script>
+
+{#if open}
+<div class="{baseline}">
+	<slot />
+</div>
+{/if}

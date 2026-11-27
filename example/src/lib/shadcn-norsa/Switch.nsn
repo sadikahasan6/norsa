@@ -1,0 +1,17 @@
+<norsa:script>
+	const baseline =
+		"peer inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent shadow-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-not-allowed disabled:opacity-50";
+	const track = "bg-slate-200 dark:bg-slate-800";
+	const thumb = "pointer-events-none block size-4 rounded-full bg-white shadow-lg ring-0 transition-transform dark:bg-slate-950";
+
+	const checkedStates = {
+		true: "true",
+		false: "false",
+	};
+	type checked = checkedStates.default("false");
+	let name = "";
+</norsa:script>
+
+<button type="button" role="switch" aria-checked="{checked}" name="{name}" class="{baseline} {track}">
+	<span class="{thumb}"></span>
+</button>

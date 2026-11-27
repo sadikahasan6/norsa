@@ -28,7 +28,9 @@ async function refreshComponents() {
     const base = parts[parts.length - 1];
     if (!base.toLowerCase().endsWith(".nsn")) continue;
     const raw = base.slice(0, -4);
-    if (!/^[A-Za-z0-9_-]+$/.test(raw)) continue;
+    // Grab any template under src/, not just identifiers: a component is any
+    // .nsn file, and its display name is derived from the file name.
+    if (raw.length === 0) continue;
     const name = raw.charAt(0).toUpperCase() + raw.slice(1);
     const key = name.toLowerCase();
     if (seen.has(key)) continue;

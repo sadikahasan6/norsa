@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "relative overflow-hidden";
+</norsa:script>
+
+<div class="{baseline}">
+	<slot />
+</div>

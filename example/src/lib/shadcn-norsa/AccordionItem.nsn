@@ -1,0 +1,9 @@
+<norsa:script>
+	const baseline = "px-4";
+</norsa:script>
+
+<div class="{baseline}">
+	{#if open}
+	<div class="pb-4 text-sm"><slot /></div>
+	{/if}
+</div>

@@ -44,9 +44,9 @@
     Actions = { create, update, remove }; //Form action functions
 </norsa:script>
 
-<form method="POST" action="?/create">
-    <input type="text" name="title" placeholder="New todo..." required />
-    <button type="submit">Add</button>
+<form method="POST" action="?/create" class="flex gap-2">
+    <Input type="text" name="title" placeholder="New todo..." required />
+    <Button type="submit">Add</Button>
 </form>
 
 <ul>
@@ -55,19 +55,15 @@
         <!-- UPDATE FORM -->
         <form method="POST" action="?/update" style="display: inline">
             <input type="hidden" name="id" value="{todo.id}" />
-            <input
-                type="checkbox"
-                name="completed"
-                :checked="{todo.completed}"
-            />
-            <input type="text" name="title" value="{todo.title}" required />
-            <button type="submit">Save</button>
+            <Checkbox name="completed" :checked="{todo.completed}" />
+            <Input type="text" name="title" value="{todo.title}" required />
+            <Button type="submit" size="sm">Save</Button>
         </form>
 
         <!-- DELETE FORM -->
         <form method="POST" action="?/remove" style="display: inline">
             <input type="hidden" name="id" value="{todo.id}" />
-            <button type="submit">Delete</button>
+            <Button type="submit" variant="destructive" size="sm">Delete</Button>
         </form>
     </li>
     {/each}

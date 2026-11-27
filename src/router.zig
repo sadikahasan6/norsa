@@ -10,6 +10,11 @@ const template = @import("template.zig");
 const styles = @import("styles.zig");
 const auth = @import("auth.zig");
 
+/// Root directory holding project sources. Defaults to `src`; `ns serve` /
+/// `ns dev` switch it to `dist/_src` when a self-contained bundle is present,
+/// so a copied `dist/` runs without the original project.
+pub var source_root: []const u8 = "src";
+
 pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !?[]u8 {
     const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
     var route = request_target[0..path_end];
@@ -20,7 +25,7 @@ pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
         route = route[0 .. route.len - 1];
     }
 
-    if (route.len == 0) return try allocator.dupe(u8, "src/pages/page.nsn");
+    if (route.len == 0) return try std.fmt.allocPrint(allocator, "{s}/pages/page.nsn", .{source_root});
 
     var segments = std.mem.splitScalar(u8, route, '/');
     while (segments.next()) |segment| {
@@ -30,7 +35,7 @@ pub fn pagePathAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
         }
     }
 
-    return try std.fmt.allocPrint(allocator, "src/pages/{s}/page.nsn", .{route});
+    return try std.fmt.allocPrint(allocator, "{s}/pages/{s}/page.nsn", .{ source_root, route });
 }
 
 /// Like `pagePathAlloc`, but honours `+`-prefixed (protected) folders: a URL
@@ -46,7 +51,7 @@ fn pagePathWithProtectedAlloc(io: std.Io, allocator: std.mem.Allocator, request_
         route = route[0 .. route.len - 1];
     }
 
-    if (route.len == 0) return try allocator.dupe(u8, "src/pages/page.nsn");
+    if (route.len == 0) return try std.fmt.allocPrint(allocator, "{s}/pages/page.nsn", .{source_root});
 
     var segments = std.mem.splitScalar(u8, route, '/');
     var collected: std.ArrayList([]const u8) = .empty;
@@ -62,7 +67,8 @@ fn pagePathWithProtectedAlloc(io: std.Io, allocator: std.mem.Allocator, request_
 
     var path: std.ArrayList(u8) = .empty;
     errdefer path.deinit(allocator);
-    try path.appendSlice(allocator, "src/pages");
+    try path.appendSlice(allocator, source_root);
+    try path.appendSlice(allocator, "/pages");
     for (collected.items) |segment| {
         const candidate = try std.fmt.allocPrint(allocator, "{s}/+{s}", .{ path.items, segment });
         defer allocator.free(candidate);
@@ -107,7 +113,8 @@ fn dynamicRouteAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
     const slug_index = segments.items.len - 1;
     var path: std.ArrayList(u8) = .empty;
     errdefer path.deinit(allocator);
-    try path.appendSlice(allocator, "src/pages/");
+    try path.appendSlice(allocator, source_root);
+    try path.appendSlice(allocator, "/pages/");
     for (segments.items, 0..) |segment, index| {
         if (index > 0) try path.append(allocator, '/');
         if (index == slug_index) {
@@ -180,7 +187,9 @@ pub const Resolved = struct {
 
 /// Reads `src/pages/error.nsn`, or returns null when the project has none.
 fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
-    return std.Io.Dir.cwd().readFileAlloc(io, "src/pages/error.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+    const error_path = try std.fmt.allocPrint(allocator, "{s}/pages/error.nsn", .{source_root});
+    defer allocator.free(error_path);
+    return std.Io.Dir.cwd().readFileAlloc(io, error_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
     };
@@ -203,7 +212,9 @@ fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const
     }
 
     var current = std.fs.path.dirname(page_path) orelse return try chain.toOwnedSlice(allocator);
-    while (std.mem.startsWith(u8, current, "src/pages")) {
+    const prefix_buf = try std.fmt.allocPrint(allocator, "{s}/pages", .{source_root});
+    defer allocator.free(prefix_buf);
+    while (std.mem.startsWith(u8, current, prefix_buf)) {
         const layout_path = try std.fmt.allocPrint(allocator, "{s}/layout.nsn", .{current});
 
         const contents: ?[]u8 = std.Io.Dir.cwd().readFileAlloc(io, layout_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
@@ -223,7 +234,7 @@ fn layoutChainAlloc(io: std.Io, allocator: std.mem.Allocator, page_path: []const
             try chain.append(allocator, .{ .path = layout_path, .contents = source });
         }
 
-        if (std.mem.eql(u8, current, "src/pages")) break;
+        if (std.mem.eql(u8, current, prefix_buf)) break;
         current = std.fs.path.dirname(current) orelse break;
     }
 

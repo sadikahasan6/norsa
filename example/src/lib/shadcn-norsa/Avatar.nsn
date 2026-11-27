@@ -1,0 +1,15 @@
+<norsa:script>
+	const baseline =
+		"relative flex size-8 shrink-0 overflow-hidden rounded-full";
+</norsa:script>
+
+{#if src}
+<span class="{baseline}">
+	{#if alt}{/if}
+	<img src="{src}" alt="{alt}" class="aspect-square size-full" />
+</span>
+{:else}
+<span class="{baseline} items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">
+	{#if fallback}{fallback}{/if}
+</span>
+{/if}

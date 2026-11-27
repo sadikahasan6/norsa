@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "w-full caption-bottom text-sm";
+</norsa:script>
+
+<table class="{baseline}">
+	<slot />
+</table>

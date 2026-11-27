@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "inline-flex items-center gap-0 [&>*]:rounded-none [&>*:first-child]:rounded-l-md [&>*:last-child]:rounded-r-md";
+</norsa:script>
+
+<div class="{baseline}">
+	<slot />
+</div>

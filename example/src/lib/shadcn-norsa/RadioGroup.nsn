@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "flex flex-col gap-2";
+</norsa:script>
+
+<div class="{baseline}" role="radiogroup">
+	<slot />
+</div>

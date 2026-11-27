@@ -466,10 +466,12 @@ fn readI16(cursor: *usize, payload: []const u8) !i16 {
 // `POST /_norsa/query`
 // ---------------------------------------------------------------------------
 
-/// The body of one `query(sql, params)` call from the browser.
+/// The body of one `query(sql, params)` call from the browser. `params` is
+/// optional in the protocol and defaults to none, so a caller may send just
+/// `{"sql":"…"}`.
 pub const QueryRequest = struct {
     sql: []const u8,
-    params: ?[]const std.json.Value,
+    params: ?[]const std.json.Value = null,
 };
 
 /// The largest `POST /_norsa/query` body accepted. Both servers refuse a
@@ -629,11 +631,27 @@ fn respondError(request: *std.http.Server.Request, status: std.http.Status, text
     });
 }
 
+/// The 401 for `POST /_norsa/query` when the request has no session and the
+/// project has not opted into anonymous access. Both servers answer it here so
+/// the response is identical.
+pub fn respondSignInRequired(request: *std.http.Server.Request) !void {
+    try request.respond("{\"error\":\"sign in required\"}\n", .{
+        .status = .unauthorized,
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
+    });
+}
+
 /// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
 /// `{"rows":[...]}`. Shared by the development and production servers so both
 /// use the same database settings and the same JSON shape.
 ///
-/// The browser does not get to choose the SQL freely: only statements present
+/// Access is decided by the caller (`auth.queryAuthorized`): a session is
+/// required unless the project sets `QUERY_ALLOW_ANONYMOUS`. On top of that,
+/// the browser does not get to choose the SQL freely: only statements present
 /// in the project's own sources run (see `loadProjectStatements`), values can
 /// only arrive as `$n` parameters, and only one statement per request is
 /// accepted. A crafted request therefore cannot read the auth tables or write
@@ -710,7 +728,7 @@ pub fn respondQueryRequest(
 
 /// Appends `text` as a JSON string literal. Markup characters are escaped as
 /// `\uXXXX`, so a value can never terminate a surrounding script tag.
-fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !void {
+pub fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !void {
     try out.append(allocator, '"');
     for (text) |c| {
         switch (c) {
@@ -730,6 +748,18 @@ fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text:
         }
     }
     try out.append(allocator, '"');
+}
+
+test "a query request without params is valid" {
+    const parsed = try std.json.parseFromSlice(
+        QueryRequest,
+        std.testing.allocator,
+        "{\"sql\":\"SELECT 1\"}",
+        .{ .ignore_unknown_fields = true },
+    );
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings("SELECT 1", parsed.value.sql);
+    try std.testing.expect(parsed.value.params == null);
 }
 
 test "only a single statement is runnable" {
