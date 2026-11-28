@@ -1158,6 +1158,28 @@ const page_html =
     \\.context-menu button:disabled { color: var(--muted); opacity: .6; }
     \\.context-menu .shortcut { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; }
     \\.context-menu .sep { height: 1px; margin: 4px 2px; background: var(--line); }
+    \\.dialog {
+    \\  width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+    \\  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text);
+    \\  box-shadow: 0 24px 70px rgba(0, 0, 0, .45);
+    \\}
+    \\.dialog::backdrop { background: rgba(2, 6, 23, .62); backdrop-filter: blur(2px); }
+    \\.dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); margin: 0; }
+    \\.dialog header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+    \\.dialog h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 600; }
+    \\.dialog .close { padding: 2px 7px; border-color: transparent; background: transparent; color: var(--muted); }
+    \\.dialog .close:hover { background: var(--panel-2); color: var(--text); }
+    \\.dialog-body { display: grid; gap: 12px; padding: 16px; overflow: auto; }
+    \\.dialog-message { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
+    \\.dialog-field { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+    \\.dialog-field input, .dialog-field textarea { width: 100%; background: var(--bg); color: var(--text); }
+    \\.dialog-field textarea { min-height: 120px; resize: vertical; font: 12.5px/1.6 ui-monospace, Menlo, monospace; }
+    \\.dialog-field small { color: var(--muted); font: 11.5px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    \\.dialog-error { margin: 0; color: var(--danger-text); font-size: 12px; line-height: 1.5; }
+    \\.dialog-error[hidden] { display: none; }
+    \\.dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+    \\.dialog footer .primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+    \\.dialog footer .danger { color: var(--danger-text); border-color: var(--danger-line); }
     \\.menu { display: none; padding: 4px 9px; font-size: 16px; line-height: 1.2; }
     \\#conn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     \\/* Tablet and phone: the table list becomes a drawer over the panel. */
@@ -1230,6 +1252,19 @@ const page_html =
     \\</main>
     \\<div id="toast"></div>
     \\<div id="context-menu" class="context-menu" role="menu" hidden></div>
+    \\<dialog id="dialog" class="dialog" aria-labelledby="dialog-title">
+    \\  <form id="dialog-form" novalidate>
+    \\    <header>
+    \\      <h2 id="dialog-title"></h2>
+    \\      <button id="dialog-close" class="close" type="button" aria-label="Close">✕</button>
+    \\    </header>
+    \\    <div id="dialog-body" class="dialog-body"></div>
+    \\    <footer>
+    \\      <button id="dialog-cancel" type="button">Cancel</button>
+    \\      <button id="dialog-confirm" class="primary" type="submit">Save</button>
+    \\    </footer>
+    \\  </form>
+    \\</dialog>
     \\<script>
     \\const state = { info: null, schema: null, schemaName: null, table: null, kind: null, tab: 'data', page: 0, limit: 50, sort: null, dir: 'asc', where: '' };
     \\const $ = (id) => document.getElementById(id);
@@ -1260,12 +1295,12 @@ const page_html =
     \\  if (children) for (const child of children) if (child != null) node.append(child);
     \\  return node;
     \\}
-    \\function toast(message, bad) {
+    \\function toast(message, bad, duration) {
     \\  const box = $('toast');
     \\  box.textContent = message;
     \\  box.className = bad ? 'show bad' : 'show';
     \\  clearTimeout(box._timer);
-    \\  box._timer = setTimeout(() => { box.className = ''; }, bad ? 6000 : 2500);
+    \\  box._timer = setTimeout(() => { box.className = ''; }, duration || (bad ? 6000 : 2500));
     \\}
     \\async function api(path, options) {
     \\  const response = await fetch(path, Object.assign({ headers: { 'content-type': 'application/json' } }, options || {}));
@@ -1423,9 +1458,104 @@ const page_html =
     \\    el('span', { class: 'muted', text: data.ctid ? '' : ' · read-only view' }),
     \\  ]));
     \\}
+    \\let dialogSession = 0;
+    \\function showDialog(options) {
+    \\  const dialog = $('dialog');
+    \\  if (dialog.open) dialog.close();
+    \\  const session = ++dialogSession;
+    \\  const form = $('dialog-form');
+    \\  const body = $('dialog-body');
+    \\  const title = $('dialog-title');
+    \\  const confirm = $('dialog-confirm');
+    \\  const cancel = $('dialog-cancel');
+    \\  const close = $('dialog-close');
+    \\  const error = el('p', { class: 'dialog-error', hidden: '' });
+    \\  title.textContent = options.title || 'Edit';
+    \\  confirm.textContent = options.confirmText || 'Save';
+    \\  confirm.className = options.danger ? 'danger' : 'primary';
+    \\  cancel.textContent = options.cancelText || 'Cancel';
+    \\  body.replaceChildren();
+    \\  if (options.message) body.append(el('p', { class: 'dialog-message', text: options.message }));
+    \\  const fields = new Map();
+    \\  for (const field of options.fields || []) {
+    \\    const input = field.multiline
+    \\      ? el('textarea', { rows: String(field.rows || 8), spellcheck: 'false', placeholder: field.placeholder || '' })
+    \\      : el('input', { type: 'text', spellcheck: 'false', placeholder: field.placeholder || '' });
+    \\    input.name = field.name;
+    \\    input.value = field.value === null || field.value === undefined ? '' : String(field.value);
+    \\    body.append(el('label', { class: 'dialog-field' }, [
+    \\      el('span', { text: field.label }),
+    \\      input,
+    \\      field.hint ? el('small', { text: field.hint }) : null,
+    \\    ]));
+    \\    fields.set(field.name, input);
+    \\  }
+    \\  body.append(error);
+    \\  const first = fields.values().next().value;
+    \\  return new Promise((resolve) => {
+    \\    let settled = false;
+    \\    const done = (value) => {
+    \\      if (settled) return;
+    \\      settled = true;
+    \\      dialog.close();
+    \\      resolve(value);
+    \\    };
+    \\    dialog.onclose = () => {
+    \\      if (session !== dialogSession) return;
+    \\      if (!settled) { settled = true; resolve(null); }
+    \\    };
+    \\    dialog.onclick = (event) => { if (event.target === dialog) done(null); };
+    \\    close.onclick = () => done(null);
+    \\    cancel.onclick = () => done(null);
+    \\    form.onsubmit = (event) => {
+    \\      event.preventDefault();
+    \\      const values = {};
+    \\      for (const field of options.fields || []) {
+    \\        const input = fields.get(field.name);
+    \\        const value = field.trim === false ? input.value : input.value.trim();
+    \\        if (field.required !== false && !value) {
+    \\          error.textContent = field.label + ' is required.';
+    \\          error.hidden = false;
+    \\          input.focus();
+    \\          return;
+    \\        }
+    \\        values[field.name] = value;
+    \\      }
+    \\      if (options.validate) {
+    \\        const message = options.validate(values);
+    \\        if (message) { error.textContent = message; error.hidden = false; return; }
+    \\      }
+    \\      done(values);
+    \\    };
+    \\    for (const input of fields.values()) {
+    \\      if (input.tagName === 'TEXTAREA') input.addEventListener('keydown', (event) => {
+    \\        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); form.requestSubmit(); }
+    \\      });
+    \\    }
+    \\    dialog.showModal();
+    \\    if (first) first.focus(); else confirm.focus();
+    \\  });
+    \\}
+    \\function confirmAction(options) {
+    \\  return showDialog(Object.assign({ fields: [], confirmText: 'Confirm' }, options)).then((value) => value !== null);
+    \\}
+    \\function parseJsonObject(text) {
+    \\  try {
+    \\    const values = JSON.parse(text);
+    \\    if (!values || typeof values !== 'object' || Array.isArray(values)) return { error: 'Enter a JSON object.' };
+    \\    return { values: values };
+    \\  } catch (error) {
+    \\    return { error: 'Invalid JSON: ' + error.message };
+    \\  }
+    \\}
     \\async function editCell(row, column, value) {
-    \\  const entered = prompt('New value for ' + column + ' (empty = NULL, JSON true/false/number allowed):', value === null ? '' : String(value));
-    \\  if (entered === null) return;
+    \\  const result = await showDialog({
+    \\    title: 'Edit ' + column,
+    \\    fields: [{ name: 'value', label: column, value: value === null ? '' : String(value), required: false, trim: false, hint: 'Empty = NULL. true, false, and numbers are stored as JSON values.' }],
+    \\    confirmText: 'Save',
+    \\  });
+    \\  if (!result) return;
+    \\  const entered = result.value;
     \\  let parsed = entered;
     \\  if (entered === '') parsed = null;
     \\  else if (entered === 'true') parsed = true;
@@ -1436,24 +1566,35 @@ const page_html =
     \\async function editRow(row, columns, ctid) {
     \\  const current = {};
     \\  columns.forEach((column, index) => { if (column.name !== '_ctid') current[column.name] = row[index]; });
-    \\  const entered = prompt('Row values as JSON:', JSON.stringify(current, null, 2));
-    \\  if (entered === null) return;
-    \\  let values;
-    \\  try { values = JSON.parse(entered); } catch (error) { toast('Invalid JSON: ' + error.message, true); return; }
-    \\  await mutate('/api/rows/update', { schema: state.schemaName, table: state.table, ctid: ctid, values: values }, 'Row updated');
+    \\  const result = await showDialog({
+    \\    title: 'Edit row',
+    \\    fields: [{ name: 'json', label: 'Row JSON', multiline: true, rows: 12, value: JSON.stringify(current, null, 2), hint: 'Edit values as a JSON object. Ctrl+Enter saves.' }],
+    \\    confirmText: 'Save changes',
+    \\    validate: (values) => parseJsonObject(values.json).error,
+    \\  });
+    \\  if (!result) return;
+    \\  const parsed = parseJsonObject(result.json);
+    \\  if (parsed.error) { toast(parsed.error, true); return; }
+    \\  await mutate('/api/rows/update', { schema: state.schemaName, table: state.table, ctid: ctid, values: parsed.values }, 'Row updated');
     \\}
     \\async function insertRow() {
     \\  const schema = state.schema.columns.filter((column) => column[0] === state.schemaName && column[1] === state.table);
     \\  const template = {};
     \\  for (const column of schema) template[column[2]] = null;
-    \\  const entered = prompt('New row as JSON (omit generated columns, or leave null):', JSON.stringify(template, null, 2));
-    \\  if (entered === null) return;
-    \\  let values;
-    \\  try { values = JSON.parse(entered); } catch (error) { toast('Invalid JSON: ' + error.message, true); return; }
-    \\  await mutate('/api/rows/insert', { schema: state.schemaName, table: state.table, values: values }, 'Row inserted');
+    \\  const result = await showDialog({
+    \\    title: 'Insert row',
+    \\    message: 'Omit generated columns or leave them null.',
+    \\    fields: [{ name: 'json', label: 'Row JSON', multiline: true, rows: 12, value: JSON.stringify(template, null, 2), hint: 'Edit values as a JSON object. Ctrl+Enter inserts.' }],
+    \\    confirmText: 'Insert row',
+    \\    validate: (values) => parseJsonObject(values.json).error,
+    \\  });
+    \\  if (!result) return;
+    \\  const parsed = parseJsonObject(result.json);
+    \\  if (parsed.error) { toast(parsed.error, true); return; }
+    \\  await mutate('/api/rows/insert', { schema: state.schemaName, table: state.table, values: parsed.values }, 'Row inserted');
     \\}
     \\async function deleteRow(ctid) {
-    \\  if (!confirm('Delete this row?')) return;
+    \\  if (!(await confirmAction({ title: 'Delete row?', message: 'This row will be permanently removed.', confirmText: 'Delete row', danger: true }))) return;
     \\  await mutate('/api/rows/delete', { schema: state.schemaName, table: state.table, ctid: ctid }, 'Row deleted');
     \\}
     \\async function mutate(path, payload, message) {
@@ -1492,60 +1633,82 @@ const page_html =
     \\  await loadSchema(!(options && options.skipOpen));
     \\  return true;
     \\}
-    \\function createTable() {
-    \\  const schema = prompt('Schema:', activeSchema());
-    \\  if (schema === null) return;
-    \\  const name = prompt('New table name:');
-    \\  if (!name) return;
-    \\  const columns = prompt('Column definitions (SQL):', 'id INTEGER PRIMARY KEY, name TEXT NOT NULL');
-    \\  if (!columns) return;
-    \\  runSchema('CREATE TABLE ' + quoteIdent(schema) + '.' + quoteIdent(name) + ' (' + columns + ')', 'Table created', { skipOpen: true }).then((ok) => {
-    \\    if (ok) openTable(schema, name);
+    \\async function createTable() {
+    \\  const result = await showDialog({
+    \\    title: 'Create table',
+    \\    fields: [
+    \\      { name: 'schema', label: 'Schema', value: activeSchema(), placeholder: 'main' },
+    \\      { name: 'name', label: 'Table name', placeholder: 'my_table' },
+    \\      { name: 'columns', label: 'Column definitions (SQL)', multiline: true, rows: 7, value: 'id INTEGER PRIMARY KEY, name TEXT NOT NULL', hint: 'Comma-separated SQL column definitions.' },
+    \\    ],
+    \\    confirmText: 'Create table',
     \\  });
+    \\  if (!result) return;
+    \\  if (await runSchema('CREATE TABLE ' + quoteIdent(result.schema) + '.' + quoteIdent(result.name) + ' (' + result.columns + ')', 'Table created', { skipOpen: true })) openTable(result.schema, result.name);
     \\}
-    \\function addColumn() {
+    \\async function addColumn() {
     \\  if (!state.table) return;
-    \\  const name = prompt('Column name:');
-    \\  if (!name) return;
-    \\  const definition = prompt('Column definition (SQL):', 'TEXT');
-    \\  if (!definition) return;
-    \\  runSchema('ALTER TABLE ' + tableRef() + ' ADD COLUMN ' + quoteIdent(name) + ' ' + definition, 'Column added');
+    \\  const result = await showDialog({
+    \\    title: 'Add column',
+    \\    fields: [
+    \\      { name: 'name', label: 'Column name', placeholder: 'email' },
+    \\      { name: 'definition', label: 'Column definition (SQL)', value: 'TEXT', multiline: true, rows: 4, hint: 'SQL type and constraints, for example TEXT NOT NULL.' },
+    \\    ],
+    \\    confirmText: 'Add column',
+    \\  });
+    \\  if (!result) return;
+    \\  await runSchema('ALTER TABLE ' + tableRef() + ' ADD COLUMN ' + quoteIdent(result.name) + ' ' + result.definition, 'Column added');
     \\}
-    \\function renameColumn() {
+    \\async function renameColumn() {
     \\  if (!state.table) return;
-    \\  const from = prompt('Column to rename:');
-    \\  if (!from) return;
-    \\  const to = prompt('New column name:');
-    \\  if (!to) return;
-    \\  runSchema('ALTER TABLE ' + tableRef() + ' RENAME COLUMN ' + quoteIdent(from) + ' TO ' + quoteIdent(to), 'Column renamed');
+    \\  const result = await showDialog({
+    \\    title: 'Rename column',
+    \\    fields: [
+    \\      { name: 'from', label: 'Column to rename', placeholder: 'old_name' },
+    \\      { name: 'to', label: 'New column name', placeholder: 'new_name' },
+    \\    ],
+    \\    confirmText: 'Rename',
+    \\  });
+    \\  if (!result) return;
+    \\  await runSchema('ALTER TABLE ' + tableRef() + ' RENAME COLUMN ' + quoteIdent(result.from) + ' TO ' + quoteIdent(result.to), 'Column renamed');
     \\}
-    \\function dropColumn() {
+    \\async function dropColumn() {
     \\  if (!state.table) return;
-    \\  const name = prompt('Column to drop:');
-    \\  if (!name || !confirm('Drop column ' + name + '? This cannot be undone.')) return;
-    \\  runSchema('ALTER TABLE ' + tableRef() + ' DROP COLUMN ' + quoteIdent(name), 'Column dropped');
+    \\  const result = await showDialog({
+    \\    title: 'Drop column',
+    \\    message: 'This cannot be undone.',
+    \\    fields: [{ name: 'name', label: 'Column to drop', placeholder: 'column_name' }],
+    \\    confirmText: 'Drop column',
+    \\    danger: true,
+    \\  });
+    \\  if (!result) return;
+    \\  await runSchema('ALTER TABLE ' + tableRef() + ' DROP COLUMN ' + quoteIdent(result.name), 'Column dropped');
     \\}
-    \\function renameTableAt(schema, table) {
-    \\  const name = prompt('New table name:', table);
-    \\  if (!name || name === table) return;
+    \\async function renameTableAt(schema, table) {
+    \\  const result = await showDialog({
+    \\    title: 'Rename table',
+    \\    fields: [{ name: 'name', label: 'New table name', value: table }],
+    \\    confirmText: 'Rename',
+    \\  });
+    \\  if (!result || !result.name || result.name === table) return;
     \\  const current = state.schemaName === schema && state.table === table;
-    \\  runSchema('ALTER TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table) + ' RENAME TO ' + quoteIdent(name), 'Table renamed', { skipOpen: true }).then((ok) => {
-    \\    if (!ok) return;
-    \\    if (current) openTable(schema, name); else loadSchema();
-    \\  });
+    \\  if (await runSchema('ALTER TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table) + ' RENAME TO ' + quoteIdent(result.name), 'Table renamed', { skipOpen: true })) {
+    \\    if (current) openTable(schema, result.name); else loadSchema();
+    \\  }
     \\}
     \\function renameTable() {
     \\  if (state.table) renameTableAt(state.schemaName, state.table);
     \\}
-    \\function dropTableAt(schema, table) {
-    \\  if (!confirm('Drop table ' + schema + '.' + table + '? This cannot be undone.')) return;
+    \\async function dropTableAt(schema, table) {
+    \\  if (!(await confirmAction({ title: 'Drop table?', message: 'Drop ' + schema + '.' + table + '? This cannot be undone.', confirmText: 'Drop table', danger: true }))) return;
     \\  const current = state.schemaName === schema && state.table === table;
     \\  if (current) {
     \\    state.table = null;
     \\    state.schemaName = null;
     \\    $('title').textContent = 'no table selected';
     \\  }
-    \\  runSchema('DROP TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table), 'Table dropped', { skipOpen: true }).then(() => { if (current) render(); });
+    \\  await runSchema('DROP TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table), 'Table dropped', { skipOpen: true });
+    \\  if (current) render();
     \\}
     \\function dropTable() {
     \\  if (state.table) dropTableAt(state.schemaName, state.table);
@@ -1729,14 +1892,44 @@ const page_html =
     \\  }
     \\  field.dispatchEvent(new Event('input', { bubbles: true }));
     \\}
-    \\async function pasteInto(field) {
-    \\  try {
-    \\    const text = await navigator.clipboard.readText();
-    \\    insertText(field, text);
-    \\  } catch (error) {
-    \\    toast('Clipboard read was blocked', true);
-    \\  }
+    \\let pendingPaste = null;
+    \\let pendingPasteTimer = 0;
+    \\function clearPendingPaste() {
+    \\  pendingPaste = null;
+    \\  clearTimeout(pendingPasteTimer);
     \\}
+    \\function beginPasteFallback(field) {
+    \\  field.focus();
+    \\  pendingPaste = field;
+    \\  clearTimeout(pendingPasteTimer);
+    \\  pendingPasteTimer = setTimeout(clearPendingPaste, 30000);
+    \\  toast('Clipboard access is blocked. Press Ctrl+V or ⌘V now to paste into this field.', false, 12000);
+    \\}
+    \\async function pasteInto(field) {
+    \\  let text = null;
+    \\  try {
+    \\    if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText();
+    \\  } catch (error) {}
+    \\  if (text !== null) {
+    \\    if (text.length === 0) toast('Clipboard is empty', true);
+    \\    else { insertText(field, text); toast('Pasted'); }
+    \\    return;
+    \\  }
+    \\  beginPasteFallback(field);
+    \\}
+    \\document.addEventListener('paste', (event) => {
+    \\  if (!pendingPaste) return;
+    \\  const field = pendingPaste;
+    \\  const text = event.clipboardData ? event.clipboardData.getData('text/plain') : '';
+    \\  clearPendingPaste();
+    \\  if (!text) return;
+    \\  event.preventDefault();
+    \\  insertText(field, text);
+    \\  toast('Pasted');
+    \\});
+    \\document.addEventListener('pointerdown', (event) => {
+    \\  if (pendingPaste && event.target !== pendingPaste && !pendingPaste.contains(event.target)) clearPendingPaste();
+    \\}, true);
     \\function hideContextMenu() {
     \\  const menu = $('context-menu');
     \\  if (!menu) return;
