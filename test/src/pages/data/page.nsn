@@ -1,0 +1,70 @@
+<norsa:script>
+    const todos = query(
+        "SELECT id, title, completed FROM todos ORDER BY id DESC",
+    ).rows;
+
+    const fd = formData();
+    const title = fd.title;
+    const id = fd.id;
+    const completed = fd.completed;
+
+    fn create() {
+        if (!title) {
+            // return error message
+        } else {
+            query("INSERT INTO todos (title) VALUES ($1)", [title]);
+            return { success: true };
+        }
+    }
+
+    fn update() {
+        if (!title || !id) {
+            // return error message;
+        } else {
+            query("UPDATE todos SET title = $1, completed = $2 WHERE id = $3", [
+                title,
+                // An unchecked checkbox sends no field at all, so only an
+                // explicitly checked one counts as completed.
+                completed === "on" || completed === "true",
+                id,
+            ]);
+            return { success: true };
+        }
+    }
+
+    fn remove() {
+        if (!id) {
+            // return error message;
+        } else {
+            query("DELETE FROM todos WHERE id = $1", [id]);
+            return { success: true } && goto("/about/home");
+        }
+    }
+
+    Actions = { create, update, remove }; //Form action functions
+</norsa:script>
+
+<form method="POST" action="?/create" class="flex gap-2">
+    <Input type="text" name="title" placeholder="New todo..." required />
+    <Button type="submit">Add</Button>
+</form>
+
+<ul>
+    {#each todos as todo}
+    <li>
+        <!-- UPDATE FORM -->
+        <form method="POST" action="?/update" style="display: inline">
+            <input type="hidden" name="id" value="{todo.id}" />
+            <Checkbox name="completed" :checked="{todo.completed}" />
+            <Input type="text" name="title" value="{todo.title}" required />
+            <Button type="submit" size="sm">Save</Button>
+        </form>
+
+        <!-- DELETE FORM -->
+        <form method="POST" action="?/remove" style="display: inline">
+            <input type="hidden" name="id" value="{todo.id}" />
+            <Button type="submit" variant="destructive" size="sm">Delete</Button>
+        </form>
+    </li>
+    {/each}
+</ul>

@@ -1,0 +1,27 @@
+<norsa:head>
+	<title>Calendar — Norsa</title>
+</norsa:head>
+
+<norsa:script>
+	// The calendar keeps its own month and selection state: the buttons and the
+	// day cells update it in place, without a page reload.
+</norsa:script>
+
+<section class="mx-auto max-w-2xl px-6 py-16">
+	<h1 class="text-3xl font-bold text-slate-900 dark:text-slate-50">Calendar</h1>
+	<p class="mt-3 text-slate-600 dark:text-slate-400">
+		Press ‹ or › to change the month, <strong>Today</strong> to come back, and click a
+		day to select it. The calendar opens on November 2026 with the 27th selected.
+	</p>
+
+	<div class="mt-8">
+		<Calendar year="2026" month="11" selected="27" />
+	</div>
+
+	<p class="mt-6 text-sm text-slate-500 dark:text-slate-400">
+		The grid is built from the <code class="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">year</code>,
+		<code class="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">month</code> and
+		<code class="rounded bg-slate-100 px-1 py-0.5 dark:bg-slate-800">selected</code> props, then moved
+		by the calendar's own state.
+	</p>
+</section>

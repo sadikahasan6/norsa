@@ -1,0 +1,8 @@
+<norsa:script>
+	const baseline =
+		"flex h-full w-full flex-col overflow-hidden rounded-md border border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50";
+</norsa:script>
+
+<div class="flex h-full w-full flex-col overflow-hidden rounded-md border border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50">
+	<slot />
+</div>

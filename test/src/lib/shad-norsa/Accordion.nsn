@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "w-full divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800";
+</norsa:script>
+
+<div class="w-full divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+	<slot />
+</div>

@@ -1,0 +1,42 @@
+<!--
+  Protected route demo.
+
+  The `+` before the folder name is what protects this page: the URL stays
+  /protected, and the server only renders this markup for a browser holding a
+  valid `norsa_session` cookie. Without one the framework answers 401 with
+  src/pages/error.nsn, so nothing below ever reaches an anonymous visitor and
+  there is no client-side guard to bypass.
+
+  Prefixing a parent folder (`+admin/reports`) protects that route only; a
+  child is not protected unless its own folder carries the `+` too.
+-->
+
+<norsa:script>
+    // Only runs for a signed-in visitor: the server already refused everyone
+    // else. It puts the browser back on /auth if the session expires while the
+    // page is open in a client-side navigation.
+    onMount(() => {
+        if (!norsa.signedIn) goto("/auth");
+    });
+</norsa:script>
+
+<norsa:head>
+    <title>Protected</title>
+</norsa:head>
+
+<main class="p-8">
+    {#if norsa.signedIn}
+    <h1 class="text-4xl">Hello, {norsa.user.name}</h1>
+    <p class="mt-2 text-gray-700">
+        Signed in as @{norsa.user.username} (user #{norsa.user.id}).
+    </p>
+    <form method="POST" action="/_norsa/auth/signout" class="mt-6">
+        <button type="submit" class="border px-4 py-2">Sign out</button>
+    </form>
+    {:else}
+    <h1 class="text-4xl">401 Unauthorized</h1>
+    <p class="mt-2 text-gray-700">
+        <a class="text-blue-600" href="/auth">Sign in</a> to view this page.
+    </p>
+    {/if}
+</main>

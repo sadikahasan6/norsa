@@ -1,0 +1,28 @@
+<norsa:script>
+    let active = "bg-gray-100";
+    let linkClass = "px-3 block py-2 rounded-lg text-xs ";
+</norsa:script>
+<main class="px-12 flex">
+    <aside class="w-50 pe-5 h-screen border-r shadow">
+        <ul class="flex flex-col gap-1.5 px-2 py-5">
+            <li>
+                <a urlMatch():class="{active}" class="{linkClass} " href="button"
+                    >Button</a
+                >
+            </li>
+            <li>
+                <a urlMatch():class="{active}" class="{linkClass}" href="test1"
+                    >Test 1</a
+                >
+            </li>
+            <li>
+                <a urlMatch():class="{active}" class="{linkClass}" href="test2"
+                    >Test 2</a
+                >
+            </li>
+        </ul>
+    </aside>
+    <div class="pl-5 py-5">
+        <slot />
+    </div>
+</main>

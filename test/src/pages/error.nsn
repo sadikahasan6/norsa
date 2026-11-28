@@ -1,0 +1,13 @@
+<norsa:head>
+    <title>Error {page.status}</title>
+</norsa:head>
+
+<div class="p-18">
+    <h1 class="text-3xl font-bold">Error {page.status}</h1>
+    <p class="mt-4 text-lg text-gray-700">{page.error.message}</p>
+    <div class="mt-6">
+        <a href="/" class="text-blue-500 border hover:text-blue-700"
+            >Back to home</a
+        >
+    </div>
+</div>

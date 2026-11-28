@@ -1,0 +1,21 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [pagekit, cms, content-management, website, php, logo, brand, open-source, builder]
+category: Brand
+version: "1.36"
+unicode: "edd1"
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12.077 20h-5.077v-16h11v14h-5.077" />
+</svg>

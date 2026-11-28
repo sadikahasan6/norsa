@@ -1,0 +1,23 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [direction, west, previous, back, dotted, pointer, navigation, arrow, left, dashed]
+category: Arrows
+version: "3.19"
+unicode: "10069"
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12h6m3 0h1.5m3 0h.5" />
+  <path d="M5 12l6 6" />
+  <path d="M5 12l6 -6" />
+</svg>

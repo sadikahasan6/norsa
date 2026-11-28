@@ -1,0 +1,24 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [layers, stack, done, success, confirmed, approved, verified, tick, check]
+category: Design
+unicode: "102a4"
+version: "3.48"
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 4l-8 4l8 4l8 -4l-8 -4" />
+  <path d="M4 12l8 4" />
+  <path d="M4 16l7.004 3.502" />
+  <path d="M15 19l2 2l4 -4" />
+</svg>

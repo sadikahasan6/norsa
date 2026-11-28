@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "flex flex-row items-center gap-1";
+</norsa:script>
+
+<nav class="flex flex-row items-center gap-1" aria-label="Pagination">
+	<slot />
+</nav>

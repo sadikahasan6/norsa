@@ -1,0 +1,10 @@
+<norsa:script>
+    fn redirect1() {
+        // redirect ('/about/home');
+        goto ('/about/home'); // would work the same way ;
+    }
+
+    onMount({redirect1});
+</norsa:script>
+
+Redirecting............ if not work <a href="#" onclick={redirect1}>click here.</a>

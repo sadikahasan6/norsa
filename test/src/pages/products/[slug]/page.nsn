@@ -1,0 +1,8 @@
+<norsa:head>
+    <title>{slug}</title>
+</norsa:head>
+
+<div class="text-3xl">
+    <div class="text-lg text-green-700">{slug} - Test</div>
+    <p>This is for test purpose for the item of {slug} and <slug /></p>
+</div>
