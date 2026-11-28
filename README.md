@@ -29,6 +29,22 @@ ns dev
 
 The development server runs at `http://127.0.0.1:8080` by default. Set `PORT` in `.env` to change the port.
 
+On a terminal, `ns init` ends by asking which database the project should use —
+SQLite, PostgreSQL, or none — and writes the answer to `.env`. A piped or
+scripted `ns init` never waits for an answer: it skips the question and leaves
+the database unconfigured, so `ns init db` can be run whenever it suits.
+
+`ns init` prints the useful next commands when it finishes:
+
+```sh
+ns init db       # configure SQLite (or Postgres) in .env
+ns init auth     # add /auth and /protected demo pages (requires db)
+ns dev           # start the development server
+ns build          # build the production bundle into dist/
+ns serve          # serve the production bundle
+ns db:studio      # browse the configured database
+```
+
 Show the installed Norsa version with:
 
 ```sh
@@ -114,6 +130,70 @@ Both engines share the same `query` API and `$1`/`?` placeholders. Browse and ed
 the database with `ns db:studio`; for SQLite, rows are identified by their primary
 key (the engine has no SQL-level `rowid`). Until a database is configured,
 `ns db:studio` shows setup instructions instead of opening the default connection.
+
+Configure a database from the CLI with:
+
+```sh
+ns init db                         # SQLite in app.db
+ns init db --database myapp.db     # custom SQLite file
+ns init db --engine postgres       # use PostgreSQL + existing DB_* settings
+ns init db --force                 # replace an existing DB_* choice
+```
+
+Run on a terminal, `ns init db` asks the engine and the database name instead of
+taking the defaults, so `ns init db` on its own is enough to pick a database.
+
+`ns init db` edits only `DB_ENGINE` and `DB_DATABASE`; other `.env` settings are
+preserved. When the file already uses the `DB_CONNECTION` alias, that line is
+updated instead of adding a second engine setting. Repeat it without flags to see
+the current database, or use `--force` to replace it.
+
+## Authentication
+
+Norsa has built-in cookie-session authentication. It is only useful when a
+database is configured, because accounts and sessions are stored in
+`norsa_users` and `norsa_sessions`. Configure one first:
+
+```sh
+ns init db
+```
+
+Then add the sample auth pages and create the auth tables:
+
+```sh
+ns init auth
+```
+
+This creates:
+
+- `src/pages/auth/page.nsn` — signup and sign-in forms at `/auth`
+- `src/pages/+protected/page.nsn` — a route that requires a signed-in session
+
+The command refuses to run without a configured, reachable database, so a
+mostly-static project never gets auth pages it cannot use. If the database is
+missing, it prints the `ns init db` step instead of creating the pages.
+
+The server owns these routes; there is no client-side auth library to install:
+
+```text
+POST /_norsa/auth/signup   name, username, password -> session + redirect
+POST /_norsa/auth/signin   username, password        -> session + redirect
+POST /_norsa/auth/signout                           -> redirect
+GET  /_norsa/auth/me                                -> session JSON
+```
+
+Pages read the resolved identity from `norsa`:
+
+```nsn
+{#if norsa.signedIn}
+    <p>Hello, {norsa.user.name}</p>
+{/if}
+```
+
+Passwords are hashed with Argon2id; the session cookie is HttpOnly,
+SameSite=Lax, and marked Secure when the request is HTTPS. A folder prefixed
+with `+` (like `src/pages/+protected/`) is server-protected: anonymous requests
+receive the project's 401 error page before any page code runs.
 
 ## Working on the bundled components
 

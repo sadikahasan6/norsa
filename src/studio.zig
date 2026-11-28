@@ -977,7 +977,7 @@ const welcome_html =
     \\  <button id="theme" class="theme" type="button" title="Switch to dark mode" aria-label="Switch to dark mode">☾ Dark</button>
     \\  <h1>Norsa DB Studio</h1>
     \\  <p>No database is configured for this project, so the studio has nothing to connect to.</p>
-    \\  <p>Uncomment and edit the database lines in <code>.env</code>, then run <code>ns db:studio</code> again:</p>
+    \\  <p>Run <code>ns init db</code> to configure SQLite, then run <code>ns db:studio</code> again:</p>
     \\  <pre>DB_ENGINE=sqlite
     \\DB_DATABASE=app.db</pre>
     \\  <p>or, for PostgreSQL:</p>

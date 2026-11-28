@@ -16,6 +16,7 @@ const db = @import("db.zig");
 const studio = @import("studio.zig");
 const auth = @import("auth.zig");
 const request_body = @import("body.zig");
+const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
 
@@ -446,7 +447,7 @@ fn printHelp() !void {
             "  build         Build a production bundle into dist/\n" ++
             "  serve         Serve the production bundle from dist/\n" ++
             "  db:studio     Browse and query the project database in the browser\n" ++
-            "  init          Create a project in the current directory\n" ++
+            "  init          Create a project (ns init db, ns init auth configure it)\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  --help, -h    Show help for ns or a command\n",
@@ -523,9 +524,47 @@ fn printDbStudioHelp() !void {
 fn printInitHelp() !void {
     std.debug.print(
         "\x1b[32mCreate a Norsa project in the current directory.\x1b[0m\n" ++
-            "Usage: ns init [flags]\n" ++
+            "Usage: ns init [db|auth] [flags]\n" ++
+            "\x1b[34mSubcommands:\x1b[0m\n" ++
+            "  db            Configure a database in .env. Asks which engine to use\n" ++
+            "                (SQLite or PostgreSQL) when it is run on a terminal.\n" ++
+            "  auth          Add the /auth and /protected demo pages. Needs a\n" ++
+            "                configured, reachable database first.\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
-            "  --help, -h    Show help for the init command\n",
+            "  --help, -h    Show help for ns or a command\n",
+        .{},
+    );
+}
+
+fn printInitDbHelp() !void {
+    std.debug.print(
+        "\x1b[32mConfigure the project database in .env.\x1b[0m\n" ++
+            "Usage: ns init db [flags]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --engine <e>    sqlite or postgres. Asked for when the flag is missing.\n" ++
+            "  --database <d>  The database name, or the SQLite file path. Asked for\n" ++
+            "                  when the flag is missing; defaults to app.db or myapp.\n" ++
+            "  --force         Replace a database that is already configured.\n" ++
+            "  --help, -h      Show help for the init db command.\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  On a terminal the two questions are asked interactively; elsewhere\n" ++
+            "  the defaults above are used, so scripts pass --engine/--database\n" ++
+            "  instead of piping answers.\n" ++
+            "  Only the engine and DB_DATABASE lines of .env are written; every\n" ++
+            "  other setting is preserved.\n",
+        .{},
+    );
+}
+
+fn printInitAuthHelp() !void {
+    std.debug.print(
+        "\x1b[32mAdd the /auth and /protected demo pages to the project.\x1b[0m\n" ++
+            "Usage: ns init auth [flags]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --help, -h    Show help for the init auth command.\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  The command refuses to run without a configured, reachable database:\n" ++
+            "  the pages store accounts and sessions, so run `ns init db` first.\n",
         .{},
     );
 }
@@ -612,11 +651,34 @@ pub fn run(init: std.process.Init) !void {
         return runDbStudio(init, studio_port);
     }
     if (std.mem.eql(u8, first_arg, "init")) {
-        const next_arg = args_it.next();
-        if (next_arg) |flag| {
-            if (std.mem.eql(u8, flag, "--help") or std.mem.eql(u8, flag, "-h")) return printInitHelp();
+        const next_arg = args_it.next() orelse return initializeProject(init);
+        if (std.mem.eql(u8, next_arg, "--help") or std.mem.eql(u8, next_arg, "-h")) return printInitHelp();
+        if (std.mem.eql(u8, next_arg, "db")) {
+            var init_db_args: std.ArrayList([]const u8) = .empty;
+            defer init_db_args.deinit(std.heap.page_allocator);
+            while (args_it.next()) |argument| try init_db_args.append(std.heap.page_allocator, argument);
+            const options = parseInitDbArgs(init_db_args.items) catch |err| {
+                switch (err) {
+                    error.MissingEngine => std.debug.print("Missing value for --engine. Usage: ns init db --engine <sqlite|postgres>\n", .{}),
+                    error.MissingDatabase => std.debug.print("Missing value for --database. Usage: ns init db --database <name>\n", .{}),
+                    error.UnknownEngine => std.debug.print("Unknown engine. Use `sqlite` or `postgres`.\n", .{}),
+                    error.UnknownOption => std.debug.print("Unknown option for `ns init db`. Usage: ns init db [--engine <engine>] [--database <name>] [--force]\n", .{}),
+                }
+                std.process.exit(2);
+            };
+            if (options.help) return printInitDbHelp();
+            return initializeDatabase(init, options);
         }
-        return initializeProject(init);
+        if (std.mem.eql(u8, next_arg, "auth")) {
+            while (args_it.next()) |argument| {
+                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitAuthHelp();
+                std.debug.print("Unknown option for `ns init auth`: {s}. Usage: ns init auth [--help]\n", .{argument});
+                std.process.exit(2);
+            }
+            return initializeAuth(init);
+        }
+        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth] [--help]\n", .{next_arg});
+        std.process.exit(2);
     }
     return printHelp();
 }
@@ -742,6 +804,464 @@ fn initializeProject(init: std.process.Init) !void {
     } else {
         std.debug.print("kept existing src/lib/\n", .{});
     }
+
+    // Scaffolding done: the one question a new project has to answer before
+    // `query(sql, params)` can do anything is which database it talks to. A
+    // terminal is asked; a piped `ns init` (a script, CI) is never left waiting
+    // for an answer it cannot give, and gets the next-steps list instead.
+    const configured = try resolveDbSettings(init, init.io, std.heap.page_allocator);
+    if (configured) |settings| {
+        // Run again in a project that already chose: report the choice instead
+        // of asking to replace it.
+        printCurrentDatabase(settings);
+    } else if (prompt.isInteractive(init.io)) {
+        var name_buf: [512]u8 = undefined;
+        if (try askDatabase(init.io, &name_buf)) |chosen| {
+            try writeDbEnv(init.io, std.heap.page_allocator, chosen.engine, chosen.name);
+            warnEnvOverride(init);
+            printDatabaseConfigured(chosen.engine, chosen.name);
+        } else {
+            std.debug.print("No database written. `ns init db` asks the same questions whenever you're ready.\n", .{});
+        }
+    }
+    printNextSteps();
+}
+
+/// The commands worth knowing about once a project exists. `ns init` prints
+/// this last, so it stays on screen after the file list scrolls away.
+fn printNextSteps() void {
+    std.debug.print(
+        "\n\x1b[34mNext steps:\x1b[0m\n" ++
+            "  \x1b[36mns init db\x1b[0m     configure SQLite or PostgreSQL in .env\n" ++
+            "  \x1b[36mns init auth\x1b[0m   add the /auth and /protected demo pages (needs a database)\n" ++
+            "  \x1b[36mns dev\x1b[0m         start the development server\n" ++
+            "  \x1b[36mns build\x1b[0m       build the production bundle into dist/\n" ++
+            "  \x1b[36mns serve\x1b[0m       serve the production bundle\n" ++
+            "  \x1b[36mns db:studio\x1b[0m   browse the configured database in the browser\n",
+        .{},
+    );
+}
+
+/// The answer to the database question: an engine, plus what the engine is
+/// pointed at — a file path for SQLite, a database name for PostgreSQL.
+const ChosenDatabase = struct {
+    engine: db.Engine,
+    name: []const u8,
+};
+
+/// The engine question, shared by `ns init` and `ns init db`. Null means the
+/// question was skipped, which the caller reports rather than treats as a
+/// failure.
+fn askEngine(io: std.Io) !?db.Engine {
+    const options = [_]prompt.Option{
+        .{ .value = "sqlite", .label = "SQLite", .description = "a local file — no server to install or run" },
+        .{ .value = "postgres", .label = "PostgreSQL", .description = "a server you run locally or in the cloud" },
+        .{ .value = "none", .label = "None", .description = "leave the project database-free for now" },
+    };
+    const answer = (try prompt.select(io, "Which database do you want to use?", &options, 0)) orelse return null;
+    if (answer == 0) return db.Engine.sqlite;
+    if (answer == 1) return db.Engine.postgres;
+    return null;
+}
+
+/// The question that follows the engine: the file SQLite creates, or the
+/// database PostgreSQL should be pointed at.
+fn askName(io: std.Io, engine: db.Engine, buf: []u8) !?[]const u8 {
+    if (engine == .sqlite) return try prompt.input(io, "SQLite database file path", "app.db", buf);
+    return try prompt.input(io, "PostgreSQL database name", "myapp", buf);
+}
+
+/// Both questions as one answer, for `ns init`. Null means the user skipped
+/// one of them; `name_buf` is the storage a typed name is copied into.
+fn askDatabase(io: std.Io, name_buf: []u8) !?ChosenDatabase {
+    const engine = (try askEngine(io)) orelse return null;
+    const name = (try askName(io, engine, name_buf)) orelse return null;
+    return .{ .engine = engine, .name = name };
+}
+
+fn printSkipped() void {
+    std.debug.print("Skipped — nothing was written. `ns init db` asks again whenever you're ready.\n", .{});
+}
+
+/// Stops `ns init db` and `ns init auth` when the working directory is not a
+/// project: writing `.env` files into unrelated directories is worse than a
+/// message saying where the command belongs.
+fn requireProject(io: std.Io, command: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    const has_pages = if (cwd.access(io, "src/pages", .{})) |_| true else |err| switch (err) {
+        error.FileNotFound => false,
+        else => return err,
+    };
+    const has_env = if (cwd.access(io, ".env", .{})) |_| true else |err| switch (err) {
+        error.FileNotFound => false,
+        else => return err,
+    };
+    if (has_pages or has_env) return;
+
+    std.debug.print(
+        "\x1b[31m`{s}` has to run inside a Norsa project.\x1b[0m\n" ++
+            "This directory has neither src/pages nor .env. Create a project first:\n" ++
+            "  ns init\n  {s}\n",
+        .{ command, command },
+    );
+    std.process.exit(1);
+}
+
+/// Flags of `ns init db`. Anything left unset is either asked for (a terminal)
+/// or defaulted, never guessed from the current environment.
+const InitDbOptions = struct {
+    engine: ?db.Engine = null,
+    database: ?[]const u8 = null,
+    force: bool = false,
+    help: bool = false,
+};
+
+const InitDbArgsError = error{ MissingEngine, MissingDatabase, UnknownEngine, UnknownOption };
+
+fn parseInitDbArgs(args: []const []const u8) InitDbArgsError!InitDbOptions {
+    var options: InitDbOptions = .{};
+    var index: usize = 0;
+    while (index < args.len) : (index += 1) {
+        const argument = args[index];
+        if (std.mem.eql(u8, argument, "--force")) {
+            options.force = true;
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
+            options.help = true;
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--engine") or std.mem.startsWith(u8, argument, "--engine=")) {
+            const value: []const u8 = if (std.mem.eql(u8, argument, "--engine")) blk: {
+                index += 1;
+                if (index >= args.len) return error.MissingEngine;
+                break :blk args[index];
+            } else argument["--engine=".len..];
+            options.engine = parseEngine(value) orelse return error.UnknownEngine;
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--database") or std.mem.startsWith(u8, argument, "--database=")) {
+            options.database = if (std.mem.eql(u8, argument, "--database")) blk: {
+                index += 1;
+                if (index >= args.len) return error.MissingDatabase;
+                break :blk args[index];
+            } else argument["--database=".len..];
+            continue;
+        }
+        return error.UnknownOption;
+    }
+    return options;
+}
+
+/// The engine a value names, accepting the spellings people reach for. Null
+/// means the value names nothing the project can run.
+fn parseEngine(value: []const u8) ?db.Engine {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n\"'");
+    if (std.ascii.eqlIgnoreCase(trimmed, "sqlite") or std.ascii.eqlIgnoreCase(trimmed, "sqlite3")) return db.Engine.sqlite;
+    if (std.ascii.eqlIgnoreCase(trimmed, "postgres") or std.ascii.eqlIgnoreCase(trimmed, "postgresql")) return db.Engine.postgres;
+    return null;
+}
+
+/// `ns init db`: point the project at a database by writing the engine and
+/// the database name into `.env`.
+///
+/// On a terminal both questions are asked the way a project initializer asks
+/// them; a script passes `--engine`/`--database` instead and gets the
+/// documented defaults when it passes neither.
+fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init db");
+
+    const existing = try resolveDbSettings(init, io, allocator);
+    if (existing) |settings| {
+        if (!options.force and options.engine == null and options.database == null) {
+            printCurrentDatabase(settings);
+            std.debug.print("Use `ns init db --force` to replace it.\n", .{});
+            return;
+        }
+    }
+
+    const interactive = prompt.isInteractive(io);
+
+    // Engine: an explicit flag wins; a database name that looks like a file
+    // decides it by the same rule `resolveDbSettings` applies at runtime;
+    // otherwise the question is asked, or its default taken.
+    var engine: db.Engine = undefined;
+    if (options.engine) |value| {
+        engine = value;
+    } else if (options.database) |name| {
+        engine = if (looksLikeSqliteFile(name)) db.Engine.sqlite else db.Engine.postgres;
+    } else if (interactive) {
+        engine = (try askEngine(io)) orelse return printSkipped();
+    } else {
+        engine = .sqlite;
+    }
+
+    var name_buf: [512]u8 = undefined;
+    var database: []const u8 = undefined;
+    if (options.database) |value| {
+        database = value;
+    } else if (interactive) {
+        database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
+    } else {
+        database = if (engine == .sqlite) "app.db" else "myapp";
+    }
+    if (database.len == 0) database = if (engine == .sqlite) "app.db" else "myapp";
+
+    try writeDbEnv(io, allocator, engine, database);
+    warnEnvOverride(init);
+    printDatabaseConfigured(engine, database);
+    std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
+}
+
+fn printCurrentDatabase(settings: DbSettings) void {
+    if (settings.engine == .sqlite) {
+        std.debug.print("Database already configured: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+    } else {
+        std.debug.print("Database already configured: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+    }
+}
+
+fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
+    if (engine == .sqlite) {
+        std.debug.print(
+            "Database configured: \x1b[36msqlite {s}\x1b[0m\n" ++
+                "The file is created on first use.\n",
+            .{database},
+        );
+    } else {
+        std.debug.print(
+            "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
+                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+            .{database},
+        );
+    }
+}
+
+/// An exported `DB_*` wins over `.env`, so a value in the environment would
+/// quietly ignore what was just written. Say so instead of letting the user
+/// find out when the studio connects somewhere else.
+fn warnEnvOverride(init: std.process.Init) void {
+    for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
+        if (init.minimal.environ.getPosix(key)) |value| {
+            std.debug.print(
+                "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
+                .{ key, value },
+            );
+            return;
+        }
+    }
+}
+
+/// `.env` files are small settings lists; 64 KiB is far past any real one, so
+/// a file that grows past it is not a settings list.
+const env_file_limit = 64 * 1024;
+
+/// What `.env` looks like when `ns init db` meets a project that never had one.
+const fresh_env_header =
+    \\# Norsa environment. Created by `ns init db`; every setting is optional.
+    \\
+;
+
+/// Writes the engine and the database name into `.env`, creating the file when
+/// the project does not have one. Nothing else is touched: a project that set
+/// DB_HOST or a port keeps those settings exactly as they are.
+fn writeDbEnv(io: std.Io, allocator: std.mem.Allocator, engine: db.Engine, database: []const u8) !void {
+    const cwd = std.Io.Dir.cwd();
+    const contents = cwd.readFileAlloc(io, ".env", allocator, .limited(env_file_limit)) catch |err| switch (err) {
+        error.FileNotFound => try allocator.dupe(u8, fresh_env_header),
+        else => return err,
+    };
+    defer allocator.free(contents);
+
+    // Keep the key the project already uses: DB_ENGINE when it has one, the
+    // DB_CONNECTION alias when that is what is set. Adding an active line for
+    // the other key would leave two engines in one file, and the one the
+    // project did not write would never be read.
+    const engine_key: []const u8 = if (activeEnvLine(contents, "DB_ENGINE"))
+        "DB_ENGINE"
+    else if (activeEnvLine(contents, "DB_CONNECTION"))
+        "DB_CONNECTION"
+    else
+        "DB_ENGINE";
+
+    const engine_value: []const u8 = if (engine == .sqlite) "sqlite" else "postgres";
+    const with_engine = try setEnvValue(allocator, contents, engine_key, engine_value);
+    defer allocator.free(with_engine);
+    const updated = try setEnvValue(allocator, with_engine, "DB_DATABASE", database);
+    defer allocator.free(updated);
+
+    try cwd.writeFile(io, .{ .sub_path = ".env", .data = updated });
+}
+
+/// The `KEY` of a `KEY=value` line, with whitespace and an optional leading
+/// `#` removed, so commented examples are found by the same rule as live
+/// settings. Null when the line assigns nothing.
+fn envLineName(line: []const u8) ?[]const u8 {
+    var rest = std.mem.trim(u8, line, " \t\r");
+    if (rest.len == 0) return null;
+    if (rest[0] == '#') rest = std.mem.trimStart(u8, rest[1..], " \t");
+    const equals = std.mem.indexOfScalar(u8, rest, '=') orelse return null;
+    const name = std.mem.trim(u8, rest[0..equals], " \t");
+    if (name.len == 0) return null;
+    return name;
+}
+
+/// The right-hand side of a `KEY=value` line, unquoted. Null when the line has
+/// no `=`.
+fn envLineValue(line: []const u8) ?[]const u8 {
+    const equals = std.mem.indexOfScalar(u8, line, '=') orelse return null;
+    const value = std.mem.trim(u8, line[equals + 1 ..], " \t\r\"'");
+    if (value.len == 0) return null;
+    return value;
+}
+
+/// True when `.env` carries an uncommented line for `key`: the setting is on,
+/// whatever its value is.
+fn activeEnvLine(contents: []const u8, key: []const u8) bool {
+    var lines = std.mem.splitScalar(u8, contents, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \t\r");
+        if (trimmed.len == 0 or trimmed[0] == '#') continue;
+        const name = envLineName(trimmed) orelse continue;
+        if (std.mem.eql(u8, name, key)) return true;
+    }
+    return false;
+}
+
+/// The heading a key belongs to: `DB_DATABASE` and `DB_ENGINE` are both `DB`,
+/// `PORT` is `PORT`. Settings of one heading describe one thing, so they should
+/// end up next to each other in the file.
+fn keyGroup(key: []const u8) []const u8 {
+    const underscore = std.mem.indexOfScalar(u8, key, '_') orelse return key;
+    return key[0..underscore];
+}
+
+/// Rewrites the lines for `key` so `key=value` is what the `.env` reader finds
+/// next, and leaves every other line alone.
+///
+/// The line that already carries the setting keeps its place: a live line is
+/// updated where it stands. When nothing is live, the commented example whose
+/// value *is* the new value is switched on — that example belongs to the block
+/// that describes this very choice, so the setting never ends up sitting under a
+/// heading that contradicts it. Any other value has no example to belong to and
+/// is written beside the live settings of its own group, so `DB_ENGINE` and
+/// `DB_DATABASE` stay together instead of one landing at the top of the file
+/// and the other at the bottom.
+fn setEnvValue(allocator: std.mem.Allocator, contents: []const u8, key: []const u8, value: []const u8) ![]u8 {
+    const replacement = try std.fmt.allocPrint(allocator, "{s}={s}", .{ key, value });
+    defer allocator.free(replacement);
+
+    var lines: std.ArrayList([]const u8) = .empty;
+    defer lines.deinit(allocator);
+    var split = std.mem.splitScalar(u8, contents, '\n');
+    while (split.next()) |line| try lines.append(allocator, line);
+    // A file ending in a newline splits into a trailing empty piece: that
+    // piece *is* the newline, so the rebuild drops it and terminates every
+    // line itself.
+    if (lines.items.len > 0 and lines.items[lines.items.len - 1].len == 0) lines.items.len -= 1;
+
+    var live: ?usize = null;
+    var commented_exact: ?usize = null;
+    var group_neighbour: ?usize = null;
+    const group = keyGroup(key);
+    for (lines.items, 0..) |line, index| {
+        const trimmed = std.mem.trim(u8, line, " \t\r");
+        const is_comment = trimmed.len > 0 and trimmed[0] == '#';
+        const name = envLineName(trimmed) orelse continue;
+        if (!std.mem.eql(u8, name, key)) {
+            // The last live setting of the same group: the spot a brand new
+            // setting of this group belongs in.
+            if (!is_comment and std.mem.eql(u8, keyGroup(name), group)) group_neighbour = index;
+            continue;
+        }
+        if (!is_comment) {
+            if (live == null) live = index;
+            continue;
+        }
+        const line_value = envLineValue(trimmed) orelse continue;
+        if (commented_exact == null and std.mem.eql(u8, line_value, value)) commented_exact = index;
+    }
+
+    const target = live orelse commented_exact;
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (lines.items, 0..) |line, index| {
+        if (target == index) {
+            try out.appendSlice(allocator, replacement);
+        } else {
+            try out.appendSlice(allocator, line);
+        }
+        try out.append(allocator, '\n');
+        if (target == null and group_neighbour != null and index == group_neighbour.?) {
+            try out.appendSlice(allocator, replacement);
+            try out.append(allocator, '\n');
+        }
+    }
+    if (target == null and group_neighbour == null) {
+        try out.appendSlice(allocator, replacement);
+        try out.append(allocator, '\n');
+    }
+    return try out.toOwnedSlice(allocator);
+}
+
+/// `ns init auth`: the two demo pages from `asset/`, written only when the
+/// project has a database that actually answers.
+///
+/// The command refuses to run without one: accounts and sessions live in the
+/// database, so a project that cannot reach it would get auth pages that only
+/// ever fail. The refusal prints the step that fixes it instead.
+fn initializeAuth(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init auth");
+
+    const configured = try resolveDbSettings(init, io, allocator);
+    if (configured) |settings| {
+        applyDbSettings(settings) catch |err| {
+            std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
+            std.process.exit(1);
+        };
+        db.probe(io) catch |err| {
+            const reason = if (db.last_error.len > 0) db.last_error else @errorName(err);
+            std.debug.print(
+                "\x1b[31mThe database did not answer: {s}\x1b[0m\n" ++
+                    "Start it (or fix DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD in .env) and run `ns init auth` again.\n",
+                .{reason},
+            );
+            std.process.exit(1);
+        };
+    } else {
+        std.debug.print(
+            "\x1b[31mNo database is configured, so the auth pages would have nowhere to store\n" ++
+                "accounts and sessions.\x1b[0m Configure one first:\n  ns init db\n  ns init auth\n",
+            .{},
+        );
+        std.process.exit(1);
+    }
+
+    // The tables are created here rather than by the first signup so the demo
+    // works the moment `ns dev` starts.
+    auth.ensureSchema(io, allocator) catch |err| {
+        std.debug.print("\x1b[31mCould not create the auth tables: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, "src/pages/auth");
+    try cwd.createDirPath(io, "src/pages/+protected");
+    const auth_created = createTemplateFile(io, "src/pages/auth/page.nsn", build_options.auth_page) catch |err| return err;
+    const protected_created = createTemplateFile(io, "src/pages/+protected/page.nsn", build_options.protected_page) catch |err| return err;
+
+    std.debug.print(
+        "Auth pages: \x1b[32m{s}src/pages/auth/page.nsn\x1b[0m\n{s}src/pages/+protected/page.nsn\nAuth tables created.\nNext: `ns dev`, then open http://127.0.0.1:8080/auth\n",
+        .{
+            if (auth_created) "created " else "kept existing ",
+            if (protected_created) "created " else "kept existing ",
+        },
+    );
 }
 
 /// Unpacks the starter components that ship inside the binary into `src/lib`.
@@ -1607,6 +2127,125 @@ test "init command and help are recognized" {
 
 test "help command shows help" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "--help" }) == .help);
+}
+
+test "init db flags are read in both forms" {
+    const both = try parseInitDbArgs(&.{ "--engine", "postgres", "--database", "shop", "--force" });
+    try std.testing.expectEqual(@as(?db.Engine, .postgres), both.engine);
+    try std.testing.expectEqualStrings("shop", both.database.?);
+    try std.testing.expect(both.force);
+
+    const equals = try parseInitDbArgs(&.{"--engine=sqlite"});
+    try std.testing.expectEqual(@as(?db.Engine, .sqlite), equals.engine);
+    try std.testing.expect(equals.database == null);
+    try std.testing.expect(!equals.force);
+
+    const help = try parseInitDbArgs(&.{"--help"});
+    try std.testing.expect(help.help);
+
+    const none = try parseInitDbArgs(&.{});
+    try std.testing.expectEqual(@as(?db.Engine, null), none.engine);
+    try std.testing.expect(none.database == null);
+}
+
+test "init db rejects unknown flags and engines" {
+    try std.testing.expectError(error.MissingEngine, parseInitDbArgs(&.{"--engine"}));
+    try std.testing.expectError(error.MissingDatabase, parseInitDbArgs(&.{"--database"}));
+    try std.testing.expectError(error.UnknownEngine, parseInitDbArgs(&.{ "--engine", "mysql" }));
+    try std.testing.expectError(error.UnknownOption, parseInitDbArgs(&.{"--quiet"}));
+}
+
+test "parseEngine accepts the spellings people reach for" {
+    try std.testing.expectEqual(db.Engine.sqlite, parseEngine("sqlite").?);
+    try std.testing.expectEqual(db.Engine.sqlite, parseEngine("SQLite3").?);
+    try std.testing.expectEqual(db.Engine.sqlite, parseEngine(" \"sqlite\" ").?);
+    try std.testing.expectEqual(db.Engine.postgres, parseEngine("PostgreSQL").?);
+    try std.testing.expectEqual(db.Engine.postgres, parseEngine("postgres").?);
+    try std.testing.expect(parseEngine("mysql") == null);
+    try std.testing.expect(parseEngine("") == null);
+}
+
+test "an active env line is updated where it stands" {
+    const allocator = std.testing.allocator;
+
+    const engine = try setEnvValue(allocator, "PORT=8080\nDB_ENGINE=postgres\nDB_DATABASE=myapp\n", "DB_ENGINE", "sqlite");
+    defer allocator.free(engine);
+    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\nDB_DATABASE=myapp\n", engine);
+
+    const database = try setEnvValue(allocator, engine, "DB_DATABASE", "shop.db");
+    defer allocator.free(database);
+    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\nDB_DATABASE=shop.db\n", database);
+}
+
+test "the commented example whose value matches is the one switched on" {
+    const allocator = std.testing.allocator;
+    const before =
+        \\# SQLite: a file, no server.
+        \\# DB_ENGINE=sqlite
+        \\# DB_DATABASE=app.db
+        \\
+        \\# PostgreSQL.
+        \\# DB_ENGINE=postgres
+        \\# DB_DATABASE=myapp
+        \\
+        \\PORT=8080
+        \\
+    ;
+
+    const engine = try setEnvValue(allocator, before, "DB_ENGINE", "postgres");
+    defer allocator.free(engine);
+    // The PostgreSQL example is now live and the SQLite one is left as it was,
+    // so the file still reads as one coherent choice.
+    try std.testing.expectEqualStrings(
+        \\# SQLite: a file, no server.
+        \\# DB_ENGINE=sqlite
+        \\# DB_DATABASE=app.db
+        \\
+        \\# PostgreSQL.
+        \\DB_ENGINE=postgres
+        \\# DB_DATABASE=myapp
+        \\
+        \\PORT=8080
+        \\
+    , engine);
+    try std.testing.expect(activeEnvLine(engine, "DB_ENGINE"));
+
+    // A name no example mentions has no block of its own, so it is written
+    // beside the live engine instead of under a heading that would describe it
+    // wrongly — or stranded at the bottom of the file.
+    const database = try setEnvValue(allocator, engine, "DB_DATABASE", "shop");
+    defer allocator.free(database);
+    try std.testing.expectEqualStrings(
+        \\# SQLite: a file, no server.
+        \\# DB_ENGINE=sqlite
+        \\# DB_DATABASE=app.db
+        \\
+        \\# PostgreSQL.
+        \\DB_ENGINE=postgres
+        \\DB_DATABASE=shop
+        \\# DB_DATABASE=myapp
+        \\
+        \\PORT=8080
+        \\
+    , database);
+}
+
+test "a key no line mentions is appended, and comments are not settings" {
+    const allocator = std.testing.allocator;
+
+    const appended = try setEnvValue(allocator, "# Norsa environment.\n", "DB_DATABASE", "app.db");
+    defer allocator.free(appended);
+    try std.testing.expectEqualStrings("# Norsa environment.\nDB_DATABASE=app.db\n", appended);
+
+    const without_trailing_newline = try setEnvValue(allocator, "PORT=8080", "DB_ENGINE", "sqlite");
+    defer allocator.free(without_trailing_newline);
+    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\n", without_trailing_newline);
+
+    // A comment mentioning a value is still a comment: it never counts as the
+    // setting being on.
+    const commented = "# DB_ENGINE=postgres\nPORT=8080\n";
+    try std.testing.expect(!activeEnvLine(commented, "DB_ENGINE"));
+    try std.testing.expect(activeEnvLine(commented, "PORT"));
 }
 
 test "version command is recognized" {

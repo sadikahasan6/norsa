@@ -6,6 +6,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- Component tags report an error when no matching `.nsn` file exists, with a "Did you mean" suggestion and a quick fix to replace the tag name
+- Component attribute completions read the component's `type … default(…)` props and `{#if …}` props, and complete variant values from the named `variants.default(…)` map
+
 - Diagnostic scanner now separates markup prose from JavaScript: apostrophes in text such as “What's included” no longer start a string and falsely report unclosed tags
 - Double quotes auto-close consistently in Norsa files, including after a word; single-quote auto-pairing is removed so apostrophes in prose stay normal
 - `<form>` tags get their own rule: `method` and `action` are highlighted as the attributes Norsa gives meaning to, and the handler name in `action="?/create"` is highlighted too

@@ -25,8 +25,103 @@ const {
  findComponent,
  getTagContext,
  getMatchingComponents,
+ getComponentProps,
+ isComponentsReady,
+ suggestComponent,
 } = require("./component-completions");
+const { getComponentAttributeContext } = require("./component-props");
 const { createProvider } = require("./diagnostics");
+
+const COMMON_COMPONENT_ATTRIBUTES = [
+ {
+   name: "class",
+   detail: "HTML class · merged with the component root",
+   doc: "**`class`** — added to the root element's class list, after the component's own classes.",
+ },
+ {
+   name: "id",
+   detail: "HTML attribute · forwarded to the component root",
+   doc: "**`id`** — forwarded to the component's root element.",
+ },
+ {
+   name: "style",
+   detail: "HTML attribute · forwarded to the component root",
+   doc: "**`style`** — forwarded to the component's root element.",
+ },
+ {
+   name: "nsnsrc",
+   detail: "Norsa · choose the component file",
+   doc: "**`nsnsrc`** — picks a specific component file when more than one file has the same name. For example `nsnsrc=\"/components/one\"`.",
+ },
+];
+
+function completionRange(document, start, end) {
+ return new vscode.Range(document.positionAt(start), document.positionAt(end));
+}
+
+function propDocumentation(prop) {
+ const lines = ["**`" + prop.name + "`** — component prop"];
+ if (prop.defaultValue != null) lines.push("Default: `" + prop.defaultValue + "`");
+ if (prop.values && prop.values.length) {
+   lines.push("Values: " + prop.values.map((value) => "`" + value + "`").join(", "));
+ }
+ if (prop.source === "conditional") {
+   lines.push("Used by the component's `{#if " + prop.name + "}` branch. Pass a value to render that branch.");
+ } else {
+   lines.push("Set it as an attribute on the component tag. Undeclared attributes are forwarded to the component root.");
+ }
+ return new vscode.MarkdownString(lines.join("\n\n"));
+}
+
+function componentAttributeItems(document, context, props) {
+ if (context.kind === "value") {
+   const prop = props.find((entry) => entry.name === context.propName);
+   if (!prop) return [];
+   let values = prop.values || [];
+   if (!values.length && prop.source === "type" && prop.defaultValue) {
+     values = [prop.defaultValue];
+   }
+   if (!values.length) return [];
+   const range = completionRange(document, context.start, context.end);
+   return values.map((value) => {
+     const item = new vscode.CompletionItem(value, vscode.CompletionItemKind.EnumMember);
+     item.detail = value === prop.defaultValue ? "Default value" : "Allowed value";
+     item.filterText = value;
+     item.insertText = context.quoted ? value : '"' + value.replace(/"/g, "&quot;") + '"';
+     item.range = range;
+     item.sortText = (value === prop.defaultValue ? "0" : "1") + value;
+     item.documentation = propDocumentation(prop);
+     return item;
+   });
+ }
+
+ const used = new Set(context.existing || []);
+ const range = completionRange(document, context.start, context.end);
+ const items = [];
+ for (const prop of props) {
+   if (used.has(prop.name.toLowerCase())) continue;
+   const item = new vscode.CompletionItem(prop.name, vscode.CompletionItemKind.Property);
+   item.detail = prop.defaultValue != null ? "Prop · default \"" + prop.defaultValue + "\"" : "Component prop";
+   item.filterText = prop.name;
+   item.insertText = new vscode.SnippetString(prop.name + '="$1"');
+   item.range = range;
+   item.sortText = "0" + prop.name;
+   item.documentation = propDocumentation(prop);
+   items.push(item);
+ }
+ for (const attribute of COMMON_COMPONENT_ATTRIBUTES) {
+   if (used.has(attribute.name)) continue;
+   const item = new vscode.CompletionItem(attribute.name, vscode.CompletionItemKind.Property);
+   item.detail = attribute.detail;
+   item.filterText = attribute.name;
+   item.insertText = new vscode.SnippetString(attribute.name + '="$1"');
+   item.range = range;
+   item.sortText = "1" + attribute.name;
+   item.documentation = new vscode.MarkdownString(attribute.doc);
+   items.push(item);
+ }
+ return items;
+}
 
 // Snippet items for a template position: '{#', '{#i', '{:e', '{/if' and the
 // brace-less '#if', ':else', '/each'. `slug` is only offered where the router
@@ -63,9 +158,12 @@ function getTemplateItems(document, position, template) {
 }
 
 function activate(context) {
- void activateComponentDiscovery(context);
-
- const diagnostics = createProvider();
+ const componentIndex = {
+   ready: isComponentsReady,
+   find: (name) => findComponent(name, true),
+   suggest: suggestComponent,
+ };
+ const diagnostics = createProvider({ components: componentIndex });
  context.subscriptions.push(diagnostics.collection);
  for (const document of vscode.workspace.textDocuments) {
    diagnostics.validateNow(document);
@@ -75,9 +173,11 @@ function activate(context) {
    vscode.workspace.onDidChangeTextDocument((event) => diagnostics.schedule(event.document)),
    vscode.workspace.onDidSaveTextDocument((document) => diagnostics.validateNow(document)),
  );
+ const discovery = activateComponentDiscovery(context, () => diagnostics.validateAll());
+ void discovery.then(() => diagnostics.validateAll()).catch(() => {});
 
  const provider = {
- provideCompletionItems(document, position) {
+ async provideCompletionItems(document, position) {
  const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
  if (document.languageId !== "norsa") return undefined;
  const offset = document.offsetAt(position);
@@ -94,6 +194,15 @@ function activate(context) {
  item.documentation = new vscode.MarkdownString(entry.doc);
  return item;
  });
+ }
+
+ const attributeContext = getComponentAttributeContext(text, offset);
+ if (attributeContext && /^[A-Z]/.test(attributeContext.tagName)) {
+ const component = findComponent(attributeContext.tagName, true);
+ if (component) {
+ const props = await getComponentProps(component);
+ return componentAttributeItems(document, attributeContext, props);
+ }
  }
 
  const template = getTemplateContext(text.slice(0, offset));
@@ -168,7 +277,7 @@ function activate(context) {
  vscode.languages.registerCompletionItemProvider(
  [{ language: "norsa" }, { language: "html" }],
  provider,
- " ", "-", ":", "/", "[", "<", "{", "#",
+ " ", "-", ":", "/", "[", "<", "{", "#", "=", '"', "'",
  ),
  );
 
@@ -199,6 +308,30 @@ function activate(context) {
 
  context.subscriptions.push(
  vscode.languages.registerHoverProvider({ language: "norsa" }, hoverProvider),
+ );
+
+ const codeActionProvider = {
+ provideCodeActions(document, range, context) {
+ return context.diagnostics
+ .filter((diagnostic) => diagnostic.code === "component-not-found" && diagnostic.suggestion)
+ .map((diagnostic) => {
+ const action = new vscode.CodeAction(
+ `Replace with <${diagnostic.suggestion}>`,
+ vscode.CodeActionKind.QuickFix,
+ );
+ action.diagnostics = [diagnostic];
+ action.isPreferred = true;
+ action.edit = new vscode.WorkspaceEdit();
+ action.edit.replace(document.uri, diagnostic.range, diagnostic.suggestion);
+ return action;
+ });
+ },
+ };
+
+ context.subscriptions.push(
+ vscode.languages.registerCodeActionsProvider({ language: "norsa" }, codeActionProvider, {
+ providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+ }),
  );
 
  const formatterProvider = {

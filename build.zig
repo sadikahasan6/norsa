@@ -38,6 +38,10 @@ pub fn build(b: *std.Build) void {
     // Welcome page written by `ns init`: a single-page feature tour that also
     // links the Codeberg repository and credits the author.
     build_options.addOption([]const u8, "welcome_page", @embedFile("asset/welcome.nsn"));
+    // Auth demo pages written by `ns init auth`. They are examples, not
+    // framework routes; the auth endpoints themselves live in src/auth.zig.
+    build_options.addOption([]const u8, "auth_page", @embedFile("asset/auth.nsn"));
+    build_options.addOption([]const u8, "protected_page", @embedFile("asset/protected.nsn"));
     // It's also possible to define more custom flags to toggle optional features
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`

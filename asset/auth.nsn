@@ -1,0 +1,129 @@
+<!--
+  Auth demo.
+
+  Both forms post to the dev server's auth routes. The server inserts the
+  norsa_users row, opens a norsa_sessions row, sets the HttpOnly
+  `norsa_session` cookie and redirects to /protected. `norsa.signedIn` is
+  resolved from that cookie on every request, so a page never has to trust
+  the browser about who is signed in.
+-->
+
+<norsa:script>
+    // The server hands over the query string: no URLSearchParams needed.
+    let error = page.query.error || "";
+    let mode = "signup";
+
+    onMount(() => {
+        // Already signed in: there is nothing left to ask here.
+        if (norsa.signedIn) goto("/protected");
+    });
+
+    fn showSignup() {
+        mode = "signup";
+        error = "";
+    }
+
+    fn showSignin() {
+        mode = "signin";
+        error = "";
+    }
+</norsa:script>
+
+<norsa:head>
+    <title>Auth</title>
+</norsa:head>
+
+<main class="p-8">
+    <h1 class="text-4xl">Auth</h1>
+    <p class="mt-2 text-gray-700">
+        Accounts live in <code>norsa_users</code>, sessions in
+        <code>norsa_sessions</code>. Passwords are hashed with Argon2id.
+    </p>
+
+    <div class="mt-6 flex gap-2">
+        <button
+            type="button"
+            onclick={showSignup}
+            class="border px-4 py-2 {mode === 'signup' ? 'bg-gray-900 text-white' : ''}"
+        >
+            Signup
+        </button>
+        <button
+            type="button"
+            onclick={showSignin}
+            class="border px-4 py-2 {mode === 'signin' ? 'bg-gray-900 text-white' : ''}"
+        >
+            Sign in
+        </button>
+    </div>
+
+    {#if error}
+    <p class="mt-4 text-sm text-red-600">{error}</p>
+    {/if}
+
+    {#if mode === 'signup'}
+    <form method="POST" action="/_norsa/auth/signup" class="mt-6">
+        <div class="flex flex-col py-2">
+            <label for="name" class="text-sm">Full name</label>
+            <input
+                id="name"
+                type="text"
+                placeholder="Full name"
+                name="name"
+                required
+                class="px-3 py-2 border max-w-sm"
+            />
+        </div>
+        <div class="flex flex-col py-2">
+            <label for="signup-username" class="text-sm">Username</label>
+            <input
+                id="signup-username"
+                type="text"
+                placeholder="Username"
+                name="username"
+                required
+                class="px-3 py-2 border max-w-sm"
+            />
+        </div>
+        <div class="flex flex-col py-2">
+            <label for="signup-password" class="text-sm">Password</label>
+            <input
+                id="signup-password"
+                type="password"
+                placeholder="At least 8 characters"
+                name="password"
+                required
+                minlength="8"
+                class="px-3 py-2 border max-w-sm"
+            />
+        </div>
+        <button type="submit" class="mt-4 border px-4 py-2">Create account</button>
+    </form>
+    {:else}
+    <form method="POST" action="/_norsa/auth/signin" class="mt-6">
+        <div class="flex flex-col py-2">
+            <label for="signin-username" class="text-sm">Username</label>
+            <input
+                id="signin-username"
+                type="text"
+                placeholder="Username"
+                name="username"
+                required
+                class="px-3 py-2 border max-w-sm"
+            />
+        </div>
+        <div class="flex flex-col py-2">
+            <label for="signin-password" class="text-sm">Password</label>
+            <input
+                id="signin-password"
+                type="password"
+                placeholder="Password"
+                name="password"
+                required
+                class="px-3 py-2 border max-w-sm"
+            />
+        </div>
+        <button type="submit" class="mt-4 border px-4 py-2">Sign in</button>
+    </form>
+    {/if}
+</main>

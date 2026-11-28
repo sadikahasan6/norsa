@@ -10,6 +10,7 @@ Language support for Norsa (`.nsn`) files in Visual Studio Code.
 - Tailwind CSS IntelliSense support for `.nsn` files when the Tailwind CSS IntelliSense extension is installed.
 - Hover descriptions for Norsa directives, bindings, components, and HTML elements.
 - Component suggestions for files under `src/` (excluding `page.nsn`, `layout.nsn`, and `pages/`).
+- Component attribute completions from the component's declared props, including variant values from `variants.default(…)` maps, plus a quick fix and typo suggestion for missing components.
 - Prettier formatting for `.nsn` files, including Format on Save.
 
 ## Formatting with Prettier

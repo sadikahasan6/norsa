@@ -61,8 +61,14 @@ function isScriptClose(text, i) {
 // quotes and // comments are code only inside <norsa:script> or a {…}
 // expression. Treating prose as code made the apostrophe in "What's included"
 // open a string that swallowed the rest of the file.
-function scan(text) {
+//
+// `options.components` is an optional {
+//   ready(), find(name), suggest(name)
+// } index; when it has finished loading, capitalized opening tags that do not
+// resolve are reported as missing components.
+function scan(text, options) {
   const findings = [];
+  const components = options && options.components;
   const matching = { "{": "}", "(": ")", "[": "]" };
   const closing = new Set(["}", ")", "]"]);
 
@@ -146,6 +152,19 @@ function scan(text) {
         const gt = findTagEnd(text, i);
         const selfClosing = gt !== -1 && text[gt - 1] === "/";
         i = gt === -1 ? n : gt + 1;
+        if (components && components.ready() && /^[A-Z]/.test(name) && !components.find(name)) {
+          const suggestion = components.suggest(name);
+          findings.push({
+            message: suggestion
+              ? `Component <${name}> was not found. Did you mean <${suggestion.name}>?`
+              : `Component <${name}> was not found. Add ${name}.nsn under src/ (not pages/) or check nsnsrc.`,
+            start: startOffset + 1,
+            end: startOffset + 1 + name.length,
+            severity: 0,
+            code: "component-not-found",
+            suggestion: suggestion ? suggestion.name : null,
+          });
+        }
         if (!selfClosing && !VOID_TAGS.has(lower)) {
           tagStack.push({ name, offset: startOffset + 1 });
           if (lower === "norsa:script") inScript = true;
@@ -223,19 +242,22 @@ function toPosition(text, offset) {
   return vscode ? new vscode.Position(line, col) : { line, character: col };
 }
 
-function validate(text) {
-  if (!vscode) return scan(text);
-  const findings = scan(text);
+function validate(text, components) {
+  if (!vscode) return scan(text, components ? { components } : undefined);
+  const findings = scan(text, components ? { components } : undefined);
   return findings.map((f) => {
     const range = new vscode.Range(toPosition(text, f.start), toPosition(text, f.end));
     const d = new vscode.Diagnostic(range, f.message, vscode.DiagnosticSeverity.Error);
     d.source = "norsa";
+    if (f.code) d.code = f.code;
+    if (f.suggestion) d.suggestion = f.suggestion;
     return d;
   });
 }
 
-function createProvider() {
+function createProvider(options) {
   if (!vscode) return null;
+  const components = options && options.components;
   const collection = vscode.languages.createDiagnosticCollection("norsa");
   const timers = new Map();
 
@@ -245,7 +267,7 @@ function createProvider() {
     if (existing) clearTimeout(existing);
     const handle = setTimeout(() => {
       timers.delete(document.uri.toString());
-      collection.set(document.uri, validate(document.getText()));
+      collection.set(document.uri, validate(document.getText(), components));
     }, 300);
     timers.set(document.uri.toString(), handle);
   }
@@ -255,7 +277,13 @@ function createProvider() {
     schedule,
     validateNow(document) {
       if (document.languageId !== "norsa") return;
-      collection.set(document.uri, validate(document.getText()));
+      collection.set(document.uri, validate(document.getText(), components));
+    },
+    validateAll() {
+      for (const document of vscode.workspace.textDocuments) {
+        if (document.languageId !== "norsa") continue;
+        collection.set(document.uri, validate(document.getText(), components));
+      }
     },
   };
 }

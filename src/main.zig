@@ -30,4 +30,5 @@ test {
     _ = @import("port.zig");
     _ = @import("studio.zig");
     _ = @import("sqlite_db.zig");
+    _ = @import("prompt.zig");
 }
