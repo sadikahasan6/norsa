@@ -24,6 +24,10 @@ test {
     _ = @import("bindings.zig");
     _ = @import("script.zig");
     _ = @import("styles.zig");
+    _ = @import("minify.zig");
+    _ = @import("auth.zig");
     _ = @import("navigation.zig");
     _ = @import("port.zig");
+    _ = @import("studio.zig");
+    _ = @import("sqlite_db.zig");
 }

@@ -51,6 +51,26 @@ pub const schema =
     \\CREATE INDEX IF NOT EXISTS norsa_sessions_user_id ON norsa_sessions (user_id);
 ;
 
+/// The same two tables for a project that configured SQLite instead of
+/// Postgres. SQLite has no `SERIAL` or `interval`, so ids autoincrement and
+/// timestamps are text that sorts chronologically.
+pub const sqlite_schema =
+    \\CREATE TABLE IF NOT EXISTS norsa_users (
+    \\    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    \\    name TEXT NOT NULL,
+    \\    username TEXT NOT NULL UNIQUE,
+    \\    password_hash TEXT NOT NULL,
+    \\    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_sessions (
+    \\    token TEXT PRIMARY KEY,
+    \\    user_id INTEGER NOT NULL REFERENCES norsa_users(id) ON DELETE CASCADE,
+    \\    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    \\    expires_at TEXT NOT NULL DEFAULT (datetime('now', '+30 days'))
+    \\);
+    \\CREATE INDEX IF NOT EXISTS norsa_sessions_user_id ON norsa_sessions (user_id);
+;
+
 pub const User = struct {
     id: i64,
     name: []u8,
@@ -81,7 +101,7 @@ pub fn freeUser(allocator: std.mem.Allocator, user: User) void {
 pub fn ensureSchema(io: std.Io, allocator: std.mem.Allocator) !void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
-    _ = try query(io, arena_state.allocator(), schema, &.{});
+    _ = try query(io, arena_state.allocator(), if (db.engine == .sqlite) sqlite_schema else schema, &.{});
 }
 
 /// Registers a user and opens a session for them.
@@ -105,12 +125,18 @@ pub fn signUp(
         .{ .string = username },
         .{ .string = hash },
     };
-    const result = try query(
+    const result = query(
         io,
         arena,
         "INSERT INTO norsa_users (name, username, password_hash) VALUES ($1, $2, $3) RETURNING id",
         &params,
-    );
+    ) catch |err| switch (err) {
+        // SQLite reports every constraint as `ConstraintViolation` without
+        // naming the index. This insert supplies every NOT NULL column, so the
+        // username unique constraint is the only one that can fail.
+        error.ConstraintViolation => return error.DuplicateUsername,
+        else => return err,
+    };
     if (result.rows.len == 0) return error.DatabaseUnavailable;
     const user_id = cellInteger(result.rows[0][0]) orelse return error.DatabaseUnavailable;
 
@@ -158,9 +184,14 @@ pub fn session(io: std.Io, allocator: std.mem.Allocator, token: []const u8) !?Us
     const result = try query(
         io,
         arena,
-        "SELECT u.id, u.name, u.username FROM norsa_sessions s " ++
-            "JOIN norsa_users u ON u.id = s.user_id " ++
-            "WHERE s.token = $1 AND s.expires_at > now()",
+        if (db.engine == .sqlite)
+            "SELECT u.id, u.name, u.username FROM norsa_sessions s " ++
+                "JOIN norsa_users u ON u.id = s.user_id " ++
+                "WHERE s.token = $1 AND s.expires_at > datetime('now')"
+        else
+            "SELECT u.id, u.name, u.username FROM norsa_sessions s " ++
+                "JOIN norsa_users u ON u.id = s.user_id " ++
+                "WHERE s.token = $1 AND s.expires_at > now()",
         &params,
     );
     if (result.rows.len == 0) return null;
@@ -198,8 +229,12 @@ fn openSession(
     _ = try query(
         io,
         arena,
-        "INSERT INTO norsa_sessions (token, user_id, expires_at) " ++
-            "VALUES ($1, $2, now() + interval '30 days')",
+        if (db.engine == .sqlite)
+            "INSERT INTO norsa_sessions (token, user_id, expires_at) " ++
+                "VALUES ($1, $2, datetime('now', '+30 days'))"
+        else
+            "INSERT INTO norsa_sessions (token, user_id, expires_at) " ++
+                "VALUES ($1, $2, now() + interval '30 days')",
         &params,
     );
     return .{
@@ -250,11 +285,13 @@ fn verifyPassword(io: std.Io, allocator: std.mem.Allocator, password: []const u8
 
 /// Runs one statement, mapping Postgres' unique violation on the username
 /// index to `error.DuplicateUsername` so the form can say what happened.
+/// SQLite's constraint error is handled by the caller that knows the insert.
 fn query(io: std.Io, arena: std.mem.Allocator, sql: []const u8, params: []const std.json.Value) !db.PgResult {
     var read_buf: [16384]u8 = undefined;
     return db.pgQuery(io, arena, sql, params, &read_buf) catch |err| {
         if (err == error.ServerError and
-            std.mem.indexOf(u8, db.last_error, "duplicate key value") != null)
+            (std.mem.indexOf(u8, db.last_error, "duplicate key value") != null or
+                std.mem.indexOf(u8, db.last_error, "UNIQUE") != null))
         {
             return error.DuplicateUsername;
         }
@@ -379,13 +416,10 @@ pub fn handle(
     const username = try formValueAlloc(arena, body, "username") orelse "";
     const password = try formValueAlloc(arena, body, "password") orelse "";
 
-    const result = if (std.mem.eql(u8, action, "signup"))
-        blk: {
-            const name = try formValueAlloc(arena, body, "name") orelse "";
-            break :blk signUp(io, arena, name, username, password);
-        }
-    else
-        signIn(io, arena, username, password);
+    const result = if (std.mem.eql(u8, action, "signup")) blk: {
+        const name = try formValueAlloc(arena, body, "name") orelse "";
+        break :blk signUp(io, arena, name, username, password);
+    } else signIn(io, arena, username, password);
 
     const opened = result catch |err| {
         const message = errorMessage(err);

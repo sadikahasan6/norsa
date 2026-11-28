@@ -618,6 +618,11 @@ fn cssSpaceNeeded(prev: ?u8, next: u8) bool {
     if (next == ':') return false;
     if (p == '>' or p == '+' or p == '~') return false;
     if (next == '>' or next == '+' or next == '~') return false;
+    // A space before a type, class, id, attribute or universal selector is the
+    // descendant combinator between two compound selectors (`.dark .x`,
+    // `.group:hover .y`). Dropping it would fuse the two selectors into one
+    // that matches nothing.
+    if (next == '.' or next == '#' or next == '[' or next == '*') return true;
     if (isIdChar(p) and isIdChar(next)) return true;
     return false;
 }
@@ -739,4 +744,14 @@ test "css drops comments, spaces and the last semicolon" {
     const out = try css(allocator, src);
     defer allocator.free(out);
     try std.testing.expectEqualStrings("div,p>span{color:red}", out);
+}
+
+test "css keeps the descendant combinator space" {
+    const allocator = std.testing.allocator;
+    const out = try css(allocator, ".dark .dark\\:bg-slate-950{background-color:#020617} .group:hover .group-hover\\:flex{display:flex}");
+    defer allocator.free(out);
+    try std.testing.expectEqualStrings(
+        ".dark .dark\\:bg-slate-950{background-color:#020617}.group:hover .group-hover\\:flex{display:flex}",
+        out,
+    );
 }

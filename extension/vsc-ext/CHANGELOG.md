@@ -6,6 +6,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- Diagnostic scanner now separates markup prose from JavaScript: apostrophes in text such as “What's included” no longer start a string and falsely report unclosed tags
+- Double quotes auto-close consistently in Norsa files, including after a word; single-quote auto-pairing is removed so apostrophes in prose stay normal
 - `<form>` tags get their own rule: `method` and `action` are highlighted as the attributes Norsa gives meaning to, and the handler name in `action="?/create"` is highlighted too
 - `Actions`, `query`, `formData`, `goto`, `redirect` and `onMount` are highlighted inside `<norsa:script>`, and `Actions` / form-to-action snippets are available
 - Completions and hovers for the script helpers the runtime provides: `query(sql, params)`, `formData()`, `Actions`, `goto(url)`, `redirect(url)` and `onMount(fn)`. They previously had no editor support at all

@@ -14,8 +14,53 @@ const VOID_TAGS = new Set([
   "link", "meta", "param", "source", "track", "wbr",
 ]);
 
+// Finds the `>` that ends a tag without stopping on one inside a quoted
+// attribute or a `{ … }` expression such as onclick={() => save()}.
+function findTagEnd(text, start) {
+  let quote = null;
+  let braces = 0;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === "{") braces++;
+    else if (c === "}") braces = Math.max(0, braces - 1);
+    else if (c === ">" && braces === 0) return i;
+  }
+  return -1;
+}
+
+// Skips a JavaScript string literal. Used only inside script blocks and
+// template expressions; quotes in ordinary markup are prose, not code.
+function skipString(text, start) {
+  const quote = text[start];
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (text[i] === quote) return i + 1;
+    i++;
+  }
+  return i;
+}
+
+function isScriptClose(text, i) {
+  return /^<\/norsa:script\b/i.test(text.slice(i, i + 20));
+}
+
 // Pure scanner: returns an array of { message, start, end, severity } where
 // start/end are flat character offsets into `text`. No vscode dependency.
+//
+// Norsa is mixed markup and JavaScript, so the scanner tracks the context:
+// quotes and // comments are code only inside <norsa:script> or a {…}
+// expression. Treating prose as code made the apostrophe in "What's included"
+// open a string that swallowed the rest of the file.
 function scan(text) {
   const findings = [];
   const matching = { "{": "}", "(": ")", "[": "]" };
@@ -23,54 +68,45 @@ function scan(text) {
 
   const tagStack = []; // { name, offset }
   const bracketStack = []; // { char, offset }
+  let inScript = false;
 
   let i = 0;
   const n = text.length;
   while (i < n) {
     const c = text[i];
 
-    // Line comments.
-    if (c === "/" && text[i + 1] === "/") {
-      while (i < n && text[i] !== "\n") i++;
-      continue;
+    // Inside JavaScript, or inside a Norsa expression, quotes and comments
+    // follow code rules. Everywhere else they are ordinary text.
+    if (inScript || bracketStack.length > 0) {
+      if (c === "/" && text[i + 1] === "/") {
+        while (i < n && text[i] !== "\n") i++;
+        continue;
+      }
+      if (c === "/" && text[i + 1] === "*") {
+        const end = text.indexOf("*/", i + 2);
+        i = end === -1 ? n : end + 2;
+        continue;
+      }
+      if (c === '"' || c === "'" || c === "`") {
+        i = skipString(text, i);
+        continue;
+      }
     }
-    if (c === "/" && text[i + 1] === "*") {
-      const end = text.indexOf("*/", i + 2);
-      i = end === -1 ? n : end + 2;
-      continue;
-    }
-    // HTML comments.
-    if (c === "<" && text.startsWith("<!--", i)) {
+
+    if (c === "<" && !inScript && bracketStack.length === 0 && text.startsWith("<!--", i)) {
       const end = text.indexOf("-->", i + 4);
       i = end === -1 ? n : end + 3;
       continue;
     }
-    // String literals.
-    if (c === '"' || c === "'" || c === "`") {
-      const quote = c;
-      i++;
-      while (i < n) {
-        if (text[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (text[i] === quote) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
 
-    if (c === "<") {
+    if (c === "<" && bracketStack.length === 0 && (!inScript || isScriptClose(text, i))) {
       // Closing tag.
       if (text[i + 1] === "/") {
         const m = /^<\/([A-Za-z0-9_:-]+)/.exec(text.slice(i));
         if (m) {
           const name = m[1];
           const startOffset = i;
-          const gt = text.indexOf(">", i);
+          const gt = findTagEnd(text, i);
           i = gt === -1 ? n : gt + 1;
           let popped = false;
           for (let k = tagStack.length - 1; k >= 0; k--) {
@@ -97,6 +133,7 @@ function scan(text) {
               severity: 0,
             });
           }
+          if (name.toLowerCase() === "norsa:script") inScript = false;
           continue;
         }
       }
@@ -106,22 +143,34 @@ function scan(text) {
         const name = m[1];
         const lower = name.toLowerCase();
         const startOffset = i;
-        const gt = text.indexOf(">", i);
+        const gt = findTagEnd(text, i);
         const selfClosing = gt !== -1 && text[gt - 1] === "/";
         i = gt === -1 ? n : gt + 1;
         if (!selfClosing && !VOID_TAGS.has(lower)) {
           tagStack.push({ name, offset: startOffset + 1 });
+          if (lower === "norsa:script") inScript = true;
         }
         continue;
       }
     }
 
-    if (c === "{" || c === "(" || c === "[") {
+    if (c === "<" && inScript) {
+      // A comparison operator, not a tag.
+      i++;
+      continue;
+    }
+
+    if (c === "{") {
       bracketStack.push({ char: c, offset: i });
       i++;
       continue;
     }
-    if (closing.has(c)) {
+    if (bracketStack.length > 0 && (c === "(" || c === "[")) {
+      bracketStack.push({ char: c, offset: i });
+      i++;
+      continue;
+    }
+    if (bracketStack.length > 0 && closing.has(c)) {
       const top = bracketStack[bracketStack.length - 1];
       if (top && matching[top.char] === c) {
         bracketStack.pop();

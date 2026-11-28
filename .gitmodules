@@ -1,0 +1,3 @@
+[submodule "extension/zed/grammars/norsa"]
+	path = extension/zed/grammars/norsa
+	url = https://github.com/tree-sitter/tree-sitter-html

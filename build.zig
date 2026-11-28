@@ -23,9 +23,40 @@ pub fn build(b: *std.Build) void {
     // set a preferred release mode, allowing the user to decide how to optimize.
     const optimize = b.standardOptimizeOption(.{});
     const package = @import("build.zig.zon");
+
+    // `asset/lib.tar.gz` is embedded into `ns` and unpacked by `ns init`, so a
+    // stale snapshot would silently create projects with outdated components.
+    // Compare it with `example/src/lib` on every build. The check reads files
+    // the build system does not track, so poison the configure cache instead of
+    // letting a cached configuration skip it.
+    @import("tools/check_lib_archive.zig").verify(
+        b.graph.io,
+        b.allocator,
+        b.root.root_dir.handle,
+        "example/src/lib",
+        "asset/lib.tar.gz",
+    ) catch |err| {
+        std.debug.print("\x1b[31merror: cannot verify asset/lib.tar.gz: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+    b.graph.poisonCache();
+
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", package.version);
     build_options.addOption([]const u8, "favicon", @embedFile("asset/favicon.svg"));
+    // The studio header uses the extension's logo. It lives outside the `src`
+    // package, where `@embedFile` cannot reach, so it is embedded as an option
+    // instead of keeping a second copy of the PNG under `src`.
+    build_options.addOption([]const u8, "studio_logo", @embedFile("extension/vsc-ext/logo.png"));
+    // Starter library that `ns init` unpacks into `src/lib`: the shad-norsa
+    // components and Tabler icons from `example/`, archived so a released `ns`
+    // binary carries them without depending on the example directory.
+    // Regenerate after changing the example library:
+    //   tar -C example/src -czf asset/lib.tar.gz lib
+    build_options.addOption([]const u8, "lib_archive", @embedFile("asset/lib.tar.gz"));
+    // Welcome page written by `ns init`: a single-page feature tour that also
+    // links the Codeberg repository and credits the author.
+    build_options.addOption([]const u8, "welcome_page", @embedFile("asset/welcome.nsn"));
     // It's also possible to define more custom flags to toggle optional features
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`

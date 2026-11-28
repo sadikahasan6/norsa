@@ -1060,6 +1060,11 @@ const ComponentProp = struct {
     name: []const u8,
     map: ?[]const u8,
     default_key: []const u8,
+    /// `type name = default("…")` — the attribute value itself, with the
+    /// literal standing in when the attribute is absent. Unlike the map form
+    /// the value is not restricted to known keys, which is what props such as
+    /// a calendar's `year` or `selected` need.
+    literal_default: bool = false,
 };
 
 const PreparedComponent = struct {
@@ -1118,6 +1123,16 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     try javascript.appendSlice(a, instance_name);
     try javascript.appendSlice(a, " = (() => {\n");
     try javascript.appendSlice(a, declarations.items);
+    // Props are locals as well as getters, so the component's own functions and
+    // `onMount` can read `checked` or `year` by name instead of only the markup
+    // being able to resolve them.
+    for (props.items) |prop| {
+        try javascript.appendSlice(a, "let ");
+        try javascript.appendSlice(a, prop.name);
+        try javascript.appendSlice(a, " = ");
+        try appendPropInitializer(a, &javascript, prop, parsed_attrs);
+        try javascript.appendSlice(a, ";\n");
+    }
     try javascript.appendSlice(a, "return {");
     var has_export = false;
     for (exports.items) |name| {
@@ -1142,29 +1157,11 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     for (props.items) |prop| {
         if (has_export) try javascript.append(a, ',');
         const supplied = findAttribute(parsed_attrs, prop.name);
+        _ = supplied;
         try javascript.appendSlice(a, "get ");
         try javascript.appendSlice(a, prop.name);
         try javascript.appendSlice(a, "() { return ");
-        if (prop.map) |map| {
-            try javascript.appendSlice(a, map);
-            try javascript.append(a, '[');
-            if (supplied) |value| {
-                try appendPropValue(a, &javascript, value);
-            } else {
-                try appendJsString(a, &javascript, prop.default_key);
-            }
-            try javascript.appendSlice(a, "] ?? ");
-            try javascript.appendSlice(a, map);
-            try javascript.append(a, '[');
-            try appendJsString(a, &javascript, prop.default_key);
-            try javascript.append(a, ']');
-        } else {
-            if (supplied) |value| {
-                try appendPropValue(a, &javascript, value);
-            } else {
-                try javascript.appendSlice(a, "undefined");
-            }
-        }
+        try javascript.appendSlice(a, prop.name);
         try javascript.appendSlice(a, "; }");
         has_export = true;
     }
@@ -1320,7 +1317,7 @@ fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8,
             if (prop.map == null) {
                 if (findAttribute(attrs, condition)) |value| {
                     if (isStaticAttributeValue(value)) {
-                        const truthy = value.len > 0;
+                        const truthy = staticConditionTruthy(prop, value);
                         const then_end = else_start orelse close;
                         const selected = if (truthy)
                             source[condition_end + 1 .. then_end]
@@ -1362,12 +1359,25 @@ fn isStaticAttributeValue(value: []const u8) bool {
     return std.mem.indexOfScalar(u8, value, '{') == null;
 }
 
+/// Whether a static attribute value keeps a `{#if name}` branch. Props with a
+/// literal default (`type open = default("false")`) are booleans written as
+/// strings, so `open="false"` must drop the branch instead of counting as a
+/// non-empty string the way `href="/docs"` counts.
+fn staticConditionTruthy(prop: ComponentProp, value: []const u8) bool {
+    if (!prop.literal_default) return value.len > 0;
+    const trimmed = std.mem.trim(u8, value, " \t\r\n");
+    if (trimmed.len == 0) return false;
+    if (std.ascii.eqlIgnoreCase(trimmed, "false")) return false;
+    return !std.mem.eql(u8, trimmed, "0");
+}
+
 fn parseComponentProp(line: []const u8) ?ComponentProp {
     if (!std.mem.startsWith(u8, line, "type ")) return null;
     const assignment = std.mem.indexOf(u8, line, " = ") orelse return null;
     const name = line[5..assignment];
     if (!isJsIdentifier(name)) return null;
     const value = line[assignment + 3 ..];
+    if (parseLiteralDefault(name, value)) |prop| return prop;
     const default_call = std.mem.indexOf(u8, value, ".default(") orelse return null;
     const map = value[0..default_call];
     if (!isJsIdentifier(map)) return null;
@@ -1379,6 +1389,26 @@ fn parseComponentProp(line: []const u8) ?ComponentProp {
     while (end < value.len and std.ascii.isWhitespace(value[end])) end += 1;
     if (end + 1 >= value.len or value[end] != ')' or value[end + 1] != ';') return null;
     return .{ .name = name, .map = map, .default_key = value[quote_start + 1 .. key_end] };
+}
+
+/// `default("literal");` — a prop whose value is whatever the usage site
+/// passes, falling back to the literal.
+fn parseLiteralDefault(name: []const u8, value: []const u8) ?ComponentProp {
+    const prefix = "default(";
+    if (!std.mem.startsWith(u8, value, prefix)) return null;
+    const quote_start = prefix.len;
+    if (quote_start >= value.len or (value[quote_start] != '\'' and value[quote_start] != '"')) return null;
+    const quote = value[quote_start];
+    const key_end = std.mem.indexOfScalarPos(u8, value, quote_start + 1, quote) orelse return null;
+    var end = key_end + 1;
+    while (end < value.len and std.ascii.isWhitespace(value[end])) end += 1;
+    if (end + 1 >= value.len or value[end] != ')' or value[end + 1] != ';') return null;
+    return .{
+        .name = name,
+        .map = null,
+        .default_key = value[quote_start + 1 .. key_end],
+        .literal_default = true,
+    };
 }
 
 fn collectConditionalProps(allocator: std.mem.Allocator, markup: []const u8, props: *std.ArrayList(ComponentProp), exports: []const []const u8) !void {
@@ -1429,6 +1459,39 @@ fn appendUniqueName(allocator: std.mem.Allocator, names: *std.ArrayList([]const 
 fn findAttribute(attrs: []const bindings.Attribute, name: []const u8) ?[]const u8 {
     for (attrs) |attr| if (std.mem.eql(u8, attr.name, name)) return attr.value;
     return null;
+}
+
+/// The value a prop starts with: the usage attribute when present, otherwise
+/// the default its `type` declaration names.
+fn appendPropInitializer(
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(u8),
+    prop: ComponentProp,
+    attrs: []const bindings.Attribute,
+) !void {
+    const supplied = findAttribute(attrs, prop.name);
+    if (prop.map) |map| {
+        try out.appendSlice(allocator, map);
+        try out.append(allocator, '[');
+        if (supplied) |value| {
+            try appendPropValue(allocator, out, value);
+        } else {
+            try appendJsString(allocator, out, prop.default_key);
+        }
+        try out.appendSlice(allocator, "] ?? ");
+        try out.appendSlice(allocator, map);
+        try out.append(allocator, '[');
+        try appendJsString(allocator, out, prop.default_key);
+        try out.append(allocator, ']');
+        return;
+    }
+    if (supplied) |value| {
+        try appendPropValue(allocator, out, value);
+    } else if (prop.literal_default) {
+        try appendJsString(allocator, out, prop.default_key);
+    } else {
+        try out.appendSlice(allocator, "undefined");
+    }
 }
 
 fn appendPropValue(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
@@ -1806,28 +1869,28 @@ test "component type declarations provide default and usage props to bindings" {
         "<button class=\"{__n_component_1.baseline} {__n_component_1.variant} {__n_component_1.size}\"></button>",
         prepared.markup,
     );
-    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "get variant() { return variants['secondary'] ?? variants['primary']; }") != null);
-    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "get size() { return sizes['lg'] ?? sizes['md']; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let variant = variants['secondary'] ?? variants['primary'];") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let size = sizes['lg'] ?? sizes['md'];") != null);
     try std.testing.expectEqualStrings(" aria-label=\"action\"", prepared.forwarded_attrs);
 
     const defaults = try prepareComponentAlloc(allocator, "<button>{variant} {size}</button>", component_script, "", 2);
     defer allocator.free(defaults.markup);
     defer allocator.free(defaults.javascript);
     defer allocator.free(defaults.forwarded_attrs);
-    try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "get variant() { return variants['primary'] ?? variants['primary']; }") != null);
-    try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "get size() { return sizes['md'] ?? sizes['md']; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let variant = variants['primary'] ?? variants['primary'];") != null);
+    try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let size = sizes['md'] ?? sizes['md'];") != null);
 
     const dynamic = try prepareComponentAlloc(allocator, "<button class=\"{variant}\"></button>", component_script, "variant=\"{open ? 'secondary' : 'primary'}\"", 3);
     defer allocator.free(dynamic.markup);
     defer allocator.free(dynamic.javascript);
     defer allocator.free(dynamic.forwarded_attrs);
-    try std.testing.expect(std.mem.indexOf(u8, dynamic.javascript, "get variant() { return variants[open ? 'secondary' : 'primary'] ?? variants['primary']; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, dynamic.javascript, "let variant = variants[open ? 'secondary' : 'primary'] ?? variants['primary'];") != null);
 
     const template_literal = try prepareComponentAlloc(allocator, "<button class=\"{variant}\"></button>", component_script, "variant=`${open ? 'secondary' : 'primary'}`", 4);
     defer allocator.free(template_literal.markup);
     defer allocator.free(template_literal.javascript);
     defer allocator.free(template_literal.forwarded_attrs);
-    try std.testing.expect(std.mem.indexOf(u8, template_literal.javascript, "get variant() { return variants[open ? 'secondary' : 'primary'] ?? variants['primary']; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, template_literal.javascript, "let variant = variants[open ? 'secondary' : 'primary'] ?? variants['primary'];") != null);
 }
 
 test "mutable component state exports a live getter" {
@@ -1867,7 +1930,7 @@ test "conditional component href prop selects link branch and binds href" {
     try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "href={__n_component_1.href}") != null);
     try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "<a ") != null);
     try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "<button") == null);
-    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "get href() { return '/docs'; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let href = '/docs';") != null);
     try std.testing.expectEqualStrings("", prepared.forwarded_attrs);
 
     var next_id: usize = 0;
@@ -1888,7 +1951,7 @@ test "conditional component href prop selects link branch and binds href" {
     defer allocator.free(without_href.markup);
     defer allocator.free(without_href.javascript);
     defer allocator.free(without_href.forwarded_attrs);
-    try std.testing.expect(std.mem.indexOf(u8, without_href.javascript, "get href() { return undefined; }") != null);
+    try std.testing.expect(std.mem.indexOf(u8, without_href.javascript, "let href = undefined;") != null);
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<a ") == null);
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<button") != null);
 
@@ -2093,4 +2156,51 @@ test "merged component attributes keep inline handlers intact" {
     try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev(") != null);
     try std.testing.expect(std.mem.indexOf(u8, compiled.js, "()=> redirect(\"/about/home\")") != null);
     try std.testing.expect(std.mem.indexOf(u8, compiled.js, "&quot;") == null);
+}
+
+test "component default() props bind arbitrary values" {
+    const allocator = std.testing.allocator;
+    const component_script =
+        \\type year = default('2026');
+        \\type month = default('11');
+        \\type selected = default('27');
+    ;
+    const prepared = try prepareComponentAlloc(
+        allocator,
+        "<span>{year}-{month}-{selected}</span>",
+        component_script,
+        "year=\"2025\" month=\"12\"",
+        1,
+    );
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
+
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let year = '2025';") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let month = '12';") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let selected = '27';") != null);
+}
+
+test "literal default props fold closed overlay conditionals out of the markup" {
+    const allocator = std.testing.allocator;
+    const overlay_script = "type open = default('false');";
+    const overlay_markup = "<div>{#if open}<b>body</b>{/if}</div>";
+
+    const absent = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "", 1);
+    defer allocator.free(absent.markup);
+    defer allocator.free(absent.javascript);
+    defer allocator.free(absent.forwarded_attrs);
+    try std.testing.expectEqualStrings("<div></div>", absent.markup);
+
+    const closed = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "open=\"false\"", 2);
+    defer allocator.free(closed.markup);
+    defer allocator.free(closed.javascript);
+    defer allocator.free(closed.forwarded_attrs);
+    try std.testing.expectEqualStrings("<div></div>", closed.markup);
+
+    const opened = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "open=\"true\"", 3);
+    defer allocator.free(opened.markup);
+    defer allocator.free(opened.javascript);
+    defer allocator.free(opened.forwarded_attrs);
+    try std.testing.expectEqualStrings("<div><b>body</b></div>", opened.markup);
 }

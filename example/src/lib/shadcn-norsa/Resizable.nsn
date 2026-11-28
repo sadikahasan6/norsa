@@ -1,7 +1,0 @@
-<norsa:script>
-	const baseline = "flex h-full w-full";
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

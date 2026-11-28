@@ -1,8 +1,0 @@
-<norsa:script>
-	const baseline =
-		"z-50 overflow-hidden rounded-md border border-slate-200 bg-slate-900 px-3 py-1.5 text-xs text-slate-50 shadow-md dark:border-slate-800";
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

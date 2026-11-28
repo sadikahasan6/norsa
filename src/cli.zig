@@ -13,6 +13,7 @@ const production = @import("production.zig");
 const diagnostic = @import("diagnostic.zig");
 const port_owner = @import("port.zig");
 const db = @import("db.zig");
+const studio = @import("studio.zig");
 const auth = @import("auth.zig");
 const request_body = @import("body.zig");
 
@@ -37,6 +38,8 @@ const CliMode = enum {
     build,
     serve_help,
     serve,
+    db_studio_help,
+    db_studio,
     init_help,
     init,
 };
@@ -57,6 +60,10 @@ pub fn cliMode(args: []const []const u8) CliMode {
     if (std.mem.eql(u8, args[1], "serve")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .serve_help;
         return .serve;
+    }
+    if (std.mem.eql(u8, args[1], "db:studio")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_studio_help;
+        return .db_studio;
     }
     if (std.mem.eql(u8, args[1], "init")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .init_help;
@@ -209,6 +216,7 @@ fn resolveEnv(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, 
 
 /// The Postgres connection the dev server uses for `query(sql, params)`.
 const DbSettings = struct {
+    engine: db.Engine = .postgres,
     host: []const u8,
     port: u16,
     database: []const u8,
@@ -218,6 +226,23 @@ const DbSettings = struct {
 
 fn defaultDbSettings() DbSettings {
     return .{ .host = "127.0.0.1", .port = 5432, .database = "myapp", .user = "postgres", .password = "" };
+}
+
+/// Points the process at the configured database: a SQLite file when the
+/// project asked for one, Postgres otherwise.
+fn applyDbSettings(settings: DbSettings) !void {
+    if (settings.engine == .sqlite) return db.initSqlite(settings.database);
+    return db.initAddress(settings.host, settings.port, settings.database, settings.user, settings.password);
+}
+
+/// A `DB_DATABASE` that names a SQLite file is a SQLite request even without
+/// `DB_ENGINE`, so a project only has to set one variable.
+fn looksLikeSqliteFile(value: []const u8) bool {
+    const suffixes = [_][]const u8{ ".db", ".sqlite", ".sqlite3" };
+    for (suffixes) |suffix| {
+        if (std.ascii.endsWithIgnoreCase(value, suffix)) return true;
+    }
+    return false;
 }
 
 /// The value of `key` when the project actually sets it. Empty is treated as
@@ -237,15 +262,25 @@ fn envSetting(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, 
 /// file sets any `DB_*` value: that is what tells `dev` the project did not
 /// ask for a database, so it shows no notice and skips the connection probe.
 fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !?DbSettings {
+    const engine_setting = try envSetting(init, io, allocator, "DB_ENGINE");
+    const connection_setting = try envSetting(init, io, allocator, "DB_CONNECTION");
     const host = try envSetting(init, io, allocator, "DB_HOST");
     const port = try envSetting(init, io, allocator, "DB_PORT");
     const database = try envSetting(init, io, allocator, "DB_DATABASE");
     const user = try envSetting(init, io, allocator, "DB_USERNAME");
     const password = try envSetting(init, io, allocator, "DB_PASSWORD");
-    if (host == null and port == null and database == null and user == null and password == null) return null;
+    if (engine_setting == null and connection_setting == null and host == null and port == null and database == null and user == null and password == null) return null;
 
     const defaults = defaultDbSettings();
+    const engine_value = engine_setting orelse connection_setting;
+    const sqlite = if (engine_value) |value|
+        std.ascii.eqlIgnoreCase(value, "sqlite") or std.ascii.eqlIgnoreCase(value, "sqlite3")
+    else if (database) |value|
+        looksLikeSqliteFile(value)
+    else
+        false;
     return .{
+        .engine = if (sqlite) .sqlite else .postgres,
         .host = host orelse defaults.host,
         .port = if (port) |value| (parsePort(value) catch defaults.port) else defaults.port,
         .database = database orelse defaults.database,
@@ -289,14 +324,19 @@ fn dbNoticeJsonAlloc(allocator: std.mem.Allocator, connected: bool, message: []c
 /// it did not.
 fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings) ![]const u8 {
     var where_buf: [240]u8 = undefined;
-    const where = std.fmt.bufPrint(&where_buf, "{s}@{s}:{d}/{s}", .{ settings.user, settings.host, settings.port, settings.database }) catch settings.database;
+    const where = if (settings.engine == .sqlite)
+        settings.database
+    else
+        std.fmt.bufPrint(&where_buf, "{s}@{s}:{d}/{s}", .{ settings.user, settings.host, settings.port, settings.database }) catch settings.database;
 
     var detail_buf: [400]u8 = undefined;
     const failure: ?[]const u8 = blk: {
-        if (std.Io.net.IpAddress.parse(settings.host, settings.port)) |_| {} else |err| {
-            break :blk std.fmt.bufPrint(&detail_buf, "{s} is not a usable address ({s})", .{ where, @errorName(err) }) catch @errorName(err);
+        if (settings.engine == .postgres) {
+            if (std.Io.net.IpAddress.parse(settings.host, settings.port)) |_| {} else |err| {
+                break :blk std.fmt.bufPrint(&detail_buf, "{s} is not a usable address ({s})", .{ where, @errorName(err) }) catch @errorName(err);
+            }
         }
-        db.pgProbe(io) catch |err| {
+        db.probe(io) catch |err| {
             break :blk if (db.last_error.len > 0)
                 db.last_error
             else
@@ -338,18 +378,46 @@ fn resolveQueryAllowAnonymous(init: std.process.Init, io: std.Io, allocator: std
     return truthySetting(value);
 }
 
+/// The port `dev` and `serve` bind: `--port`, then `PORT` in the environment,
+/// then `PORT` in `.env`, then `default_port`.
+///
+/// A configured value that is not a port stops the command with the value and
+/// where it came from named. Propagating the parse error instead would print
+/// only `error: InvalidPort`, which says nothing about a value inherited from
+/// the shell (an exported `PORT=0` is a common default) or found in `.env`.
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     if (cli_port) |port| return port;
 
     if (init.minimal.environ.getPosix("PORT")) |raw| {
-        return parsePort(raw);
+        return parsePort(raw) catch exitInvalidPort("the PORT environment variable", raw);
     }
 
-    if (try readEnvFilePort(io, std.heap.page_allocator)) |value| {
-        return value;
-    }
+    const from_env_file = readEnvFilePort(io, std.heap.page_allocator) catch |err| switch (err) {
+        error.InvalidPort => exitInvalidPort("PORT in .env", ""),
+        else => return err,
+    };
+    if (from_env_file) |value| return value;
 
     return default_port;
+}
+
+/// Reports an unusable configured port and stops. The message names the source
+/// so the value can be found: an empty message body means the value is in a
+/// file rather than in the environment.
+fn exitInvalidPort(source: []const u8, value: []const u8) noreturn {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n\"'");
+    if (trimmed.len == 0) {
+        std.debug.print(
+            "Empty port in {s}. Use a number from 1 to 65535, or remove it to use the default {d}.\n",
+            .{ source, default_port },
+        );
+    } else {
+        std.debug.print(
+            "Invalid port \"{s}\" in {s}. Use a number from 1 to 65535.\n",
+            .{ trimmed, source },
+        );
+    }
+    std.process.exit(2);
 }
 
 /// The address `ns serve` binds to: `--host`, then `HOST` in the environment,
@@ -377,6 +445,7 @@ fn printHelp() !void {
             "  dev           Start the development server\n" ++
             "  build         Build a production bundle into dist/\n" ++
             "  serve         Serve the production bundle from dist/\n" ++
+            "  db:studio     Browse and query the project database in the browser\n" ++
             "  init          Create a project in the current directory\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
@@ -425,6 +494,28 @@ fn printServeHelp() !void {
             "  TRUST_PROXY_PROTO=1   Trust `x-forwarded-proto: https`, so session cookies are\n" ++
             "                        marked Secure. Set it only when a TLS proxy sits in front\n" ++
             "                        of this server; it is off by default.\n",
+        .{},
+    );
+}
+
+fn printDbStudioHelp() !void {
+    std.debug.print(
+        "\x1b[32mBrowse and query the project database in the browser.\x1b[0m\n" ++
+            "Usage: ns db:studio [--port <port>]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  -p, --port    Port to listen on (default 4983, or STUDIO_PORT)\n" ++
+            "  --help, -h    Show help for the db:studio command\n" ++
+            "\x1b[34mEnvironment:\x1b[0m\n" ++
+            "  STUDIO_PORT          Port for the studio when --port is not given.\n" ++
+            "  DB_ENGINE            `sqlite` for a SQLite file, `postgres` (default) otherwise.\n" ++
+            "                       `DB_CONNECTION` is accepted as an alias.\n" ++
+            "  DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD\n" ++
+            "                       The same settings `query(sql, params)` uses in the app.\n" ++
+            "                       For SQLite, DB_DATABASE is the database file path.\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  The studio binds 127.0.0.1 only and runs with the configured role's\n" ++
+            "  permissions, including writes. It is a development tool: do not expose\n" ++
+            "  the port.\n",
         .{},
     );
 }
@@ -502,6 +593,24 @@ pub fn run(init: std.process.Init) !void {
         };
         return serveBundle(init, serve_options.port, serve_options.host);
     }
+    if (std.mem.eql(u8, first_arg, "db:studio")) {
+        var studio_args: std.ArrayList([]const u8) = .empty;
+        defer studio_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try studio_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printDbStudioHelp();
+        }
+        const studio_port = parseDevPortArgs(studio_args.items) catch |err| {
+            switch (err) {
+                error.MissingPort => std.debug.print("Missing port value. Usage: ns db:studio [--port <port>]\n", .{}),
+                error.InvalidPort => std.debug.print("Invalid port. Use a number from 1 to 65535.\n", .{}),
+                error.DuplicatePortOption => std.debug.print("Specify the port only once.\n", .{}),
+                else => std.debug.print("Unknown db:studio option. Usage: ns db:studio [--port <port>]\n", .{}),
+            }
+            std.process.exit(2);
+        };
+        return runDbStudio(init, studio_port);
+    }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next();
         if (next_arg) |flag| {
@@ -512,25 +621,83 @@ pub fn run(init: std.process.Init) !void {
     return printHelp();
 }
 
+/// `ns db:studio`: the project's own database, opened in a browser panel on a
+/// port of its own. The panel runs whatever the configured role may run,
+/// writes included, so the server binds loopback and says so in its help.
+/// Without a configured database it serves a setup guide instead of silently
+/// trying the default Postgres connection.
+fn runDbStudio(init: std.process.Init, cli_port: ?u16) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+
+    const configured = try resolveDbSettings(init, io, allocator);
+
+    var port = cli_port orelse studio.default_port;
+    if (cli_port == null) {
+        if (try envSetting(init, io, allocator, "STUDIO_PORT")) |value| {
+            port = parsePort(value) catch blk: {
+                std.debug.print("\x1b[31mInvalid STUDIO_PORT value {s}. Use a number from 1 to 65535.\x1b[0m\n", .{value});
+                break :blk studio.default_port;
+            };
+        }
+    }
+
+    if (configured) |settings| {
+        applyDbSettings(settings) catch |err| {
+            std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
+            return err;
+        };
+        if (settings.engine == .sqlite) {
+            std.debug.print("Database: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+        } else {
+            std.debug.print("Database: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+        }
+        db.probe(io) catch |err| {
+            const reason = if (db.last_error.len > 0) db.last_error else @errorName(err);
+            std.debug.print("\x1b[33mwarning: {s}\x1b[0m\nThe studio still starts so the connection can be fixed.\n", .{reason});
+        };
+    } else {
+        std.debug.print("\x1b[33mNo database configured. The studio will show setup instructions.\x1b[0m\n", .{});
+    }
+
+    return studio.serve(io, port, configured != null);
+}
+
 fn initializeProject(init: std.process.Init) !void {
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(init.io, "src/pages");
     try cwd.createDirPath(init.io, "public");
 
-    // The database lines are examples, commented out on purpose: a project
-    // that leaves them commented runs without a database, and `ns dev` then
-    // shows no database notice at all. Uncommenting them makes the server
-    // probe that database at startup and report it in the page corner.
+    // Every variable the CLI and server read, with a short example for each.
+    // Database lines are commented out on purpose: a project that leaves them
+    // commented runs without a database, `ns dev` then shows no database notice
+    // at all, and `ns db:studio` shows setup instructions. Uncommenting them
+    // makes the server probe that database at startup and report it in the page
+    // corner.
     const env_template =
-        \\PORT=8080
+        \\# Norsa environment. Every variable below is optional; the commented
+        \\# values are the defaults. Uncomment only what the project needs.
         \\
-        \\# Address `ns serve` binds to. 127.0.0.1 keeps it reachable only from
-        \\# this host; use 0.0.0.0 (or ::) in a container so the port can be
-        \\# reached from outside.
+        \\# Port and address for `ns dev` and `ns serve`.
+        \\PORT=8080
         \\# HOST=127.0.0.1
         \\
+        \\# Port for the database studio (`ns db:studio`). Defaults to 4983.
+        \\# STUDIO_PORT=4983
+        \\
         \\# Database — used by query(sql, params) inside <norsa:script>.
-        \\# Uncomment to connect; commented out, the project runs without one.
+        \\# Uncomment one engine; commented out, the project runs without one.
+        \\#
+        \\# SQLite: a single file in the project directory, created on first use.
+        \\# A DB_DATABASE ending in .db, .sqlite or .sqlite3 selects SQLite even
+        \\# without DB_ENGINE.
+        \\# DB_ENGINE=sqlite
+        \\# DB_DATABASE=app.db
+        \\#
+        \\# PostgreSQL (the default engine). DB_CONNECTION is accepted as an
+        \\# alias for DB_ENGINE.
+        \\# DB_ENGINE=postgres
+        \\# DB_CONNECTION=postgres
         \\# DB_HOST=127.0.0.1
         \\# DB_PORT=5432
         \\# DB_DATABASE=myapp
@@ -549,13 +716,14 @@ fn initializeProject(init: std.process.Init) !void {
         \\# TRUST_PROXY_PROTO=1
         \\
     ;
+    const library_created = extractStarterLibrary(init) catch |err| return err;
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", "@import \"norsa-tw\";\n") catch |err| return err;
     const tw_editor_created = createTemplateFile(init.io, "src/norsa-tw.css", "/* Editor-only helper: lets Tailwind CSS IntelliSense resolve the\n   `@import \"norsa-tw\";` directive in src/layout.css, so utility completions\n   and hovers work in .nsn files. Not built and not served: Norsa's build\n   reads src/layout.css alone, and the server serves public/ and /_norsa.css. */\n@import \"tailwindcss\";\n") catch |err| return err;
     const layout_created = createTemplateFile(init.io, "src/pages/layout.nsn", "<norsa:head>\n    <title>Norsa</title>\n    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n</norsa:head>\n\n<main>\n    <slot />\n</main>\n") catch |err| return err;
-    const page_created = createTemplateFile(init.io, "src/pages/page.nsn", "<h1>Welcome to Norsa</h1>\n") catch |err| return err;
+    const page_created = createTemplateFile(init.io, "src/pages/page.nsn", build_options.welcome_page) catch |err| return err;
     const error_created = createTemplateFile(init.io, "src/pages/error.nsn", "<norsa:head>\n    <title>Error {page.status}</title>\n</norsa:head>\n\n<h1>{page.status}</h1>\n<p>{page.error.message}</p>\n<a href=\"/\">Back to home</a>\n") catch |err| return err;
 
     std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
@@ -569,6 +737,38 @@ fn initializeProject(init: std.process.Init) !void {
         if (page_created) "created " else "kept existing ",
         if (error_created) "created " else "kept existing ",
     });
+    if (library_created) {
+        std.debug.print("created src/lib/ (shad-norsa components and tabler-icons)\n", .{});
+    } else {
+        std.debug.print("kept existing src/lib/\n", .{});
+    }
+}
+
+/// Unpacks the starter components that ship inside the binary into `src/lib`.
+/// The archive is a snapshot of the example's `src/lib`. Extraction is skipped
+/// when the directory already exists, so running `ns init` again never
+/// overwrites components the project has edited.
+fn extractStarterLibrary(init: std.process.Init) !bool {
+    const io = init.io;
+    const cwd = std.Io.Dir.cwd();
+
+    if (cwd.openDir(io, "src/lib", .{})) |dir_value| {
+        var dir = dir_value;
+        dir.close(io);
+        return false;
+    } else |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    }
+
+    var source = std.Io.Reader.fixed(build_options.lib_archive);
+    var window: [std.compress.flate.max_window_len]u8 = undefined;
+    var decompress = std.compress.flate.Decompress.init(&source, .gzip, &window);
+
+    var src_dir = try cwd.openDir(io, "src", .{});
+    defer src_dir.close(io);
+    try std.tar.extract(io, src_dir, &decompress.reader, .{ .exclude_empty_directories = true });
+    return true;
 }
 
 fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
@@ -612,8 +812,8 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !v
     const host = try resolveHost(init, io, cli_host);
     const configured_db = try resolveDbSettings(init, io, allocator);
     const settings = configured_db orelse defaultDbSettings();
-    db.initAddress(settings.host, settings.port, settings.database, settings.user, settings.password) catch |err| {
-        std.debug.print("\x1b[31mCould not use database {s}:{d}: {}\x1b[0m\n", .{ settings.host, settings.port, err });
+    applyDbSettings(settings) catch |err| {
+        std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
         return err;
     };
     // Only a project that configured a database gets its auth tables ensured,
@@ -689,8 +889,8 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     // nothing about a database it did not ask for.
     const configured = try resolveDbSettings(init, io, allocator);
     const db_settings = configured orelse defaultDbSettings();
-    db.initAddress(db_settings.host, db_settings.port, db_settings.database, db_settings.user, db_settings.password) catch |err| {
-        std.debug.print("\x1b[31mCould not resolve database address {s}:{d}: {}\x1b[0m\n", .{ db_settings.host, db_settings.port, err });
+    applyDbSettings(db_settings) catch |err| {
+        std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ db_settings.database, err });
         return err;
     };
     if (configured != null) db_notice = try dbNoticeAlloc(io, allocator, db_settings);
@@ -856,6 +1056,11 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return;
     }
 
+    // Read the session cookie before any request body: iterating headers is
+    // only valid while the request head is the reader's current state.
+    var token_buf: [128]u8 = undefined;
+    const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+
     // Form actions: GET/POST /path?/action embed the submitted fields as page
     // state. The body is read now so an unread body cannot corrupt the next
     // request on a keep-alive connection.
@@ -876,9 +1081,6 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         post_body = body;
         post_body_buf = body;
     }
-
-    var token_buf: [128]u8 = undefined;
-    const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
 
     const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
         return respondRenderFailure(io, request, err);
@@ -1275,7 +1477,7 @@ test "hot reload client is placed in the head and stays idempotent" {
     // The tag carries the hash of the markup beside it, so a navigation
     // brings its own baseline instead of leaving the poller to compare
     // against a hash recorded for some other path.
-    const expected = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">", .{ router.pageHash(markup) });
+    const expected = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">", .{router.pageHash(markup)});
     defer allocator.free(expected);
     try std.testing.expect(std.mem.indexOf(u8, document, expected) != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "meta[data-norsa-page]") != null);
@@ -1385,6 +1587,13 @@ test "serve rejects malformed host options" {
     try std.testing.expectError(error.MissingHost, parseServeArgs(&.{ "--host", "  " }));
     try std.testing.expectError(error.DuplicateHostOption, parseServeArgs(&.{ "--host", "0.0.0.0", "--host=::" }));
     try std.testing.expectError(error.UnknownServeOption, parseServeArgs(&.{"--quiet"}));
+}
+
+test "db:studio command and help are recognized" {
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "db:studio" }) == .db_studio);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "db:studio", "--help" }) == .db_studio_help);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "db:studio", "-h" }) == .db_studio_help);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "db:studio", "--port", "4984" }) == .db_studio);
 }
 
 test "init command and help are recognized" {

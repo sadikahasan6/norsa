@@ -85,6 +85,7 @@
       },
       "[norsa]": {
         "editor.autoClosingTags": true,
+        "editor.autoClosingQuotes": "always",
         "editor.suggest.insertMode": "replace",
         "editor.tabSize": 4,
         "editor.defaultFormatter": "sadikahasan6.norsa",

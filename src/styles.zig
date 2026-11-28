@@ -365,6 +365,7 @@ const fixed_utilities = [_]Pair{
     .{ "divide-dashed", "border-style:dashed;" },
     .{ "divide-dotted", "border-style:dotted;" },
     // shadows
+    .{ "shadow-xs", "box-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);" },
     .{ "shadow-sm", "box-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);" },
     .{ "shadow", "box-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1),0 1px 2px -1px rgb(0 0 0 / 0.1);" },
     .{ "shadow-md", "box-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1),0 2px 4px -2px rgb(0 0 0 / 0.1);" },
@@ -562,7 +563,6 @@ const breakpoints = [_]Breakpoint{
 };
 
 const media_variants = [_]Pair{
-    .{ "dark", "(prefers-color-scheme:dark)" },
     .{ "motion-safe", "(prefers-reduced-motion:no-preference)" },
     .{ "motion-reduce", "(prefers-reduced-motion:reduce)" },
     .{ "print", "print" },
@@ -1341,7 +1341,10 @@ const Generator = struct {
 
         var pseudo_classes: std.ArrayList(u8) = .empty;
         var pseudo_element: []const u8 = "";
-        var ancestor: []const u8 = "";
+        // Every ancestor variant is kept, in the order written, so
+        // `dark:peer-checked:` becomes `.dark .peer:checked ~ .…` rather than
+        // the last variant replacing the ones before it.
+        var ancestors: std.ArrayList(u8) = .empty;
         var medias: std.ArrayList([]const u8) = .empty;
         var bp: u8 = 0;
         var vr: u8 = 0;
@@ -1358,6 +1361,15 @@ const Generator = struct {
                     vr = @max(vr, 2);
                     continue :variants;
                 }
+            }
+            // `dark:` is opt-in through a `.dark` ancestor, the same strategy
+            // shadcn uses, so a page can switch themes instead of following the
+            // operating system. The ancestor also makes the dark declaration
+            // outrank the base utility it overrides.
+            if (std.mem.eql(u8, variant, "dark")) {
+                try ancestors.appendSlice(a, ".dark ");
+                vr = @max(vr, 1);
+                continue :variants;
             }
             if (lookup(&media_variants, variant)) |m| {
                 try medias.append(a, m);
@@ -1376,14 +1388,14 @@ const Generator = struct {
             }
             if (std.mem.startsWith(u8, variant, "group-")) {
                 if (lookup(&state_variants, variant["group-".len..])) |p| {
-                    ancestor = try std.fmt.allocPrint(a, ".group{s} ", .{p});
+                    try ancestors.appendSlice(a, try std.fmt.allocPrint(a, ".group{s} ", .{p}));
                     vr = @max(vr, 1);
                     continue :variants;
                 }
             }
             if (std.mem.startsWith(u8, variant, "peer-")) {
                 if (lookup(&state_variants, variant["peer-".len..])) |p| {
-                    ancestor = try std.fmt.allocPrint(a, ".peer{s} ~ ", .{p});
+                    try ancestors.appendSlice(a, try std.fmt.allocPrint(a, ".peer{s} ~ ", .{p}));
                     vr = @max(vr, 1);
                     continue :variants;
                 }
@@ -1392,7 +1404,7 @@ const Generator = struct {
         }
 
         var selector: std.ArrayList(u8) = .empty;
-        try selector.appendSlice(a, ancestor);
+        try selector.appendSlice(a, ancestors.items);
         try selector.append(a, '.');
         try appendEscaped(a, &selector, name);
         try selector.appendSlice(a, pseudo_classes.items);
@@ -1739,4 +1751,26 @@ test "stylesheet endpoint matches path without query string" {
     try std.testing.expect(isStylesheetRequest("/_norsa.css"));
     try std.testing.expect(isStylesheetRequest("/_norsa.css?v=1"));
     try std.testing.expect(!isStylesheetRequest("/norsa.css"));
+}
+
+test "dark variants are opt-in through a .dark ancestor, not the OS preference" {
+    // `dark:` deliberately left the media-query table: an app that relied on
+    // the operating system going dark now has to put `.dark` on an ancestor.
+    try std.testing.expect(lookup(&media_variants, "dark") == null);
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    var generator = Generator{ .arena = arena_state.allocator() };
+    try generator.scan("<div class=\"dark:bg-slate-950 dark:hover:text-slate-50 md:dark:bg-slate-900\"></div>");
+
+    var css: std.ArrayList(u8) = .empty;
+    defer css.deinit(std.testing.allocator);
+    try generator.render(std.testing.allocator, &css);
+
+    try std.testing.expect(std.mem.indexOf(u8, css.items, ".dark .dark\\:bg-slate-950{background-color:#020617;}") != null);
+    // Ancestor variants stack with the ones written after them.
+    try std.testing.expect(std.mem.indexOf(u8, css.items, ".dark .dark\\:hover\\:text-slate-50:hover{") != null);
+    try std.testing.expect(std.mem.indexOf(u8, css.items, "@media (min-width:768px){.dark .md\\:dark\\:bg-slate-900{background-color:#0f172a;}}") != null);
+    // No `@media (prefers-color-scheme: dark)` block is produced for any of them.
+    try std.testing.expect(std.mem.indexOf(u8, css.items, "prefers-color-scheme") == null);
 }

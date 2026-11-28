@@ -381,7 +381,11 @@ const Compiler = struct {
             const condition = std.mem.trim(u8, parsed.inner["{#if".len - 1 ..], " \t\r\n");
             if (condition.len == 0) return error.MissingIfCondition;
             const id = try self.nextId('c');
-            try self.emit("<span data-n-i=\"{s}.0\" style=\"display:contents\">", .{id});
+            // Every branch ships hidden: the condition is only known once the
+            // runtime flush runs, and a closed overlay must not be visible (or
+            // readable) before that. The flush sets the active branch back to
+            // `display:contents`.
+            try self.emit("<span data-n-i=\"{s}.0\" style=\"display:none\">", .{id});
             try self.blocks.append(self.a, .{ .id = id, .conds = .empty });
             try self.blocks.items[self.blocks.items.len - 1].conds.append(self.a, condition);
             return parsed.end;
@@ -1312,7 +1316,7 @@ test "if else blocks wrap branches and register a condition chain" {
     defer std.testing.allocator.free(compiled.html);
     defer std.testing.allocator.free(compiled.js);
     try std.testing.expectEqualStrings(
-        "<span data-n-i=\"c1.0\" style=\"display:contents\"><p>yes</p></span><span data-n-i=\"c1.1\" style=\"display:none\"><p>no</p></span>",
+        "<span data-n-i=\"c1.0\" style=\"display:none\"><p>yes</p></span><span data-n-i=\"c1.1\" style=\"display:none\"><p>no</p></span>",
         compiled.html,
     );
     try std.testing.expectEqualStrings("__n.chain('c1', [() => (open),null]);\n", compiled.js);

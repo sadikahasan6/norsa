@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const request_body = @import("body.zig");
+const sqlite_db = @import("sqlite_db.zig");
 
 /// One column of a result set.
 pub const PgCol = struct {
@@ -26,6 +27,7 @@ pub const PgCell = union(enum) {
     text: []u8,
     integer: i64,
     boolean: bool,
+    real: f64,
 };
 
 pub const PgRow = []const PgCell;
@@ -33,7 +35,27 @@ pub const PgRow = []const PgCell;
 pub const PgResult = struct {
     cols: []const PgCol,
     rows: []const PgRow,
+    /// Rows a write statement changed. Postgres reports this in the statement
+    /// tag this client does not parse, so only SQLite fills it in.
+    changes: usize = 0,
 };
+
+/// Which engine `query(sql, params)` and the studio talk to. Postgres is the
+/// default; a project points `DB_ENGINE=sqlite` (or a `DB_DATABASE` file name)
+/// at a SQLite file and everything above this line stays the same.
+pub const Engine = enum { postgres, sqlite };
+pub var engine: Engine = .postgres;
+
+/// The SQLite file in use, for the studio's info panel.
+pub fn sqlitePath() []const u8 {
+    return sqlite_db.databasePath();
+}
+
+/// Switches the process to a SQLite database file.
+pub fn initSqlite(path: []const u8) !void {
+    try sqlite_db.configure(path);
+    engine = .sqlite;
+}
 
 /// Address of the local Postgres the dev server talks to.
 var pg_address: std.Io.net.IpAddress = undefined;
@@ -55,11 +77,18 @@ fn rememberError(text: []const u8) void {
 
 /// Checks that the configured database answers, for the dev server's startup
 /// notice. `last_error` carries the server's own reason when there is one.
-pub fn pgProbe(io: std.Io) !void {
+pub fn probe(io: std.Io) !void {
+    last_error = "";
+    if (engine == .sqlite) {
+        sqlite_db.probe() catch |err| {
+            rememberError(@errorName(err));
+            return err;
+        };
+        return;
+    }
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
     var rd_buf: [16384]u8 = undefined;
-    last_error = "";
     _ = try pgQuery(io, arena_state.allocator(), "SELECT 1", &.{}, &rd_buf);
 }
 
@@ -81,6 +110,8 @@ pub fn pgQuery(
     params: []const std.json.Value,
     rd_buf: *[16384]u8,
 ) !PgResult {
+    if (engine == .sqlite) return sqliteQuery(gpa, sql, params);
+
     var stream = try pg_address.connect(io, .{ .mode = .stream });
     defer stream.close(io);
 
@@ -193,7 +224,7 @@ fn pgWrite(io: std.Io, stream: std.Io.net.Stream, kind: u8, payload: []const u8)
     pkt[0] = kind;
     std.mem.writeInt(u32, pkt[1..5], @intCast(4 + payload.len), .big);
     @memcpy(pkt[5..][0..payload.len], payload);
-    try pgWriteRaw(io, stream, pkt[0..][0..5 + payload.len]);
+    try pgWriteRaw(io, stream, pkt[0..][0 .. 5 + payload.len]);
 }
 
 /// Write raw bytes to the socket.
@@ -256,9 +287,6 @@ const PgReader = struct {
     }
 };
 
-
-
-
 /// The `M` (message) field of an ErrorResponse payload, for diagnostics.
 fn pgErrorText(payload: []const u8) []const u8 {
     var i: usize = 0;
@@ -316,7 +344,7 @@ fn parseDataRow(gpa: std.mem.Allocator, cols: []const PgCol, payload: []const u8
         var cell: PgCell = .null;
         if (len >= 0) {
             const len_u: usize = @intCast(len);
-            const bytes = payload[cursor..cursor + len_u];
+            const bytes = payload[cursor .. cursor + len_u];
             cursor += len_u;
             cell = switch (cols[i].typ) {
                 16 => .{ .boolean = bytesEqualBool(bytes) }, // bool
@@ -351,7 +379,7 @@ fn interpolateSql(gpa: std.mem.Allocator, sql: []const u8, params: []const std.j
         if (sql[i] == '$' and i + 1 < sql.len and sql[i + 1] >= '0' and sql[i + 1] <= '9') {
             var j = i + 1;
             while (j < sql.len and sql[j] >= '0' and sql[j] <= '9') j += 1;
-            const n = std.fmt.parseInt(usize, sql[i + 1..j], 10) catch return error.Protocol;
+            const n = std.fmt.parseInt(usize, sql[i + 1 .. j], 10) catch return error.Protocol;
             if (n == 0 or n > params.len) return error.Protocol;
             try writeValue(gpa, &out, params[n - 1]);
             i = j;
@@ -438,13 +466,19 @@ fn isNumberLiteral(text: []const u8) bool {
 fn intToBuf(v: i64, buf: []u8) []u8 {
     var i = buf.len;
     var n: u64 = if (v < 0) @abs(@as(u64, @intCast(v))) else @as(u64, @intCast(v));
-    if (n == 0) { i -= 1; buf[i] = '0'; }
+    if (n == 0) {
+        i -= 1;
+        buf[i] = '0';
+    }
     while (n > 0) {
         i -= 1;
         buf[i] = '0' + @as(u8, @intCast(@mod(n, 10)));
         n = n / 10;
     }
-    if (v < 0) { i -= 1; buf[i] = '-'; }
+    if (v < 0) {
+        i -= 1;
+        buf[i] = '-';
+    }
     return buf[i..];
 }
 
@@ -711,6 +745,10 @@ pub fn respondQueryRequest(
                     try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{}", .{cell.integer}));
                 },
                 .text => try appendJsonString(allocator, &out, cell.text),
+                .real => {
+                    var number_buf: [40]u8 = undefined;
+                    try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{cell.real}));
+                },
             }
         }
         try out.append(allocator, '}');
@@ -724,6 +762,67 @@ pub fn respondQueryRequest(
             .{ .name = "x-content-type-options", .value = "nosniff" },
         },
     });
+}
+
+/// Runs one SQLite statement and reports it in the same shape the Postgres
+/// client uses, so the query endpoint, the statement allowlist and the studio
+/// do not need a second code path.
+fn sqliteQuery(gpa: std.mem.Allocator, sql: []const u8, params: []const std.json.Value) !PgResult {
+    const result = sqlite_db.query(gpa, sql, params) catch |err| {
+        rememberError(@errorName(err));
+        return err;
+    };
+
+    const cols = try gpa.alloc(PgCol, result.columns.len);
+    for (result.columns, 0..) |name, index| {
+        cols[index] = .{ .name = try gpa.dupe(u8, name), .typ = sqliteColumnOid(result, index) };
+    }
+
+    const rows = try gpa.alloc(PgRow, result.rows.len);
+    for (result.rows, 0..) |row, row_index| {
+        const cells = try gpa.alloc(PgCell, row.len);
+        for (row, 0..) |value, cell_index| {
+            cells[cell_index] = switch (value) {
+                .null => .null,
+                .integer => |number| .{ .integer = number },
+                .real => |number| .{ .real = number },
+                .text => |bytes| .{ .text = try gpa.dupe(u8, bytes) },
+                .blob => |bytes| .{ .text = try hexAlloc(gpa, bytes) },
+            };
+        }
+        rows[row_index] = cells;
+    }
+    return .{ .cols = cols, .rows = rows, .changes = result.changes };
+}
+
+/// A blob has no JSON representation; showing its bytes as `0x…` keeps the
+/// value visible and copyable in the studio instead of dropping it.
+fn hexAlloc(gpa: std.mem.Allocator, bytes: []const u8) ![]u8 {
+    const digits = "0123456789abcdef";
+    const out = try gpa.alloc(u8, bytes.len * 2 + 2);
+    out[0] = '0';
+    out[1] = 'x';
+    for (bytes, 0..) |byte, index| {
+        out[2 + index * 2] = digits[byte >> 4];
+        out[3 + index * 2] = digits[byte & 0x0f];
+    }
+    return out;
+}
+
+/// SQLite columns carry no declared type in a result set, so the first
+/// non-NULL value decides which Postgres OID the shared JSON writer reports.
+fn sqliteColumnOid(result: sqlite_db.Result, index: usize) u32 {
+    for (result.rows) |row| {
+        if (index >= row.len) continue;
+        return switch (row[index]) {
+            .null => continue,
+            .integer => 20,
+            .real => 701,
+            .blob => 17,
+            .text => 25,
+        };
+    }
+    return 25;
 }
 
 /// Appends `text` as a JSON string literal. Markup characters are escaped as

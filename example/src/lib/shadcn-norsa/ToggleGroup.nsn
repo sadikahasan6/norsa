@@ -1,7 +1,0 @@
-<norsa:script>
-	const baseline = "inline-flex items-center gap-0";
-</norsa:script>
-
-<div class="{baseline}" role="group">
-	<slot />
-</div>
