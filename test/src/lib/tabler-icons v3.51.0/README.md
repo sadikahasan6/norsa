@@ -1,11 +1,9 @@
 # Tabler Icons
 
 The complete [Tabler Icons](https://tabler.io/icons) set, version **3.51.0**,
-converted to Norsa components. It ships with every project created by `ns init`:
-one `Icon<Name>.nsn` file per icon (6,287 icons) under
-`src/lib/tabler-icons v3.51.0/`. The copy in this repository lives under
-`example/src/lib/tabler-icons v3.51.0/` and is the source for the bundled
-archive.
+converted to Norsa components. The canonical copy ships in `asset/lib.tar.gz`
+and is unpacked into `src/lib/tabler-icons v3.51.0/` by `ns init`: one
+`Icon<Name>.nsn` file per icon (6,287 icons).
 
 Every icon is an inline SVG with a `0 0 24 24` viewBox that inherits the text
 color through `currentColor` and renders at `1rem` square by default.

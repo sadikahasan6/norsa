@@ -1,9 +1,8 @@
 # shad-norsa
 
-A shadcn-style component set for Norsa, built entirely with `.nsn` files. It
-ships with every project created by `ns init` and lives under
-`src/lib/shad-norsa/`. The copy in this repository lives under
-`example/src/lib/shad-norsa/` and is the source for the bundled archive. The set
+A shadcn-style component set for Norsa, built entirely with `.nsn` files. The
+canonical copy ships in `asset/lib.tar.gz` and is unpacked into
+`src/lib/shad-norsa/` by `ns init`. The set
 follows Norsa's rules strictly:
 
 - Every component is a single `.nsn` file under `src/lib/shad-norsa/`.

@@ -72,6 +72,8 @@
         "build.zig",
         "build.zig.zon",
         "src",
+        "asset",
+        "extension/vsc-ext/logo.png",
         // For example...
         //"LICENSE",
         //"README.md",

@@ -942,18 +942,39 @@ const welcome_html =
     \\<meta charset="utf-8">
     \\<meta name="viewport" content="width=device-width, initial-scale=1">
     \\<title>Norsa DB Studio</title>
+    \\<script>
+    \\try {
+    \\  const saved = localStorage.getItem('norsa-studio-theme');
+    \\  const dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    \\  if (dark) document.documentElement.classList.add('dark');
+    \\} catch (error) {}
+    \\</script>
     \\<style>
-    \\  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
-    \\  main { max-width: 720px; margin: 0 auto; padding: 4rem 1.5rem; }
-    \\  h1 { font-size: 2rem; margin: 0 0 1rem; }
-    \\  p { line-height: 1.6; color: #cbd5e1; }
-    \\  code { background: #1e293b; padding: 0.15rem 0.4rem; border-radius: 0.375rem; font-size: 0.9em; }
-    \\  pre { background: #1e293b; padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
-    \\  a { color: #34d399; }
+    \\:root {
+    \\  --bg: #f8fafc; --text: #0f172a; --muted: #475569; --code: #f1f5f9; --line: #e2e8f0; --link: #15803d;
+    \\  color-scheme: light;
+    \\}
+    \\html.dark {
+    \\  --bg: #0f172a; --text: #e2e8f0; --muted: #cbd5e1; --code: #1e293b; --line: #22304d; --link: #34d399;
+    \\  color-scheme: dark;
+    \\}
+    \\body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+    \\main { max-width: 720px; margin: 0 auto; padding: 4rem 1.5rem; }
+    \\h1 { font-size: 2rem; margin: 0 0 1rem; }
+    \\p { line-height: 1.6; color: var(--muted); }
+    \\code { background: var(--code); padding: 0.15rem 0.4rem; border-radius: 0.375rem; font-size: 0.9em; }
+    \\pre { background: var(--code); border: 1px solid var(--line); padding: 1rem; border-radius: 0.5rem; overflow-x: auto; }
+    \\a { color: var(--link); }
+    \\button.theme {
+    \\  float: right; font: inherit; color: inherit; background: var(--code); border: 1px solid var(--line);
+    \\  border-radius: 6px; padding: 5px 10px; cursor: pointer;
+    \\}
+    \\button.theme:hover { border-color: var(--link); }
     \\</style>
     \\</head>
     \\<body>
     \\<main>
+    \\  <button id="theme" class="theme" type="button" title="Switch to dark mode" aria-label="Switch to dark mode">☾ Dark</button>
     \\  <h1>Norsa DB Studio</h1>
     \\  <p>No database is configured for this project, so the studio has nothing to connect to.</p>
     \\  <p>Uncomment and edit the database lines in <code>.env</code>, then run <code>ns db:studio</code> again:</p>
@@ -968,6 +989,24 @@ const welcome_html =
     \\DB_PASSWORD=</pre>
     \\  <p>SQLite creates the file on first use; PostgreSQL needs a running server. See the comments in <code>.env</code> for every database setting.</p>
     \\</main>
+    \\<script>
+    \\function applyTheme(theme) {
+    \\  const dark = theme === 'dark';
+    \\  document.documentElement.classList.toggle('dark', dark);
+    \\  try { localStorage.setItem('norsa-studio-theme', theme); } catch (error) {}
+    \\  const button = document.getElementById('theme');
+    \\  if (button) {
+    \\    button.textContent = dark ? '☀ Light' : '☾ Dark';
+    \\    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    \\    button.title = label;
+    \\    button.setAttribute('aria-label', label);
+    \\  }
+    \\}
+    \\document.getElementById('theme').addEventListener('click', () => {
+    \\  applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+    \\});
+    \\applyTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    \\</script>
     \\</body>
     \\</html>
 ;
@@ -980,11 +1019,37 @@ const page_html =
     \\<meta name="viewport" content="width=device-width, initial-scale=1">
     \\<title>Norsa DB Studio</title>
     \\<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    \\<script>
+    \\try {
+    \\  const saved = localStorage.getItem('norsa-studio-theme');
+    \\  const dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    \\  if (dark) document.documentElement.classList.add('dark');
+    \\} catch (error) {}
+    \\</script>
     \\<style>
     \\:root {
+    \\  --bg: #f8fafc; --panel: #ffffff; --panel-2: #f1f5f9; --line: #dbe3ee;
+    \\  --text: #0f172a; --muted: #64748b; --accent: #15803d; --accent-2: #0369a1;
+    \\  --danger: #dc2626; --warn: #b45309;
+    \\  --hover: #f1f5f9; --null: #94a3b8; --num: #0369a1;
+    \\  --primary-bg: #dcfce7; --primary-line: #86efac; --primary-text: #14532d;
+    \\  --danger-bg: #fef2f2; --danger-line: #fecaca; --danger-text: #991b1b;
+    \\  --pk-text: #166534; --pk-line: #bbf7d0;
+    \\  --toast-bg: #dcfce7; --toast-line: #86efac; --toast-text: #14532d;
+    \\  --shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    \\  color-scheme: light;
+    \\}
+    \\html.dark {
     \\  --bg: #0b1220; --panel: #111a2c; --panel-2: #16213a; --line: #22304d;
     \\  --text: #e2e8f0; --muted: #94a3b8; --accent: #22c55e; --accent-2: #38bdf8;
     \\  --danger: #ef4444; --warn: #f59e0b;
+    \\  --hover: #0f1a2e; --null: #64748b; --num: #7dd3fc;
+    \\  --primary-bg: #14532d; --primary-line: #166534; --primary-text: #f0fdf4;
+    \\  --danger-bg: #2a1113; --danger-line: #7f1d1d; --danger-text: #fecaca;
+    \\  --pk-text: #bbf7d0; --pk-line: #166534;
+    \\  --toast-bg: #14532d; --toast-line: #166534; --toast-text: #f0fdf4;
+    \\  --shadow: 0 18px 40px rgba(0, 0, 0, .55);
+    \\  color-scheme: dark;
     \\}
     \\* { box-sizing: border-box; }
     \\html, body { height: 100%; margin: 0; }
@@ -998,8 +1063,8 @@ const page_html =
     \\  padding: 5px 10px; cursor: pointer;
     \\}
     \\button:hover { border-color: var(--accent-2); }
-    \\button.primary { background: #14532d; border-color: #166534; }
-    \\button.danger { color: #fecaca; border-color: #7f1d1d; }
+    \\button.primary { background: var(--primary-bg); border-color: var(--primary-line); color: var(--primary-text); }
+    \\button.danger { color: var(--danger-text); border-color: var(--danger-line); }
     \\button:disabled { opacity: .45; cursor: default; }
     \\input, select, textarea {
     \\  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
@@ -1020,6 +1085,7 @@ const page_html =
     \\main { flex: 1; display: grid; grid-template-columns: 264px 1fr; min-height: 0; }
     \\aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
     \\aside .tools { padding: 10px; border-bottom: 1px solid var(--line); }
+    \\aside .tools button { width: 100%; margin-top: 8px; }
     \\nav { overflow: auto; padding: 6px 0 18px; }
     \\nav .schema { padding: 10px 12px 4px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
     \\nav a {
@@ -1034,7 +1100,7 @@ const page_html =
     \\.tabs { display: flex; gap: 2px; padding: 8px 12px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
     \\.tabs button { border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; background: transparent; color: var(--muted); }
     \\.tabs button.active { background: var(--bg); border-color: var(--line); color: var(--text); }
-    \\.tabs .title { margin-left: auto; align-self: center; color: var(--muted); font: 12px ui-monospace, monospace; padding-bottom: 8px; }
+    \\.tabs .title { margin-left: auto; align-self: center; color: var(--muted); font: 12px ui-monospace, monospace; padding-bottom: 8px; cursor: pointer; }
     \\.view { flex: 1; overflow: auto; padding: 12px; min-height: 0; }
     \\.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
     \\.toolbar .grow { flex: 1; min-width: 180px; }
@@ -1048,21 +1114,21 @@ const page_html =
     \\}
     \\th .type { color: var(--muted); font-weight: 400; font-family: ui-monospace, monospace; font-size: 10.5px; margin-left: 6px; }
     \\td { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; }
-    \\td.null { color: #64748b; font-style: italic; }
-    \\td.num { color: #7dd3fc; }
-    \\tr:hover td { background: #0f1a2e; }
+    \\td.null { color: var(--null); font-style: italic; }
+    \\td.num { color: var(--num); }
+    \\tr:hover td { background: var(--hover); }
     \\td.actions { white-space: nowrap; }
     \\td.actions button { padding: 2px 6px; font-size: 11px; }
     \\#pager { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--muted); }
     \\#pager b { color: var(--text); }
-    \\.error { border: 1px solid #7f1d1d; background: #2a1113; color: #fecaca; padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; white-space: pre-wrap; font: 12px/1.6 ui-monospace, monospace; }
+    \\.error { border: 1px solid var(--danger-line); background: var(--danger-bg); color: var(--danger-text); padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; white-space: pre-wrap; font: 12px/1.6 ui-monospace, monospace; }
     \\.muted { color: var(--muted); }
     \\.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     \\.card { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; margin-bottom: 12px; }
     \\.card h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); }
     \\.card .body { padding: 8px 10px; overflow: auto; max-height: 320px; }
     \\.pill { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; font-size: 10.5px; color: var(--muted); }
-    \\.pill.pk { color: #bbf7d0; border-color: #166534; }
+    \\.pill.pk { color: var(--pk-text); border-color: var(--pk-line); }
     \\#sql { min-height: 150px; resize: vertical; font: 12.5px/1.6 ui-monospace, Menlo, monospace; }
     \\#history { margin-top: 8px; }
     \\.code { margin: 0; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: auto; font: 12.5px/1.6 ui-monospace, Menlo, monospace; white-space: pre; max-height: 62vh; }
@@ -1070,12 +1136,28 @@ const page_html =
     \\#history button { font: 11.5px ui-monospace, Menlo, monospace; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; margin-bottom: 4px; text-align: left; }
     \\#toast {
     \\  position: fixed; right: 16px; bottom: 16px; padding: 8px 12px; border-radius: 8px;
-    \\  background: #14532d; border: 1px solid #166534; opacity: 0; transition: opacity .18s;
-    \\  pointer-events: none; max-width: 380px;
+    \\  background: var(--toast-bg); border: 1px solid var(--toast-line); color: var(--toast-text);
+    \\  opacity: 0; transition: opacity .18s; pointer-events: none; max-width: 380px;
     \\}
     \\#toast.show { opacity: 1; }
-    \\#toast.bad { background: #2a1113; border-color: #7f1d1d; }
-    \\.brand-logo { display: block; height: 34px; width: 34px; flex: none; }
+    \\#toast.bad { background: var(--danger-bg); border-color: var(--danger-line); color: var(--danger-text); }
+    \\.brand-logo { display: block; height: 24px; width: 24px; flex: none; }
+    \\.context-menu {
+    \\  position: fixed; z-index: 80; min-width: 196px; max-width: 300px; padding: 5px;
+    \\  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    \\  box-shadow: var(--shadow); color: var(--text);
+    \\}
+    \\.context-menu[hidden] { display: none; }
+    \\.context-menu button {
+    \\  display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 24px;
+    \\  padding: 6px 8px; border: 0; border-radius: 5px; background: transparent;
+    \\  color: inherit; text-align: left; font-size: 12.5px;
+    \\}
+    \\.context-menu button:hover, .context-menu button:focus { background: var(--panel-2); outline: none; }
+    \\.context-menu button.danger { color: var(--danger-text); }
+    \\.context-menu button:disabled { color: var(--muted); opacity: .6; }
+    \\.context-menu .shortcut { color: var(--muted); font: 11px ui-monospace, Menlo, monospace; }
+    \\.context-menu .sep { height: 1px; margin: 4px 2px; background: var(--line); }
     \\.menu { display: none; padding: 4px 9px; font-size: 16px; line-height: 1.2; }
     \\#conn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     \\/* Tablet and phone: the table list becomes a drawer over the panel. */
@@ -1089,7 +1171,7 @@ const page_html =
     \\  aside {
     \\    position: fixed; left: 0; right: 0; top: 0; z-index: 30; max-height: 78vh;
     \\    border-right: none; border-bottom: 1px solid var(--line);
-    \\    box-shadow: 0 18px 40px rgba(0, 0, 0, .55);
+    \\    box-shadow: var(--shadow);
     \\    transform: translateY(-8px); opacity: 0; pointer-events: none;
     \\    transition: opacity .16s ease, transform .16s ease;
     \\  }
@@ -1119,16 +1201,20 @@ const page_html =
     \\<body>
     \\<header>
     \\  <button id="menu" class="menu" aria-label="Toggle the table list" aria-expanded="false">☰</button>
-    \\  <img class="brand-logo" src="/logo.png" alt="Norsa logo" width="34" height="34">
+    \\  <img class="brand-logo" src="/logo.png" alt="Norsa logo" width="24" height="24">
     \\  <h1>Norsa DB Studio</h1>
     \\  <span id="dot" class="dot"></span>
     \\  <span id="conn">connecting…</span>
     \\  <span id="spacer"></span>
+    \\  <button id="theme" class="theme" title="Switch to dark mode" aria-label="Switch to dark mode">☾</button>
     \\  <button id="refresh" title="Reload schema and the current table">↻ Refresh</button>
     \\</header>
     \\<main>
     \\  <aside>
-    \\    <div class="tools"><input id="filter" placeholder="Filter tables…" autocomplete="off"></div>
+    \\    <div class="tools">
+    \\      <input id="filter" placeholder="Filter tables…" autocomplete="off">
+    \\      <button id="new-table" title="Create a table">+ Table</button>
+    \\    </div>
     \\    <nav id="tree"><div class="schema">loading…</div></nav>
     \\  </aside>
     \\  <section>
@@ -1137,15 +1223,31 @@ const page_html =
     \\      <button data-tab="structure">Structure</button>
     \\      <button data-tab="ddl">DDL</button>
     \\      <button data-tab="sql">SQL</button>
-    \\      <span class="title" id="title">no table selected</span>
+    \\      <span class="title" id="title" title="Double-click to rename the table">no table selected</span>
     \\    </div>
     \\    <div class="view" id="view"></div>
     \\  </section>
     \\</main>
     \\<div id="toast"></div>
+    \\<div id="context-menu" class="context-menu" role="menu" hidden></div>
     \\<script>
     \\const state = { info: null, schema: null, schemaName: null, table: null, kind: null, tab: 'data', page: 0, limit: 50, sort: null, dir: 'asc', where: '' };
     \\const $ = (id) => document.getElementById(id);
+    \\function applyTheme(theme) {
+    \\  const dark = theme === 'dark';
+    \\  document.documentElement.classList.toggle('dark', dark);
+    \\  try { localStorage.setItem('norsa-studio-theme', theme); } catch (error) {}
+    \\  const button = $('theme');
+    \\  if (button) {
+    \\    button.textContent = dark ? '☀' : '☾';
+    \\    const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    \\    button.title = label;
+    \\    button.setAttribute('aria-label', label);
+    \\  }
+    \\}
+    \\function toggleTheme() {
+    \\  applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+    \\}
     \\const esc = (s) => String(s);
     \\function el(tag, props, children) {
     \\  const node = document.createElement(tag);
@@ -1186,12 +1288,12 @@ const page_html =
     \\  $('conn').title = info.version;
     \\  await loadSchema();
     \\}
-    \\async function loadSchema() {
+    \\async function loadSchema(openCurrent) {
     \\  const schema = await api('/api/schema');
     \\  if (schema.error) { $('view').replaceChildren(errorBox(schema.error)); return; }
     \\  state.schema = schema;
     \\  renderTree();
-    \\  if (state.table) openTable(state.schemaName, state.table, true);
+    \\  if (state.table && openCurrent !== false) openTable(state.schemaName, state.table, true);
     \\}
     \\function renderTree() {
     \\  const filter = $('filter').value.trim().toLowerCase();
@@ -1210,6 +1312,8 @@ const page_html =
     \\      const [schema, name, kind, estRows] = object;
     \\      const link = el('a', {
     \\        class: (state.table === name && state.schemaName === schema) ? 'active' : '',
+    \\        'data-schema': schema,
+    \\        'data-table': name,
     \\        title: schema + '.' + name + ' · ' + (kind === 'r' ? 'table' : kind === 'v' ? 'view' : kind === 'm' ? 'matview' : kind === 'f' ? 'foreign' : 'partitioned') + ' · ~' + estRows + ' rows',
     \\        onclick: (event) => { event.preventDefault(); openTable(schema, name); },
     \\      }, [
@@ -1276,6 +1380,7 @@ const page_html =
     \\    if (column.name === '_ctid') return;
     \\    const arrow = state.sort === column.name ? (state.dir === 'asc' ? ' ▲' : ' ▼') : '';
     \\    head.append(el('th', {
+    \\      'data-column': column.name,
     \\      title: 'Sort by ' + column.name,
     \\      onclick: () => { state.sort = column.name; state.dir = state.sort === column.name && state.dir === 'asc' ? 'desc' : 'asc'; if (state.sort === column.name && state.dir === 'desc' && !arrow) state.dir = 'desc'; render(); },
     \\    }, [el('span', { text: column.name + arrow }), el('span', { class: 'type', text: column.type })]));
@@ -1286,6 +1391,7 @@ const page_html =
     \\  if (!data.rows.length) body.append(el('tr', {}, [el('td', { colspan: String(data.columns.length + 1), class: 'muted', text: 'No rows.' })]));
     \\  for (const row of data.rows) {
     \\    const tr = el('tr');
+    \\    tr.dataset.index = String(data.rows.indexOf(row));
     \\    data.columns.forEach((column, index) => {
     \\      if (column.name === '_ctid') return;
     \\      const value = row[index];
@@ -1371,6 +1477,79 @@ const page_html =
     \\function quoteIdent(name) {
     \\  return '"' + String(name).replace(/"/g, '""') + '"';
     \\}
+    \\function activeSchema() {
+    \\  if (state.schemaName) return state.schemaName;
+    \\  if (state.schema && state.schema.objects.length) return state.schema.objects[0][0];
+    \\  return state.info && state.info.host === 'file' ? 'main' : 'public';
+    \\}
+    \\function tableRef() {
+    \\  return quoteIdent(state.schemaName) + '.' + quoteIdent(state.table);
+    \\}
+    \\async function runSchema(sql, message, options) {
+    \\  const result = await api('/api/query', { method: 'POST', body: JSON.stringify({ sql }) });
+    \\  if (result.error) { toast(result.error, true); return false; }
+    \\  toast(message);
+    \\  await loadSchema(!(options && options.skipOpen));
+    \\  return true;
+    \\}
+    \\function createTable() {
+    \\  const schema = prompt('Schema:', activeSchema());
+    \\  if (schema === null) return;
+    \\  const name = prompt('New table name:');
+    \\  if (!name) return;
+    \\  const columns = prompt('Column definitions (SQL):', 'id INTEGER PRIMARY KEY, name TEXT NOT NULL');
+    \\  if (!columns) return;
+    \\  runSchema('CREATE TABLE ' + quoteIdent(schema) + '.' + quoteIdent(name) + ' (' + columns + ')', 'Table created', { skipOpen: true }).then((ok) => {
+    \\    if (ok) openTable(schema, name);
+    \\  });
+    \\}
+    \\function addColumn() {
+    \\  if (!state.table) return;
+    \\  const name = prompt('Column name:');
+    \\  if (!name) return;
+    \\  const definition = prompt('Column definition (SQL):', 'TEXT');
+    \\  if (!definition) return;
+    \\  runSchema('ALTER TABLE ' + tableRef() + ' ADD COLUMN ' + quoteIdent(name) + ' ' + definition, 'Column added');
+    \\}
+    \\function renameColumn() {
+    \\  if (!state.table) return;
+    \\  const from = prompt('Column to rename:');
+    \\  if (!from) return;
+    \\  const to = prompt('New column name:');
+    \\  if (!to) return;
+    \\  runSchema('ALTER TABLE ' + tableRef() + ' RENAME COLUMN ' + quoteIdent(from) + ' TO ' + quoteIdent(to), 'Column renamed');
+    \\}
+    \\function dropColumn() {
+    \\  if (!state.table) return;
+    \\  const name = prompt('Column to drop:');
+    \\  if (!name || !confirm('Drop column ' + name + '? This cannot be undone.')) return;
+    \\  runSchema('ALTER TABLE ' + tableRef() + ' DROP COLUMN ' + quoteIdent(name), 'Column dropped');
+    \\}
+    \\function renameTableAt(schema, table) {
+    \\  const name = prompt('New table name:', table);
+    \\  if (!name || name === table) return;
+    \\  const current = state.schemaName === schema && state.table === table;
+    \\  runSchema('ALTER TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table) + ' RENAME TO ' + quoteIdent(name), 'Table renamed', { skipOpen: true }).then((ok) => {
+    \\    if (!ok) return;
+    \\    if (current) openTable(schema, name); else loadSchema();
+    \\  });
+    \\}
+    \\function renameTable() {
+    \\  if (state.table) renameTableAt(state.schemaName, state.table);
+    \\}
+    \\function dropTableAt(schema, table) {
+    \\  if (!confirm('Drop table ' + schema + '.' + table + '? This cannot be undone.')) return;
+    \\  const current = state.schemaName === schema && state.table === table;
+    \\  if (current) {
+    \\    state.table = null;
+    \\    state.schemaName = null;
+    \\    $('title').textContent = 'no table selected';
+    \\  }
+    \\  runSchema('DROP TABLE ' + quoteIdent(schema) + '.' + quoteIdent(table), 'Table dropped', { skipOpen: true }).then(() => { if (current) render(); });
+    \\}
+    \\function dropTable() {
+    \\  if (state.table) dropTableAt(state.schemaName, state.table);
+    \\}
     \\function tableDdl() {
     \\  const columns = state.schema.columns.filter((column) => column[0] === state.schemaName && column[1] === state.table);
     \\  const foreign = state.schema.foreign_keys.filter((row) => row[0] === state.schemaName && row[1] === state.table);
@@ -1400,6 +1579,13 @@ const page_html =
     \\  const columns = state.schema.columns.filter((column) => column[0] === state.schemaName && column[1] === state.table);
     \\  const indexes = state.schema.indexes.filter((row) => row[0] === state.schemaName && row[1] === state.table);
     \\  const foreign = state.schema.foreign_keys.filter((row) => row[0] === state.schemaName && row[1] === state.table);
+    \\  view.append(el('div', { class: 'toolbar' }, [
+    \\    el('button', { text: '+ Column', onclick: addColumn }),
+    \\    el('button', { text: 'Rename column', onclick: renameColumn }),
+    \\    el('button', { text: 'Drop column', onclick: dropColumn }),
+    \\    el('button', { text: 'Rename table', onclick: renameTable }),
+    \\    el('button', { class: 'danger', text: 'Drop table', onclick: dropTable }),
+    \\  ]));
     \\  const columnCard = el('div', { class: 'card' }, [el('h2', { text: 'Columns' })]);
     \\  const columnTable = el('table');
     \\  columnTable.append(el('thead', {}, [el('tr', {}, ['#', 'Name', 'Type', 'Nullable', 'Default', ''].map((label) => el('th', { text: label })))]));
@@ -1509,12 +1695,147 @@ const page_html =
     \\    }));
     \\  }
     \\}
+    \\function cellText(value) {
+    \\  if (value === null) return 'NULL';
+    \\  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+    \\}
+    \\function copyText(text) {
+    \\  const fallback = () => {
+    \\    const area = document.createElement('textarea');
+    \\    area.value = text;
+    \\    area.style.cssText = 'position:fixed;left:-1000px;top:0;opacity:0';
+    \\    document.body.append(area);
+    \\    area.select();
+    \\    const ok = document.execCommand('copy');
+    \\    area.remove();
+    \\    toast(ok ? 'Copied' : 'Copy failed', !ok);
+    \\  };
+    \\  if (navigator.clipboard && navigator.clipboard.writeText) {
+    \\    navigator.clipboard.writeText(text).then(() => toast('Copied')).catch(fallback);
+    \\  } else fallback();
+    \\}
+    \\function selectedText(field) {
+    \\  if (typeof field.selectionStart === 'number') return field.value.slice(field.selectionStart, field.selectionEnd);
+    \\  return window.getSelection ? window.getSelection().toString() : '';
+    \\}
+    \\function insertText(field, text) {
+    \\  field.focus();
+    \\  if (typeof field.selectionStart === 'number') {
+    \\    const start = field.selectionStart;
+    \\    const end = field.selectionEnd;
+    \\    field.setRangeText(text, start, end, 'end');
+    \\  } else {
+    \\    document.execCommand('insertText', false, text);
+    \\  }
+    \\  field.dispatchEvent(new Event('input', { bubbles: true }));
+    \\}
+    \\async function pasteInto(field) {
+    \\  try {
+    \\    const text = await navigator.clipboard.readText();
+    \\    insertText(field, text);
+    \\  } catch (error) {
+    \\    toast('Clipboard read was blocked', true);
+    \\  }
+    \\}
+    \\function hideContextMenu() {
+    \\  const menu = $('context-menu');
+    \\  if (!menu) return;
+    \\  menu.hidden = true;
+    \\  menu.replaceChildren();
+    \\}
+    \\function showContextMenu(event) {
+    \\  const menu = $('context-menu');
+    \\  if (!menu) return;
+    \\  const target = event.target instanceof Element ? event.target : null;
+    \\  if (!target) return;
+    \\  if (target.closest('#context-menu')) { hideContextMenu(); return; }
+    \\  menu.replaceChildren();
+    \\  const add = (label, action, options) => {
+    \\    const button = el('button', { role: 'menuitem', text: label }, options && options.shortcut ? [el('span', { class: 'shortcut', text: options.shortcut })] : null);
+    \\    if (options && options.danger) button.classList.add('danger');
+    \\    if (options && options.disabled) button.disabled = true;
+    \\    button.addEventListener('click', () => { hideContextMenu(); action(); });
+    \\    menu.append(button);
+    \\  };
+    \\  const sep = () => menu.append(el('div', { class: 'sep' }));
+    \\  const tableLink = target.closest('nav a[data-table]');
+    \\  if (tableLink) {
+    \\    const schema = tableLink.dataset.schema;
+    \\    const name = tableLink.dataset.table;
+    \\    add('Open table', () => openTable(schema, name));
+    \\    add('Refresh table', () => openTable(schema, name));
+    \\    sep();
+    \\    add('Rename table…', () => renameTableAt(schema, name));
+    \\    add('Drop table…', () => dropTableAt(schema, name), { danger: true });
+    \\    sep();
+    \\    add('Copy table name', () => copyText(name));
+    \\  } else if (target.closest('th[data-column]')) {
+    \\    const column = target.closest('th[data-column]').dataset.column;
+    \\    add('Sort ascending', () => { state.sort = column; state.dir = 'asc'; state.page = 0; render(); });
+    \\    add('Sort descending', () => { state.sort = column; state.dir = 'desc'; state.page = 0; render(); });
+    \\    sep();
+    \\    add('Copy column name', () => copyText(column));
+    \\  } else if (target.closest('tbody tr[data-index]')) {
+    \\    const data = state.lastData;
+    \\    const rowElement = target.closest('tbody tr[data-index]');
+    \\    const rowIndex = Number(rowElement.dataset.index);
+    \\    const row = data && data.rows ? data.rows[rowIndex] : null;
+    \\    const cell = target.closest('td');
+    \\    const column = cell && data && cell.cellIndex < data.columns.length ? data.columns[cell.cellIndex] : null;
+    \\    const ctidIndex = data ? data.columns.findIndex((item) => item.name === '_ctid') : -1;
+    \\    const ctid = row && ctidIndex >= 0 ? row[ctidIndex] : null;
+    \\    if (row && column && column.name !== '_ctid' && !cell.classList.contains('actions')) {
+    \\      add('Edit cell…', () => editCell(row, column.name, row[cell.cellIndex]));
+    \\    }
+    \\    if (row && cell && column) add('Copy cell value', () => copyText(cellText(row[cell.cellIndex])));
+    \\    if (row && ctid) add('Edit row as JSON…', () => editRow(row, data.columns, ctid));
+    \\    if (row) add('Copy row JSON', () => {
+    \\      const object = {};
+    \\      data.columns.forEach((item, index) => { if (item.name !== '_ctid') object[item.name] = row[index]; });
+    \\      copyText(JSON.stringify(object, null, 2));
+    \\    });
+    \\    if (ctid) add('Delete row…', () => deleteRow(ctid), { danger: true });
+    \\  } else if (target.closest('input, textarea, [contenteditable="true"]')) {
+    \\    const field = target.closest('input, textarea, [contenteditable="true"]');
+    \\    add('Undo', () => { field.focus(); document.execCommand('undo'); }, { shortcut: 'Ctrl+Z' });
+    \\    add('Redo', () => { field.focus(); document.execCommand('redo'); }, { shortcut: 'Ctrl+Shift+Z' });
+    \\    sep();
+    \\    add('Cut', () => { field.focus(); document.execCommand('cut'); }, { shortcut: 'Ctrl+X' });
+    \\    add('Copy', () => { field.focus(); const text = selectedText(field); if (text) copyText(text); }, { shortcut: 'Ctrl+C' });
+    \\    add('Paste', () => pasteInto(field), { shortcut: 'Ctrl+V' });
+    \\    add('Select all', () => { field.focus(); if (field.select) field.select(); else document.execCommand('selectAll'); }, { shortcut: 'Ctrl+A' });
+    \\  } else {
+    \\    add('New table…', createTable);
+    \\    add('Refresh', () => boot());
+    \\    add('Toggle theme', toggleTheme);
+    \\    sep();
+    \\    add('Copy page URL', () => copyText(location.href));
+    \\  }
+    \\  menu.hidden = false;
+    \\  menu.style.left = '0px';
+    \\  menu.style.top = '0px';
+    \\  const rect = menu.getBoundingClientRect();
+    \\  const left = Math.max(8, Math.min(event.clientX, window.innerWidth - rect.width - 8));
+    \\  const top = Math.max(8, Math.min(event.clientY, window.innerHeight - rect.height - 8));
+    \\  menu.style.left = left + 'px';
+    \\  menu.style.top = top + 'px';
+    \\  const first = menu.querySelector('button:not(:disabled)');
+    \\  if (first) first.focus({ preventScroll: true });
+    \\}
+    \\$('theme').addEventListener('click', toggleTheme);
+    \\applyTheme(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    \\$('new-table').addEventListener('click', createTable);
+    \\$('title').addEventListener('dblclick', () => { if (state.table) renameTable(); });
+    \\document.addEventListener('contextmenu', (event) => { event.preventDefault(); showContextMenu(event); });
+    \\document.addEventListener('click', (event) => { if (!event.target.closest('#context-menu')) hideContextMenu(); });
+    \\document.addEventListener('scroll', hideContextMenu, true);
+    \\window.addEventListener('resize', hideContextMenu);
     \\$('menu').addEventListener('click', () => {
     \\  const open = document.body.classList.toggle('nav-open');
     \\  $('menu').setAttribute('aria-expanded', open ? 'true' : 'false');
     \\});
     \\document.addEventListener('keydown', (event) => {
-    \\  if (event.key === 'Escape') { document.body.classList.remove('nav-open'); $('menu').setAttribute('aria-expanded', 'false'); }
+    \\  if (event.key === 'Escape') { hideContextMenu(); document.body.classList.remove('nav-open'); $('menu').setAttribute('aria-expanded', 'false'); }
     \\});
     \\for (const button of document.querySelectorAll('.tabs button')) button.addEventListener('click', () => setTab(button.dataset.tab));
     \\$('filter').addEventListener('input', renderTree);

@@ -64,9 +64,9 @@ Icons are referenced with `nsnsrc`:
 <IconActivity nsnsrc="src/lib/tabler-icons v3.51.0/IconActivity.nsn" />
 ```
 
-See the [shad-norsa](example/src/lib/shad-norsa/README.md) and
-[Tabler Icons](example/src/lib/tabler-icons%20v3.51.0/README.md) guides for the
-full component list and usage notes.
+After `ns init`, see `src/lib/shad-norsa/README.md` and
+`src/lib/tabler-icons v3.51.0/README.md` for the full component list and usage
+notes.
 
 ## Dark mode
 
@@ -117,18 +117,21 @@ key (the engine has no SQL-level `rowid`). Until a database is configured,
 
 ## Working on the bundled components
 
-`ns init` embeds `asset/lib.tar.gz`, a snapshot of `example/src/lib`. Every
-`zig build` compares the archive with the example tree and fails if a file is
-missing, extra, or different, so a release cannot silently ship outdated
-components.
+`asset/lib.tar.gz` is the source of truth for the starter library that
+`ns init` unpacks into `src/lib/`. The build embeds it directly; it does not
+depend on a test or example tree.
 
-After editing a component, regenerate the archive:
+To change a bundled component, extract the archive, edit the extracted copy,
+then repack it:
 
 ```sh
-tar -C example/src -czf asset/lib.tar.gz lib
+rm -rf /tmp/norsa-lib && mkdir -p /tmp/norsa-lib
+tar -xzf asset/lib.tar.gz -C /tmp/norsa-lib
+# edit /tmp/norsa-lib/lib/...
+tar -C /tmp/norsa-lib -czf asset/lib.tar.gz lib
 ```
 
-The archive is checked again on the next `zig build`, including `zig build test`.
+The next `zig build` embeds the updated archive.
 
 ## Tests
 
