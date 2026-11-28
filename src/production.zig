@@ -318,8 +318,24 @@ var stop_requested: std.atomic.Value(bool) = .init(false);
 var in_flight: std.atomic.Value(usize) = .init(0);
 
 /// The listening socket, published before the handlers are installed so the
-/// handler can shut it down. `-1` while no server is listening.
-var listener_handle = std.atomic.Value(std.posix.fd_t).init(-1);
+/// handler can shut it down. Stored as an integer because the handle type is a
+/// file descriptor on POSIX but a pointer-sized `HANDLE` on Windows; `0` means
+/// no server is listening.
+var listener_handle: std.atomic.Value(usize) = .init(0);
+
+/// Whether `std.posix.fd_t` is a pointer, as it is on Windows, rather than an
+/// integer file descriptor, as it is on POSIX.
+const handle_is_pointer = @typeInfo(std.posix.fd_t) == .pointer;
+
+fn handleToInt(handle: std.posix.fd_t) usize {
+    if (comptime handle_is_pointer) return @intFromPtr(handle);
+    return @intCast(handle);
+}
+
+fn intToHandle(value: usize) std.posix.fd_t {
+    if (comptime handle_is_pointer) return @ptrFromInt(value);
+    return @intCast(value);
+}
 
 /// Handles SIGINT (Ctrl+C) and SIGTERM (`docker stop`, process managers).
 ///
@@ -331,7 +347,8 @@ var listener_handle = std.atomic.Value(std.posix.fd_t).init(-1);
 fn onSignal(_: std.posix.SIG) callconv(.c) void {
     stop_requested.store(true, .release);
     const handle = listener_handle.load(.acquire);
-    if (handle >= 0) _ = std.posix.system.shutdown(handle, std.posix.SHUT.RDWR);
+    if (handle == 0) return;
+    _ = std.posix.system.shutdown(intToHandle(handle), std.posix.SHUT.RDWR);
 }
 
 /// Routes SIGINT and SIGTERM to `onSignal`. Without these the process dies on
@@ -504,7 +521,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // otherwise leave the stop flag set.
     stop_requested.store(false, .release);
     in_flight.store(0, .release);
-    listener_handle.store(server.socket.handle, .release);
+    listener_handle.store(handleToInt(server.socket.handle), .release);
     installSignalHandlers();
 
     // An IPv6 literal needs brackets in a URL, so the address stays usable
@@ -540,7 +557,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // No new connection is accepted past this point. Clearing the handle first
     // keeps a second signal from shutting down a descriptor that `deinit` is
     // about to close and the kernel may hand out again.
-    listener_handle.store(-1, .release);
+    listener_handle.store(0, .release);
     drain(io);
 }
 

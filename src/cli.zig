@@ -208,10 +208,17 @@ fn readEnvFilePort(io: std.Io, allocator: std.mem.Allocator) !?u16 {
     return @as(?u16, try parsePort(value));
 }
 
+/// The value of `key` in the process environment, or null when it is unset.
+fn getEnv(init: std.process.Init, key: []const u8) ?[]const u8 {
+    // The entry point already built this map, and unlike `Environ.getPosix` it
+    // also exists on Windows, where the environment is WTF-16 encoded.
+    return init.environ_map.get(key);
+}
+
 /// An exported variable wins over the project's `.env`, which wins over
 /// `fallback` — the order the help text promises for `PORT`.
 fn resolveEnv(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, key: []const u8, fallback: []const u8) ![]const u8 {
-    if (init.minimal.environ.getPosix(key)) |raw| return raw;
+    if (getEnv(init, key)) |raw| return raw;
     return (try readEnvFileValue(io, allocator, key)) orelse fallback;
 }
 
@@ -249,7 +256,7 @@ fn looksLikeSqliteFile(value: []const u8) bool {
 /// The value of `key` when the project actually sets it. Empty is treated as
 /// unset, so `DB_PASSWORD=` on its own does not turn the database on.
 fn envSetting(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, key: []const u8) !?[]const u8 {
-    if (init.minimal.environ.getPosix(key)) |raw| {
+    if (getEnv(init, key)) |raw| {
         const value = std.mem.trim(u8, raw, " \t");
         if (value.len > 0) return value;
     }
@@ -389,7 +396,7 @@ fn resolveQueryAllowAnonymous(init: std.process.Init, io: std.Io, allocator: std
 fn resolvePort(init: std.process.Init, io: std.Io, cli_port: ?u16) !u16 {
     if (cli_port) |port| return port;
 
-    if (init.minimal.environ.getPosix("PORT")) |raw| {
+    if (getEnv(init, "PORT")) |raw| {
         return parsePort(raw) catch exitInvalidPort("the PORT environment variable", raw);
     }
 
@@ -570,7 +577,15 @@ fn printInitAuthHelp() !void {
 }
 
 pub fn run(init: std.process.Init) !void {
-    var args_it = std.process.Args.Iterator.init(init.minimal.args);
+    // Windows consoles render the colors used below only after the process
+    // opts into virtual terminal processing; cmd.exe and PowerShell do not do
+    // it for a child. Ask once here. A redirected stream, or a console too old
+    // to support it, simply keeps its default output.
+    std.Io.File.stderr().enableAnsiEscapeCodes(init.io) catch {};
+
+    // `initAllocator` works on every target; the plain `init` refuses to
+    // compile for Windows, where the command line is WTF-16 encoded.
+    var args_it = try std.process.Args.Iterator.initAllocator(init.minimal.args, init.gpa);
     defer args_it.deinit();
 
     _ = args_it.next();
@@ -1044,7 +1059,7 @@ fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
 /// find out when the studio connects somewhere else.
 fn warnEnvOverride(init: std.process.Init) void {
     for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
-        if (init.minimal.environ.getPosix(key)) |value| {
+        if (getEnv(init, key)) |value| {
             std.debug.print(
                 "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
                 .{ key, value },

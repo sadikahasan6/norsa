@@ -13,6 +13,7 @@
 //! same thing in the same words.
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 /// One answer a select prompt can offer.
 pub const Option = struct {
@@ -249,9 +250,14 @@ fn selectText(io: std.Io, question: []const u8, options: []const Option, default
 }
 
 /// Standard input with echo off and no line editing, so each key arrives on
-/// its own. Only the input side is changed: output still goes through the
-/// terminal's normal processing, which is what keeps `\n` behaving like `\n`.
-const Raw = struct {
+/// its own. The two implementations below expose the same three methods; the
+/// prompt loop above never learns which one it is talking to.
+const Raw = if (builtin.os.tag == .windows) WindowsRaw else PosixRaw;
+
+/// POSIX terminals: the input side is switched to termios raw mode. Only the
+/// input side is changed: output still goes through the terminal's normal
+/// processing, which is what keeps `\n` behaving like `\n`.
+const PosixRaw = struct {
     original: std.posix.termios,
     raw: std.posix.termios,
     entered: bool = false,
@@ -259,7 +265,7 @@ const Raw = struct {
     const min_index = @intFromEnum(std.posix.V.MIN);
     const time_index = @intFromEnum(std.posix.V.TIME);
 
-    fn enter() error{NotATerminal}!Raw {
+    fn enter() error{NotATerminal}!PosixRaw {
         const fd = std.posix.STDIN_FILENO;
         const original = std.posix.tcgetattr(fd) catch return error.NotATerminal;
 
@@ -288,13 +294,13 @@ const Raw = struct {
         return .{ .original = original, .raw = raw, .entered = true };
     }
 
-    fn leave(self: *Raw) void {
+    fn leave(self: *PosixRaw) void {
         if (!self.entered) return;
         std.posix.tcsetattr(std.posix.STDIN_FILENO, .NOW, self.original) catch {};
         self.entered = false;
     }
 
-    fn readByte(_: *Raw) !?u8 {
+    fn readByte(_: *PosixRaw) !?u8 {
         var buf: [1]u8 = undefined;
         const read = try std.posix.read(std.posix.STDIN_FILENO, &buf);
         if (read == 0) return null;
@@ -303,7 +309,7 @@ const Raw = struct {
 
     /// A byte that may never arrive: `tenths` tenths of a second is the whole
     /// budget, so an escape sequence that stops after `ESC` cannot hang.
-    fn readByteTimed(self: *Raw, tenths: u8) !?u8 {
+    fn readByteTimed(self: *PosixRaw, tenths: u8) !?u8 {
         self.raw.cc[min_index] = 0;
         self.raw.cc[time_index] = tenths;
         defer {
@@ -315,6 +321,72 @@ const Raw = struct {
         return try self.readByte();
     }
 };
+
+/// Windows consoles: `ENABLE_VIRTUAL_TERMINAL_INPUT` makes the console deliver
+/// arrow keys as the same `ESC [ A` sequences the POSIX path reads, so the
+/// prompt loop is shared. Line editing and echo are turned off, and processed
+/// input is off so Ctrl+C arrives as a byte instead of a control event.
+const WindowsRaw = struct {
+    original_mode: std.os.windows.DWORD,
+    handle: std.os.windows.HANDLE,
+    entered: bool = false,
+
+    fn enter() error{NotATerminal}!WindowsRaw {
+        const handle = GetStdHandle(std_input_handle);
+        var mode: std.os.windows.DWORD = 0;
+        if (GetConsoleMode(handle, &mode) == .FALSE) return error.NotATerminal;
+
+        const raw = (mode & ~(enable_line_input | enable_echo_input | enable_processed_input)) |
+            enable_virtual_terminal_input;
+        if (SetConsoleMode(handle, raw) == .FALSE) return error.NotATerminal;
+        return .{ .original_mode = mode, .handle = handle, .entered = true };
+    }
+
+    fn leave(self: *WindowsRaw) void {
+        if (!self.entered) return;
+        _ = SetConsoleMode(self.handle, self.original_mode);
+        self.entered = false;
+    }
+
+    fn readByte(self: *WindowsRaw) !?u8 {
+        var buf: [1]u8 = undefined;
+        var read: std.os.windows.DWORD = 0;
+        if (ReadFile(self.handle, &buf, 1, &read, null) == .FALSE) return null;
+        if (read == 0) return null;
+        return buf[0];
+    }
+
+    /// A byte that may never arrive: `tenths` tenths of a second is the whole
+    /// budget, so an escape sequence that stops after `ESC` cannot hang.
+    fn readByteTimed(self: *WindowsRaw, tenths: u8) !?u8 {
+        const milliseconds: std.os.windows.DWORD = @as(std.os.windows.DWORD, tenths) * 100;
+        if (WaitForSingleObject(self.handle, milliseconds) != wait_object_0) return null;
+        return self.readByte();
+    }
+};
+
+const windows = std.os.windows;
+
+const std_input_handle: windows.DWORD = @bitCast(@as(i32, -10));
+const enable_processed_input: windows.DWORD = 0x0001;
+const enable_line_input: windows.DWORD = 0x0002;
+const enable_echo_input: windows.DWORD = 0x0004;
+const enable_virtual_terminal_input: windows.DWORD = 0x0200;
+const wait_object_0: windows.DWORD = 0;
+
+// The few Win32 calls raw console input needs. Zig 0.17's `std.os.windows`
+// does not wrap console input, so they are declared here.
+extern "kernel32" fn GetStdHandle(std_handle: windows.DWORD) callconv(.winapi) windows.HANDLE;
+extern "kernel32" fn GetConsoleMode(handle: windows.HANDLE, mode: *windows.DWORD) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn SetConsoleMode(handle: windows.HANDLE, mode: windows.DWORD) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn ReadFile(
+    handle: windows.HANDLE,
+    buffer: [*]u8,
+    bytes_to_read: windows.DWORD,
+    bytes_read: *windows.DWORD,
+    overlapped: ?*anyopaque,
+) callconv(.winapi) windows.BOOL;
+extern "kernel32" fn WaitForSingleObject(handle: windows.HANDLE, milliseconds: windows.DWORD) callconv(.winapi) windows.DWORD;
 
 test "a typed answer matches an option by number, value or label" {
     const options = [_]Option{
