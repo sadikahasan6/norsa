@@ -129,7 +129,7 @@
         loadPreset("greeting");
     });
 </norsa:script>
-
+<section class="mx-auto max-w-6xl px-6 py-20">
 <Badge variant="secondary">Try it live</Badge>
 <h1 class="mt-4 text-4xl font-bold tracking-tight">Playground</h1>
 <p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
@@ -177,3 +177,4 @@
 <div class="mt-8 rounded-xl border border-slate-200 p-5 text-sm leading-6 text-slate-600 dark:border-slate-800 dark:text-slate-400">
     The real compiler also handles attribute bindings, event listeners, component expansion, scoped component state, and client-side navigation. Read <a href="/docs/templates" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Templates & components</a> for the full model.
 </div>
+</section>

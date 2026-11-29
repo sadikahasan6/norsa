@@ -37,7 +37,7 @@ Versions: Zig 0.17.1, rustc 1.100.0 (0ef1bc386 2026-11-09), axum 0.8.9, Node v26
 ## Interpretation
 
 - **GET /:** fastest is **Norsa (production)** at 3,836 req/s. Norsa was the fastest.
-- **GET /user/123:** fastest is **Native Zig** at 3,972 req/s. Norsa reached 3,800 req/s (1.05× the winner) and beat Axum's 3,638 req/s.
+- **GET /user/123:** fastest is **Native Zig** at 3,972 req/s. Norsa reached 3,800 req/s (0.96× the winner) and beat Axum's 3,638 req/s.
 - **GET /query?n=42:** fastest is **Norsa (production)** at 4,066 req/s. Norsa was the fastest.
 
 Each stack serves the exact same response bytes (fixture SHA-256 values are in `results.json`), so response size cannot explain the differences. The HTML payloads are ~9 KB because Norsa's production renderer injects its client runtime; the other four stacks serve the captured Norsa output verbatim. `/user/123` exercises a real dynamic route on every stack: Norsa renders it from page sources on the first anonymous GET and then reuses the cached document, while the other four stacks render on every request. `/query?n=42` computes n×n at request time on all stacks except Norsa, whose standalone server can only serve an extensionless `public/query` file — the JSON there is precomputed for the fixed benchmark input and served with `application/octet-stream`, which every other stack deliberately matches so headers are identical too. The Python client uses 8 keep-alive connections; framework concurrency models differ (Norsa/native Zig: thread per connection; Axum/SvelteKit: async runtime; Django: 2 gunicorn workers × 4 threads). Treat these as end-to-end microbenchmarks of the default production setups on one small machine, not as absolute capacity figures.

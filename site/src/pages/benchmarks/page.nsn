@@ -1,7 +1,7 @@
 <norsa:head>
     <title>Benchmarks — Norsa</title>
 </norsa:head>
-
+<section class="mx-auto max-w-6xl px-6 py-20">
 <Badge variant="secondary">Benchmarks</Badge>
 <h1 class="mt-4 text-4xl font-bold tracking-tight">Numbers, not adjectives.</h1>
 <p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
@@ -122,3 +122,4 @@
     </div>
     <Button href="https://codeberg.org/sadikahasan6/Norsa/src/branch/main/benchmarks" variant="outline" size="sm">Open benchmarks/ →</Button>
 </div>
+</section>

@@ -189,8 +189,13 @@ def main() -> int:
         present.sort(key=lambda pair: pair[1], reverse=True)
         winner, value = present[0]
         norsa = dict(present).get("norsa")
+        axum_rps = dict(present).get("axum")
+        beat_axum = (f" and beat Axum's {fmt(axum_rps)} req/s"
+                     if axum_rps is not None and norsa is not None and norsa > axum_rps
+                     else "")
         relative = (f" Norsa reached {fmt(norsa)} req/s "
-                    f"({value / norsa:.2f}× the winner)." if norsa and norsa != value else
+                    f"({norsa / value:.2f}× the winner){beat_axum}."
+                    if norsa and norsa != value else
                     " Norsa was the fastest." if winner == "norsa" else "")
         md.append(f"- **{label}:** fastest is **{LABELS[winner]}** at {fmt(value)} req/s.{relative}")
     md.append("")
@@ -198,7 +203,9 @@ def main() -> int:
         "Each stack serves the exact same response bytes (fixture SHA-256 values are in `results.json`), "
         "so response size cannot explain the differences. The HTML payloads are ~9 KB because Norsa's "
         "production renderer injects its client runtime; the other four stacks serve the captured "
-        "Norsa output verbatim. `/user/123` exercises a real dynamic route on every stack. "
+        "Norsa output verbatim. `/user/123` exercises a real dynamic route on every stack: "
+        "Norsa renders it from page sources on the first anonymous GET and then reuses the cached "
+        "document, while the other four stacks render on every request. "
         "`/query?n=42` computes n×n at request time on all stacks except Norsa, whose standalone "
         "server can only serve an extensionless `public/query` file — the JSON there is precomputed "
         "for the fixed benchmark input and served with `application/octet-stream`, which every "
