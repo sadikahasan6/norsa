@@ -1,0 +1,21 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [check, checkmark, tick, done, yes, ok, confirm, success, approve, correct, complete]
+category: System
+version: "1.0"
+unicode: "ea5e"
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M5 12l5 5l10 -10" />
+</svg>

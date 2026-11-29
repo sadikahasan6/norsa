@@ -1,0 +1,21 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [slash, symbol, character, escape, path, punctuation, reverse-slash, divider, backslash]
+category: Math
+version: "2.21"
+unicode: "fab9"
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M7 5l10 14" />
+</svg>

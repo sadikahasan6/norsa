@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "flex items-center";
+</norsa:script>
+
+<div class="flex items-center">
+	<slot />
+</div>

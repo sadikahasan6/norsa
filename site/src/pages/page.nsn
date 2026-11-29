@@ -1,0 +1,186 @@
+<norsa:head>
+    <title>Norsa — native-speed web framework for Zig</title>
+</norsa:head>
+
+<div class="relative overflow-hidden">
+    <div class="absolute left-1/2 top-[-12rem] h-[28rem] w-[46rem] -translate-x-1/2 rounded-full bg-gradient-to-br from-emerald-300 to-sky-400 opacity-20 blur-3xl dark:from-emerald-500 dark:to-sky-600 dark:opacity-10"></div>
+
+    <section class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pt-28">
+        <div class="mx-auto max-w-3xl text-center">
+            <div class="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                Zig 0.17.1 · v0.0.2 · zero runtime dependencies
+            </div>
+            <h1 class="mt-8 text-5xl font-bold tracking-tight md:text-7xl">
+                Ship web apps at
+                <span class="bg-gradient-to-r from-emerald-500 to-sky-500 bg-clip-text text-transparent">native speed.</span>
+            </h1>
+            <p class="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600 dark:text-slate-400">
+                Norsa is a file-based web framework for Zig. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
+                use 64 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
+            </p>
+            <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
+                <Button href="/docs/installation" size="lg">Get started →</Button>
+                <Button href="/components" variant="outline" size="lg">Explore components</Button>
+                <a href="/benchmarks" class="px-2 py-2 text-sm font-medium text-slate-600 underline-offset-4 hover:underline dark:text-slate-400">See the benchmarks</a>
+            </div>
+        </div>
+
+        <div class="mx-auto mt-16 max-w-4xl">
+            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-2xl shadow-slate-300/40 dark:border-slate-800 dark:shadow-slate-950/60">
+                <div class="flex items-center gap-2 border-b border-slate-800 px-4 py-3">
+                    <span class="h-3 w-3 rounded-full bg-red-400"></span>
+                    <span class="h-3 w-3 rounded-full bg-amber-400"></span>
+                    <span class="h-3 w-3 rounded-full bg-emerald-400"></span>
+                    <span class="ml-3 font-mono text-xs text-slate-400">my-app — ns</span>
+                </div>
+                <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns init
+created src/pages, src/lib, .env
+<span class="text-emerald-400">$</span> ns dev
+<span class="text-slate-400">→</span> http://127.0.0.1:8080
+<span class="text-emerald-400">$</span> ns build --binary
+Built 8 routes, 1 asset into dist/
+Standalone production server: norsa-server <span class="text-slate-400">(442 KiB)</span></code></pre>
+            </div>
+        </div>
+    </section>
+
+    <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
+        <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
+            <div>
+                <div class="text-3xl font-bold tracking-tight">64</div>
+                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">shad-norsa components</div>
+            </div>
+            <div>
+                <div class="text-3xl font-bold tracking-tight">6,287</div>
+                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">Tabler icons</div>
+            </div>
+            <div>
+                <div class="text-3xl font-bold tracking-tight">442 KiB</div>
+                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">standalone server</div>
+            </div>
+            <div>
+                <div class="text-3xl font-bold tracking-tight">0</div>
+                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">runtime dependencies</div>
+            </div>
+        </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 py-20">
+        <div class="max-w-2xl">
+            <Badge variant="secondary">Why Norsa</Badge>
+            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Everything you need. Nothing you don't.</h2>
+            <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                One CLI, one bundle, one binary. Norsa keeps the developer loop instant and the production path boringly simple.
+            </p>
+        </div>
+
+        <div class="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">⚡</div>
+                <h3 class="mt-4 font-semibold">Native speed</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Compiled ahead of time, served from memory, with no interpreter or framework boot on every request.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">◈</div>
+                <h3 class="mt-4 font-semibold">File-based routing</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">A page is a file. Dynamic <code class="font-mono text-xs">[slug]</code> folders and protected <code class="font-mono text-xs">+folder</code> routes come free.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">◇</div>
+                <h3 class="mt-4 font-semibold">Components, no imports</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono text-xs">&lt;Card&gt;</code> or <code class="font-mono text-xs">&lt;IconBolt /&gt;</code> by tag name. Norsa discovers them under <code class="font-mono text-xs">src/lib</code>.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">✦</div>
+                <h3 class="mt-4 font-semibold">Local scripts</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono text-xs">&lt;norsa:script&gt;</code> holds state, handlers, <code class="font-mono text-xs">onMount</code>, and <code class="font-mono text-xs">query()</code> — scoped to the page that needs them.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">▤</div>
+                <h3 class="mt-4 font-semibold">Built-in data</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">SQLite and PostgreSQL behind one <code class="font-mono text-xs">query(sql, params)</code> API, plus cookie sessions and a database studio.</p>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">➜</div>
+                <h3 class="mt-4 font-semibold">Ship one file</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono text-xs">ns build --binary</code> writes a standalone production server. No Zig, npm, or Python on the host.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
+        <div class="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:grid-cols-2">
+            <div>
+                <Badge variant="secondary">Write less glue</Badge>
+                <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Templates that feel like HTML.</h2>
+                <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                    Components are just <code class="font-mono text-sm">.nsn</code> files. Props are declared in a script block, children arrive through <code class="font-mono text-sm">&lt;slot /&gt;</code>, and there is no import graph to manage.
+                </p>
+                <div class="mt-6">
+                    <Button href="/docs/templates" variant="outline">Read the template guide →</Button>
+                </div>
+            </div>
+
+            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg dark:border-slate-800 dark:bg-slate-900">
+                <div class="border-b border-slate-200 px-5 py-3 font-mono text-xs text-slate-500 dark:border-slate-800">src/pages/page.nsn</div>
+                <pre class="overflow-x-auto px-5 py-5 font-mono text-sm leading-7 text-slate-700 dark:text-slate-300"><code><span class="text-violet-600 dark:text-violet-300">&lt;norsa:script&gt;</span>
+  <span class="text-sky-700 dark:text-sky-300">let</span> name = <span class="text-emerald-700 dark:text-emerald-300">"world"</span>;
+<span class="text-violet-600 dark:text-violet-300">&lt;/norsa:script&gt;</span>
+
+<span class="text-violet-600 dark:text-violet-300">&lt;Card&gt;</span>
+  <span class="text-violet-600 dark:text-violet-300">&lt;CardHeader&gt;</span>
+    <span class="text-violet-600 dark:text-violet-300">&lt;CardTitle&gt;</span>Hello, &#123;name&#125;<span class="text-violet-600 dark:text-violet-300">&lt;/CardTitle&gt;</span>
+  <span class="text-violet-600 dark:text-violet-300">&lt;/CardHeader&gt;</span>
+  <span class="text-violet-600 dark:text-violet-300">&lt;CardContent&gt;</span>
+    <span class="text-violet-600 dark:text-violet-300">&lt;Button</span> variant=<span class="text-emerald-700 dark:text-emerald-300">"outline"</span><span class="text-violet-600 dark:text-violet-300">&gt;</span>Ship it<span class="text-violet-600 dark:text-violet-300">&lt;/Button&gt;</span>
+  <span class="text-violet-600 dark:text-violet-300">&lt;/CardContent&gt;</span>
+<span class="text-violet-600 dark:text-violet-300">&lt;/Card&gt;</span></code></pre>
+            </div>
+        </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 py-20">
+        <div class="flex flex-wrap items-end justify-between gap-6">
+            <div class="max-w-2xl">
+                <Badge variant="secondary">Measured, not guessed</Badge>
+                <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Faster where it counts.</h2>
+                <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                    The production server wins static, dynamic, and data tasks against Axum, SvelteKit, Django, and hand-written Zig in the same harness.
+                </p>
+            </div>
+            <Button href="/benchmarks" variant="outline">Full methodology →</Button>
+        </div>
+
+        <div class="mt-10 grid gap-5 md:grid-cols-3">
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="text-sm text-slate-500">Static HTML</div>
+                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
+                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="text-sm text-slate-500">Dynamic route</div>
+                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
+                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
+            </div>
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="text-sm text-slate-500">JSON query</div>
+                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
+                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 pb-8">
+        <div class="relative overflow-hidden rounded-3xl bg-slate-900 px-8 py-14 text-center text-white dark:bg-slate-900">
+            <div class="absolute inset-0 bg-gradient-to-br from-emerald-500/20 to-sky-500/20"></div>
+            <div class="relative">
+                <h2 class="text-3xl font-bold tracking-tight md:text-4xl">Your next app is four commands away.</h2>
+                <p class="mx-auto mt-4 max-w-xl text-slate-300">Install Zig, add <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">zig-out/bin</code> to your PATH, and start building.</p>
+                <div class="mt-8">
+                    <Button href="/docs/installation" size="lg" variant="secondary">Open the installation guide →</Button>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>

@@ -1,0 +1,8 @@
+<norsa:script>
+	const baseline = "flex gap-2";
+</norsa:script>
+
+<div class="flex gap-2" data-length="{length ?? '6'}">
+	{#if length}{/if}
+	<slot />
+</div>

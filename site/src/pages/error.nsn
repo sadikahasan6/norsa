@@ -1,0 +1,48 @@
+<norsa:head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="The page you were looking for is not here." />
+    <title>{page.status} · Norsa</title>
+</norsa:head>
+
+<norsa:script>
+    onMount(() => {
+        let saved = null;
+        try {
+            saved = localStorage.getItem("norsa-theme");
+        } catch (error) {}
+        const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    });
+</norsa:script>
+
+<div class="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div class="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center px-6 py-16 text-center">
+        <a href="/" aria-label="Norsa home" class="group inline-flex items-center gap-3">
+            <img src="/favicon.svg" alt="Norsa" class="h-10 w-10 transition-transform group-hover:-rotate-6" />
+            <span class="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">Norsa</span>
+        </a>
+
+        <div class="relative mt-10">
+            <div class="absolute inset-0 -z-10 rounded-full bg-gradient-to-br from-emerald-300 to-sky-400 opacity-30 blur-3xl"></div>
+            <div class="rounded-3xl border border-slate-200 bg-white/80 px-10 py-12 shadow-xl shadow-slate-200/50 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-slate-950/50">
+                <p class="text-xs font-semibold uppercase tracking-[0.3em] text-emerald-600 dark:text-emerald-400">Something went wrong</p>
+                <p class="mt-5 text-7xl font-bold tracking-tight md:text-8xl">{page.status}</p>
+                <h1 class="mt-3 text-2xl font-semibold tracking-tight md:text-3xl">{page.error.message}</h1>
+                <p class="mx-auto mt-4 max-w-md text-sm leading-6 text-slate-600 dark:text-slate-400">
+                    This route could not be resolved for the current request. The rest of your
+                    project is still running — head home or check the URL and try again.
+                </p>
+
+                <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
+                    <a href="/" class="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300">Back to home</a>
+                    <a href="javascript:history.back()" class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800">Go back</a>
+                </div>
+            </div>
+        </div>
+
+        <p class="mt-10 text-xs text-slate-500 dark:text-slate-400">
+            Customize this page in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-300">src/pages/error.nsn</code>
+        </p>
+    </div>
+</div>

@@ -1,0 +1,23 @@
+<norsa:script>
+    let width = "1rem";
+    let height = "1rem";
+</norsa:script>
+<!--
+tags: [line-height, spacing, typography, text, compact, comfortable, leading, line-spacing, vertical-rhythm, medium]
+version: "2.11"
+unicode: "f9f1"
+category: Text
+-->
+<svg width={width} height={height}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M4 20h16" />
+  <path d="M4 12h16" />
+  <path d="M4 4h16" />
+</svg>

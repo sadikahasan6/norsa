@@ -1,0 +1,112 @@
+<norsa:head>
+    <title>Benchmarks — Norsa</title>
+</norsa:head>
+
+<Badge variant="secondary">Benchmarks</Badge>
+<h1 class="mt-4 text-4xl font-bold tracking-tight">Numbers, not adjectives.</h1>
+<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
+    Five production stacks, one loopback host, byte-identical responses. The harness measures three real tasks: a static page, a dynamic route, and a computed JSON response.
+</p>
+
+<div class="mt-8 grid gap-4 sm:grid-cols-3">
+    <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div class="text-xs uppercase tracking-widest text-slate-500">Static HTML</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="root-winner">—</span></div>
+        <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /</div>
+    </div>
+    <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div class="text-xs uppercase tracking-widest text-slate-500">Dynamic route</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="user-winner">—</span></div>
+        <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /user/123</div>
+    </div>
+    <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div class="text-xs uppercase tracking-widest text-slate-500">Computed JSON</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="query-winner">—</span></div>
+        <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /query?n=42</div>
+    </div>
+</div>
+
+<h2 class="mt-12 text-2xl font-semibold tracking-tight">Results</h2>
+<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+    Median across three trials of a five-second measurement phase, with a one-second warmup. Higher requests/sec and lower latencies are better. Raw per-trial data is in <code class="font-mono">benchmarks/results.json</code>.
+</p>
+
+<div class="mt-6 space-y-8" data-bench="tables">
+    <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET / — static HTML</div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
+                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="root-rows">
+                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET /user/123 — dynamic route</div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
+                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="user-rows">
+                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET /query?n=42 — computed JSON</div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
+                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="query-rows">
+                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<h2 class="mt-12 text-2xl font-semibold tracking-tight">How the numbers are made</h2>
+<div class="mt-5 grid gap-5 md:grid-cols-2">
+    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h3 class="font-semibold">Identical responses</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Bodies and content types are captured from Norsa's production server and served verbatim by Axum, SvelteKit, Django, and native Zig. Every run verifies status, body bytes, and headers before timing starts.
+        </p>
+    </div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h3 class="font-semibold">Same load shape</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Eight keep-alive connections start behind a barrier, warm up for one second, then run for five seconds. Throughput is completed requests divided by measured wall-clock time; latencies are percentiles of every exchange.
+        </p>
+    </div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h3 class="font-semibold">Production builds</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Norsa uses its standalone ReleaseSmall server, Axum a release binary, SvelteKit an adapter-node production build, Django gunicorn workers, and native Zig a ReleaseFast binary. No debug logging is enabled.
+        </p>
+    </div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+        <h3 class="font-semibold">Honest caveats</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+            Concurrency models differ by design. Norsa serves static routes from memory and renders dynamic ones per request; the fixed JSON input is precomputed. The Python load client can be the bottleneck at high concurrency.
+        </p>
+    </div>
+</div>
+
+<div class="mt-10 flex flex-wrap items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 dark:border-emerald-500/30 dark:bg-emerald-500/10">
+    <div class="flex-1">
+        <div class="font-semibold">Reproduce it yourself</div>
+        <div class="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">The harness, fixtures, raw trials, and environment metadata ship with the repository.</div>
+    </div>
+    <Button href="https://codeberg.org/sadikahasan6/Norsa/src/branch/main/benchmarks" variant="outline" size="sm">Open benchmarks/ →</Button>
+</div>
