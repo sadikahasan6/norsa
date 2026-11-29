@@ -1,0 +1,53 @@
+{
+  "label": "axum",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 19122,
+      "errors": 0,
+      "elapsed_seconds": 5.003274,
+      "throughput_rps": 3821.9,
+      "p50_ms": 1.66,
+      "p95_ms": 5.271,
+      "p99_ms": 7.793,
+      "min_ms": 0.185,
+      "max_ms": 19.318,
+      "mean_ms": 2.091,
+      "trial": 1
+    },
+    {
+      "requests": 17111,
+      "errors": 0,
+      "elapsed_seconds": 5.008082,
+      "throughput_rps": 3416.7,
+      "p50_ms": 1.889,
+      "p95_ms": 5.922,
+      "p99_ms": 8.598,
+      "min_ms": 0.185,
+      "max_ms": 22.74,
+      "mean_ms": 2.338,
+      "trial": 2
+    },
+    {
+      "requests": 16843,
+      "errors": 0,
+      "elapsed_seconds": 5.004599,
+      "throughput_rps": 3365.5,
+      "p50_ms": 1.923,
+      "p95_ms": 5.831,
+      "p99_ms": 8.542,
+      "min_ms": 0.186,
+      "max_ms": 23.548,
+      "mean_ms": 2.374,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 3416.7,
+  "median_p50_ms": 1.889,
+  "median_p95_ms": 5.831,
+  "median_p99_ms": 8.542,
+  "all_trials_clean": true
+}

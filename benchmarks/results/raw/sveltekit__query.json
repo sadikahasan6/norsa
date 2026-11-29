@@ -1,0 +1,53 @@
+{
+  "label": "sveltekit",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 11049,
+      "errors": 0,
+      "elapsed_seconds": 5.002433,
+      "throughput_rps": 2208.7,
+      "p50_ms": 3.081,
+      "p95_ms": 7.928,
+      "p99_ms": 11.788,
+      "min_ms": 0.464,
+      "max_ms": 62.347,
+      "mean_ms": 3.617,
+      "trial": 1
+    },
+    {
+      "requests": 11649,
+      "errors": 0,
+      "elapsed_seconds": 5.003047,
+      "throughput_rps": 2328.4,
+      "p50_ms": 3.024,
+      "p95_ms": 7.26,
+      "p99_ms": 9.848,
+      "min_ms": 0.472,
+      "max_ms": 20.745,
+      "mean_ms": 3.43,
+      "trial": 2
+    },
+    {
+      "requests": 12602,
+      "errors": 0,
+      "elapsed_seconds": 5.009369,
+      "throughput_rps": 2515.7,
+      "p50_ms": 2.631,
+      "p95_ms": 6.977,
+      "p99_ms": 9.929,
+      "min_ms": 0.459,
+      "max_ms": 19.205,
+      "mean_ms": 3.174,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 2328.4,
+  "median_p50_ms": 3.024,
+  "median_p95_ms": 7.26,
+  "median_p99_ms": 9.929,
+  "all_trials_clean": true
+}

@@ -40,7 +40,7 @@
     <div class="pointer-events-none fixed inset-x-0 top-0 h-64 bg-gradient-to-b from-emerald-50 to-white opacity-70 dark:from-emerald-950/30 dark:to-slate-950"></div>
 
     <header class="sticky top-0 z-50 border-b border-slate-200 bg-white backdrop-blur dark:border-slate-800 dark:bg-slate-950">
-        <div class="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
+        <div class="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 lg:gap-6 lg:px-6">
             <a href="/" class="flex items-center gap-2.5">
                 <img src="/favicon.svg" alt="Norsa" class="h-8 w-8" />
                 <span class="text-lg font-semibold tracking-tight">Norsa</span>
@@ -48,10 +48,10 @@
             </a>
 
             <nav class="ml-auto hidden items-center gap-1 text-sm text-slate-600 md:flex dark:text-slate-400">
-                <a urlMatch('/docs'):class="{navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
-                <a urlMatch('/components'):class="{navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
-                <a urlMatch('/playground'):class="{navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
-                <a urlMatch('/benchmarks'):class="{navActive}" href="/benchmarks" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
+                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
+                <a urlMatch('/components'):class=" {navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
+                <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
+                <a urlMatch('/benchmarks'):class=" {navActive}" href="/benchmarks" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
             </nav>
 
             <div class="ml-auto flex items-center gap-2 md:ml-0">
@@ -59,6 +59,14 @@
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 sm:inline-flex dark:border-slate-800 dark:hover:bg-slate-900">Source</a>
                 <a href="/docs/installation" class="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300">Get started</a>
             </div>
+        </div>
+        <div class="border-t border-slate-200 md:hidden dark:border-slate-800">
+            <nav class="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-1 px-6 py-2 text-xs text-slate-600 dark:text-slate-400">
+                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
+                <a urlMatch('/components'):class=" {navActive}" href="/components" class="py-1">Components</a>
+                <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="py-1">Playground</a>
+                <a urlMatch('/benchmarks'):class=" {navActive}" href="/benchmarks" class="py-1">Benchmarks</a>
+            </nav>
         </div>
     </header>
 

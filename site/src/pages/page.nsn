@@ -146,7 +146,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
                 <Badge variant="secondary">Measured, not guessed</Badge>
                 <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Faster where it counts.</h2>
                 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-                    The production server wins static, dynamic, and data tasks against Axum, SvelteKit, Django, and hand-written Zig in the same harness.
+                    Against Axum, SvelteKit, Django, and hand-written Zig with byte-identical responses, the production server leads on static HTML and JSON and is within 5% of the fastest dynamic route.
                 </p>
             </div>
             <Button href="/benchmarks" variant="outline">Full methodology →</Button>
@@ -155,17 +155,20 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         <div class="mt-10 grid gap-5 md:grid-cols-3">
             <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div class="text-sm text-slate-500">Static HTML</div>
-                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
+                <div class="mt-2 text-3xl font-bold">3,836 <span class="text-base font-medium text-slate-500">req/s</span></div>
+                <div class="mt-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">Norsa · fastest</div>
                 <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
             </div>
             <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div class="text-sm text-slate-500">Dynamic route</div>
-                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
-                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
+                <div class="mt-2 text-3xl font-bold">3,972 <span class="text-base font-medium text-slate-500">req/s</span></div>
+                <div class="mt-1 text-sm font-medium text-slate-600 dark:text-slate-400">Native Zig · fastest · Norsa 3,800</div>
+                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 rounded-full bg-emerald-500" style="width:96%"></div></div>
             </div>
             <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
                 <div class="text-sm text-slate-500">JSON query</div>
-                <div class="mt-2 text-3xl font-bold">Norsa <span class="text-emerald-500">#1</span></div>
+                <div class="mt-2 text-3xl font-bold">4,066 <span class="text-base font-medium text-slate-500">req/s</span></div>
+                <div class="mt-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">Norsa · fastest</div>
                 <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
             </div>
         </div>

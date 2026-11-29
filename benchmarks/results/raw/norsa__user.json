@@ -1,0 +1,53 @@
+{
+  "label": "norsa",
+  "path": "/user/123",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 18735,
+      "errors": 0,
+      "elapsed_seconds": 5.003979,
+      "throughput_rps": 3744.0,
+      "p50_ms": 1.785,
+      "p95_ms": 4.985,
+      "p99_ms": 7.053,
+      "min_ms": 0.192,
+      "max_ms": 19.037,
+      "mean_ms": 2.134,
+      "trial": 1
+    },
+    {
+      "requests": 19011,
+      "errors": 0,
+      "elapsed_seconds": 5.003483,
+      "throughput_rps": 3799.6,
+      "p50_ms": 1.752,
+      "p95_ms": 4.876,
+      "p99_ms": 7.021,
+      "min_ms": 0.188,
+      "max_ms": 20.77,
+      "mean_ms": 2.103,
+      "trial": 2
+    },
+    {
+      "requests": 19594,
+      "errors": 0,
+      "elapsed_seconds": 5.003667,
+      "throughput_rps": 3915.9,
+      "p50_ms": 1.716,
+      "p95_ms": 4.709,
+      "p99_ms": 6.7,
+      "min_ms": 0.187,
+      "max_ms": 15.783,
+      "mean_ms": 2.04,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 3799.6,
+  "median_p50_ms": 1.752,
+  "median_p95_ms": 4.876,
+  "median_p99_ms": 7.021,
+  "all_trials_clean": true
+}

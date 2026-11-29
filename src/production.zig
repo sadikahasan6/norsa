@@ -446,6 +446,66 @@ const Asset = struct {
 
 const Bundle = std.StringHashMapUnmanaged(Asset);
 
+/// Finished HTML for anonymous dynamic GETs, keyed by the full request target.
+///
+/// Norsa renders no server-side data: a page is a pure function of its source
+/// files, the request target (`page.url`, `[slug]` outlets) and the signed-in
+/// user read from the session cookie. `ns serve` runs against immutable
+/// production sources, so an anonymous GET can be rendered once and reused for
+/// the life of the process. Requests with a session cookie, POSTs and non-200
+/// responses are deliberately never cached: they can carry user state, form
+/// fields or a redirect. The browser still receives `no-store`; this cache is
+/// strictly server-side.
+const DynamicCache = struct {
+    mutex: std.Io.Mutex = .init,
+    allocator: std.mem.Allocator,
+    map: std.StringHashMapUnmanaged([]const u8) = .empty,
+
+    /// A cap keeps a long-running process with many distinct slugs bounded.
+    /// Past it, new targets are simply rendered per request instead.
+    const max_entries = 512;
+
+    fn init(allocator: std.mem.Allocator) DynamicCache {
+        return .{ .allocator = allocator };
+    }
+
+    fn deinit(self: *DynamicCache, io: std.Io) void {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        var it = self.map.iterator();
+        while (it.next()) |entry| {
+            self.allocator.free(entry.key_ptr.*);
+            self.allocator.free(entry.value_ptr.*);
+        }
+        self.map.deinit(self.allocator);
+    }
+
+    /// Returns a body owned by the cache. Entries are only ever added, so the
+    /// slice stays valid after the lock is released and can be written without
+    /// holding up other requests.
+    fn get(self: *DynamicCache, io: std.Io, target: []const u8) ?[]const u8 {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        return self.map.get(target);
+    }
+
+    fn put(self: *DynamicCache, io: std.Io, target: []const u8, body: []const u8) void {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        if (self.map.count() >= max_entries or self.map.contains(target)) return;
+        const allocator = self.allocator;
+        const key = allocator.dupe(u8, target) catch return;
+        const value = allocator.dupe(u8, body) catch {
+            allocator.free(key);
+            return;
+        };
+        self.map.put(allocator, key, value) catch {
+            allocator.free(key);
+            allocator.free(value);
+        };
+    }
+};
+
 pub const ServeOptions = struct {
     /// Render targets the build could not precompile (`[slug]`, `+protected`,
     /// form actions, `/_norsa/query`) from the project sources at request time.
@@ -535,11 +595,15 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         .status = .not_found,
     };
 
+    var dynamic_cache = DynamicCache.init(allocator);
+    defer dynamic_cache.deinit(io);
+
     const context = ServeContext{
         .io = io,
         .allocator = allocator,
         .bundle = &bundle,
         .not_found = not_found,
+        .cache = &dynamic_cache,
         .dynamic = options.dynamic,
         .max_request_bytes = options.max_request_bytes,
         .timeout_seconds = options.timeout_seconds,
@@ -587,7 +651,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
             if (err == error.Canceled and stop_requested.load(.acquire)) break;
             return err;
         };
-        const thread = std.Thread.spawn(.{}, serveConnection, .{&context, stream}) catch {
+        const thread = std.Thread.spawn(.{}, serveConnection, .{ &context, stream }) catch {
             serveConnection(&context, stream);
             continue;
         };
@@ -607,6 +671,7 @@ const ServeContext = struct {
     allocator: std.mem.Allocator,
     bundle: *const Bundle,
     not_found: Asset,
+    cache: *DynamicCache,
     dynamic: bool,
     max_request_bytes: usize,
     timeout_seconds: u32,
@@ -738,12 +803,31 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     // A POST never matches a built file: form actions and the `query()`
     // endpoint carry their intent in the query string or the body.
     const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
+
     if (built) |asset| {
         try respondAsset(request, asset);
     } else if (context.dynamic) {
+        // Read the cookie before anything iterates the body: header iteration
+        // is only valid while the head is the reader's current state. Static
+        // answers skip the scan entirely.
+        var token_buf: [128]u8 = undefined;
+        const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+
+        // A cached anonymous GET is a finished document: answer before the
+        // `public/` fallback even looks for a file on disk.
+        if (request.head.method == .GET and auth_token == null) {
+            if (context.cache.get(context.io, request.head.target)) |cached| {
+                try respondAsset(request, .{
+                    .body = cached,
+                    .content_type = "text/html; charset=utf-8",
+                    .cache_control = "no-store",
+                });
+                return;
+            }
+        }
         // A dynamic page can link a `public/` file no built page mentions,
         // so the build could not copy it; serve it from the source folder.
-        if (!try respondPublicFile(context, request)) try respondDynamic(context, request);
+        if (!try respondPublicFile(context, request)) try respondDynamic(context, request, auth_token);
     } else {
         try respondAsset(request, context.not_found);
     }
@@ -799,9 +883,9 @@ fn respondPublicFile(context: *const ServeContext, request: *std.http.Server.Req
 
 /// Answers a request the bundle has no file for: the auth endpoints, the
 /// `query()` endpoint, form actions and dynamic (`[slug]`, `+protected`) routes.
-/// The page is rendered from the project sources, minified, and never cached,
-/// because it can embed the signed-in user.
-fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Request) !void {
+/// The page is rendered from the project sources and minified; only an
+/// anonymous GET that cannot embed user state is kept in the dynamic cache.
+fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Request, auth_token: ?[]const u8) !void {
     const io = context.io;
     const allocator = context.allocator;
     const target = try allocator.dupe(u8, request.head.target);
@@ -823,10 +907,10 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         .trust_proxy_proto = context.trust_proxy_proto,
     })) return;
 
-    // The cookie must be read before the body: iterating headers is only valid
-    // while the request head is the reader's current state.
-    var token_buf: [128]u8 = undefined;
-    const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+    // `auth_token` was read by `serveOneRequest` while the head was current.
+    // A GET with no session can only vary with its target, so once rendered its
+    // finished document is reused for the life of the process.
+    const cacheable = request.head.method == .GET and auth_token == null;
 
     // Form actions put their fields in the body; read it so keep-alive can
     // carry the next request on this connection.
@@ -876,6 +960,8 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(document);
     const minified = try finalizeAlloc(allocator, document, true);
     defer allocator.free(minified);
+
+    if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
 
     try request.respond(minified, .{
         .status = page.status,
@@ -964,4 +1050,22 @@ test "the development source map is stripped from a production document" {
     const stripped = try stripSourceMapAlloc(allocator, document);
     defer allocator.free(stripped);
     try std.testing.expectEqualStrings("<head></head><body></body>", stripped);
+}
+
+test "dynamic cache keys on the full target and owns its copy" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var cache = DynamicCache.init(allocator);
+    defer cache.deinit(io);
+
+    try std.testing.expect(cache.get(io, "/user/123") == null);
+    cache.put(io, "/user/123?x=1", "<main>one</main>");
+    cache.put(io, "/user/123?x=2", "<main>two</main>");
+    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?);
+    try std.testing.expectEqualStrings("<main>two</main>", cache.get(io, "/user/123?x=2").?);
+    try std.testing.expect(cache.get(io, "/user/123") == null);
+
+    // A second put for the same key must not leak another copy.
+    cache.put(io, "/user/123?x=1", "<main>replaced</main>");
+    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?);
 }

@@ -979,7 +979,7 @@ const welcome_html =
     \\  <p>No database is configured for this project, so the studio has nothing to connect to.</p>
     \\  <p>Run <code>ns init db</code> to configure SQLite, then run <code>ns db:studio</code> again:</p>
     \\  <pre>DB_ENGINE=sqlite
-    \\DB_DATABASE=app.db</pre>
+    \\DB_DATABASE=db/app.db</pre>
     \\  <p>or, for PostgreSQL:</p>
     \\  <pre>DB_ENGINE=postgres
     \\DB_HOST=127.0.0.1

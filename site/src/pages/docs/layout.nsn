@@ -18,13 +18,13 @@
         <div class="sticky top-24">
             <div class="text-xs font-semibold uppercase tracking-widest text-slate-500">Documentation</div>
             <nav class="mt-4 space-y-1 text-sm">
-                <a urlMatch('/docs'):class="{sideActive}" href="/docs" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Overview</a>
-                <a urlMatch('/installation'):class="{sideActive}" href="/docs/installation" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Installation</a>
-                <a urlMatch('/routing'):class="{sideActive}" href="/docs/routing" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Routing</a>
-                <a urlMatch('/templates'):class="{sideActive}" href="/docs/templates" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Templates & components</a>
-                <a urlMatch('/scripts'):class="{sideActive}" href="/docs/scripts" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Scripts</a>
-                <a urlMatch('/database'):class="{sideActive}" href="/docs/database" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Database & auth</a>
-                <a urlMatch('/production'):class="{sideActive}" href="/docs/production" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Production</a>
+                <a urlMatch('/docs'):class=" {sideActive}" href="/docs" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Overview</a>
+                <a urlMatch('/installation'):class=" {sideActive}" href="/docs/installation" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Installation</a>
+                <a urlMatch('/routing'):class=" {sideActive}" href="/docs/routing" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Routing</a>
+                <a urlMatch('/templates'):class=" {sideActive}" href="/docs/templates" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Templates & components</a>
+                <a urlMatch('/scripts'):class=" {sideActive}" href="/docs/scripts" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Scripts</a>
+                <a urlMatch('/database'):class=" {sideActive}" href="/docs/database" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Database & auth</a>
+                <a urlMatch('/production'):class=" {sideActive}" href="/docs/production" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Production</a>
             </nav>
 
             <div class="mt-8 rounded-xl border border-slate-200 p-4 text-xs leading-5 text-slate-500 dark:border-slate-800 dark:text-slate-400">

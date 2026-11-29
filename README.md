@@ -41,6 +41,7 @@ ns init db       # configure SQLite (or Postgres) in .env
 ns init auth     # add /auth and /protected demo pages (requires db)
 ns dev           # start the development server
 ns build          # build the production bundle into dist/
+ns build --binary # dist/ plus a standalone production server
 ns serve          # serve the production bundle
 ns db:studio      # browse the configured database
 ```
@@ -50,6 +51,29 @@ Show the installed Norsa version with:
 ```sh
 ns version
 ```
+
+## Standalone production binary
+
+`ns build --binary` writes the usual `dist/` bundle and also copies a
+standalone production server into the project root (`norsa-server`, or
+`norsa-server.exe` on Windows). The bytes are compiled into `ns` when Norsa
+itself is built, so a project never needs Zig installed to produce or run its
+server:
+
+```sh
+ns build --binary
+./norsa-server --port 8080
+HOST=0.0.0.0 PORT=8080 ./norsa-server
+```
+
+The server is a ReleaseSmall, stripped binary (about 442 KiB on Linux x86-64).
+It serves the built bundle from memory and still resolves dynamic routes,
+protected pages, form actions, and queries. On Windows the CLI names the file
+`norsa-server.exe`; host and port come from `--host`, `--port`, `HOST`, or
+`PORT`.
+
+Building the framework itself needs only `zig build`; there is no root `.env`
+to configure and none is read by the build.
 
 ## What `ns init` creates
 
@@ -135,7 +159,7 @@ Configure a database from the CLI with:
 
 ```sh
 ns init db                         # SQLite in db/app.db
-ns init db --database myapp.db     # custom SQLite file
+ns init db --database db/myapp.db  # custom SQLite file under db/
 ns init db --engine postgres       # use PostgreSQL + existing DB_* settings
 ns init db --force                 # replace an existing DB_* choice
 ```

@@ -10,65 +10,77 @@
 
 <div class="mt-8 grid gap-4 sm:grid-cols-3">
     <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div class="text-xs uppercase tracking-widest text-slate-500">Static HTML</div>
-        <div class="mt-2 text-2xl font-bold"><span data-bench="root-winner">—</span></div>
+        <div class="text-xs uppercase tracking-widest text-slate-500 dark:text-slate-400">Static HTML</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="root-winner">Norsa · 3,836 req/s</span></div>
         <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /</div>
     </div>
     <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div class="text-xs uppercase tracking-widest text-slate-500">Dynamic route</div>
-        <div class="mt-2 text-2xl font-bold"><span data-bench="user-winner">—</span></div>
-        <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /user/123</div>
+        <div class="text-xs uppercase tracking-widest text-slate-500 dark:text-slate-400">Dynamic route</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="user-winner">Native Zig · 3,972 req/s</span></div>
+        <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /user/123 · Norsa 3,800</div>
     </div>
     <div class="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-        <div class="text-xs uppercase tracking-widest text-slate-500">Computed JSON</div>
-        <div class="mt-2 text-2xl font-bold"><span data-bench="query-winner">—</span></div>
+        <div class="text-xs uppercase tracking-widest text-slate-500 dark:text-slate-400">Computed JSON</div>
+        <div class="mt-2 text-2xl font-bold"><span data-bench="query-winner">Norsa · 4,066 req/s</span></div>
         <div class="mt-1 text-sm text-slate-600 dark:text-slate-400">GET /query?n=42</div>
     </div>
 </div>
 
 <h2 class="mt-12 text-2xl font-semibold tracking-tight">Results</h2>
 <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-    Median across three trials of a five-second measurement phase, with a one-second warmup. Higher requests/sec and lower latencies are better. Raw per-trial data is in <code class="font-mono">benchmarks/results.json</code>.
+    Median across three trials of a five-second measurement phase, with a one-second warmup. Measured on an Intel Core i5-3230M (4 logical CPUs) with Zig 0.17.1, axum 0.8.9, SvelteKit 3.4.1, and Django 5.2.19. Higher requests/sec and lower latencies are better. Raw per-trial data is in <code class="font-mono">benchmarks/results.json</code>.
 </p>
 
 <div class="mt-6 space-y-8" data-bench="tables">
     <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET / — static HTML</div>
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800 dark:bg-slate-900">GET / — static HTML</div>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
-                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:border-slate-800">
+                    <tr><th class="px-2.5 py-3 sm:px-4">Stack</th><th class="px-2.5 py-3 sm:px-4">req/s</th><th class="px-2.5 py-3 sm:px-4">p50</th><th class="px-2.5 py-3 sm:px-4">p95</th><th class="px-2.5 py-3 sm:px-4">p99</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="root-rows">
-                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                    <tr class="bg-emerald-50 dark:bg-emerald-500/10"><td class="px-2.5 py-3 sm:px-4 font-semibold text-emerald-700 dark:text-emerald-300">Norsa (production)</td><td class="px-2.5 py-3 sm:px-4 font-semibold">3,836</td><td class="px-2.5 py-3 sm:px-4">1.764</td><td class="px-2.5 py-3 sm:px-4">4.787</td><td class="px-2.5 py-3 sm:px-4">7.126</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Axum (Rust)</td><td class="px-2.5 py-3 sm:px-4">3,753</td><td class="px-2.5 py-3 sm:px-4">1.785</td><td class="px-2.5 py-3 sm:px-4">5.051</td><td class="px-2.5 py-3 sm:px-4">7.294</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Native Zig</td><td class="px-2.5 py-3 sm:px-4">3,644</td><td class="px-2.5 py-3 sm:px-4">1.791</td><td class="px-2.5 py-3 sm:px-4">5.356</td><td class="px-2.5 py-3 sm:px-4">8.284</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">SvelteKit (Node)</td><td class="px-2.5 py-3 sm:px-4">1,702</td><td class="px-2.5 py-3 sm:px-4">3.883</td><td class="px-2.5 py-3 sm:px-4">9.784</td><td class="px-2.5 py-3 sm:px-4">14.856</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Django (gunicorn)</td><td class="px-2.5 py-3 sm:px-4">1,602</td><td class="px-2.5 py-3 sm:px-4">4.547</td><td class="px-2.5 py-3 sm:px-4">9.604</td><td class="px-2.5 py-3 sm:px-4">13.306</td></tr>
                 </tbody>
             </table>
         </div>
     </div>
 
     <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET /user/123 — dynamic route</div>
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800 dark:bg-slate-900">GET /user/123 — dynamic route</div>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
-                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:border-slate-800">
+                    <tr><th class="px-2.5 py-3 sm:px-4">Stack</th><th class="px-2.5 py-3 sm:px-4">req/s</th><th class="px-2.5 py-3 sm:px-4">p50</th><th class="px-2.5 py-3 sm:px-4">p95</th><th class="px-2.5 py-3 sm:px-4">p99</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="user-rows">
-                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                    <tr class="bg-emerald-50 dark:bg-emerald-500/10"><td class="px-2.5 py-3 sm:px-4 font-semibold text-emerald-700 dark:text-emerald-300">Native Zig</td><td class="px-2.5 py-3 sm:px-4 font-semibold">3,972</td><td class="px-2.5 py-3 sm:px-4">1.709</td><td class="px-2.5 py-3 sm:px-4">4.438</td><td class="px-2.5 py-3 sm:px-4">6.418</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4 font-semibold text-emerald-700 dark:text-emerald-300">Norsa (production)</td><td class="px-2.5 py-3 sm:px-4 font-semibold">3,800</td><td class="px-2.5 py-3 sm:px-4">1.752</td><td class="px-2.5 py-3 sm:px-4">4.876</td><td class="px-2.5 py-3 sm:px-4">7.021</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Axum (Rust)</td><td class="px-2.5 py-3 sm:px-4">3,638</td><td class="px-2.5 py-3 sm:px-4">1.850</td><td class="px-2.5 py-3 sm:px-4">4.992</td><td class="px-2.5 py-3 sm:px-4">7.344</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">SvelteKit (Node)</td><td class="px-2.5 py-3 sm:px-4">2,070</td><td class="px-2.5 py-3 sm:px-4">3.280</td><td class="px-2.5 py-3 sm:px-4">8.027</td><td class="px-2.5 py-3 sm:px-4">11.855</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Django (gunicorn)</td><td class="px-2.5 py-3 sm:px-4">1,493</td><td class="px-2.5 py-3 sm:px-4">5.005</td><td class="px-2.5 py-3 sm:px-4">9.957</td><td class="px-2.5 py-3 sm:px-4">12.959</td></tr>
                 </tbody>
             </table>
         </div>
     </div>
 
     <div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">GET /query?n=42 — computed JSON</div>
+        <div class="border-b border-slate-200 bg-slate-50 px-4 py-2.5 font-mono text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800 dark:bg-slate-900">GET /query?n=42 — computed JSON</div>
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">
-                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800">
-                    <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">req/s</th><th class="px-4 py-3">p50</th><th class="px-4 py-3">p95</th><th class="px-4 py-3">p99</th></tr>
+                <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 dark:border-slate-800">
+                    <tr><th class="px-2.5 py-3 sm:px-4">Stack</th><th class="px-2.5 py-3 sm:px-4">req/s</th><th class="px-2.5 py-3 sm:px-4">p50</th><th class="px-2.5 py-3 sm:px-4">p95</th><th class="px-2.5 py-3 sm:px-4">p99</th></tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200 dark:divide-slate-800" data-bench="query-rows">
-                    <tr><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td><td class="px-4 py-3">—</td></tr>
+                    <tr class="bg-emerald-50 dark:bg-emerald-500/10"><td class="px-2.5 py-3 sm:px-4 font-semibold text-emerald-700 dark:text-emerald-300">Norsa (production)</td><td class="px-2.5 py-3 sm:px-4 font-semibold">4,066</td><td class="px-2.5 py-3 sm:px-4">1.544</td><td class="px-2.5 py-3 sm:px-4">4.958</td><td class="px-2.5 py-3 sm:px-4">7.420</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Native Zig</td><td class="px-2.5 py-3 sm:px-4">3,872</td><td class="px-2.5 py-3 sm:px-4">1.655</td><td class="px-2.5 py-3 sm:px-4">5.344</td><td class="px-2.5 py-3 sm:px-4">8.442</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Axum (Rust)</td><td class="px-2.5 py-3 sm:px-4">3,417</td><td class="px-2.5 py-3 sm:px-4">1.889</td><td class="px-2.5 py-3 sm:px-4">5.831</td><td class="px-2.5 py-3 sm:px-4">8.542</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">SvelteKit (Node)</td><td class="px-2.5 py-3 sm:px-4">2,328</td><td class="px-2.5 py-3 sm:px-4">3.024</td><td class="px-2.5 py-3 sm:px-4">7.260</td><td class="px-2.5 py-3 sm:px-4">9.929</td></tr>
+                    <tr><td class="px-2.5 py-3 sm:px-4">Django (gunicorn)</td><td class="px-2.5 py-3 sm:px-4">1,488</td><td class="px-2.5 py-3 sm:px-4">4.959</td><td class="px-2.5 py-3 sm:px-4">10.005</td><td class="px-2.5 py-3 sm:px-4">13.211</td></tr>
                 </tbody>
             </table>
         </div>
@@ -98,7 +110,7 @@
     <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <h3 class="font-semibold">Honest caveats</h3>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
-            Concurrency models differ by design. Norsa serves static routes from memory and renders dynamic ones per request; the fixed JSON input is precomputed. The Python load client can be the bottleneck at high concurrency.
+            Norsa caches a finished dynamic document for anonymous GETs; requests with a session, POSTs and redirects still render per request. Native Zig leads narrowly on <code class="font-mono">/user/123</code>. The fixed JSON input is precomputed for Norsa. The Python load client can be the bottleneck at high concurrency.
         </p>
     </div>
 </div>

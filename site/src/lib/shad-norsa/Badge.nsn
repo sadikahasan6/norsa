@@ -4,7 +4,7 @@
 	const variants = {
 		default: "border-transparent bg-slate-900 text-white dark:bg-slate-50 dark:text-slate-900",
 		secondary: "border-transparent bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50",
-		destructive: "border-transparent bg-red-500/10 text-red-600 dark:bg-red-500/20 dark:text-red-400",
+		destructive: "border-transparent bg-red-500/10 text-red-700 dark:bg-red-500/20 dark:text-red-400",
 		outline: "text-slate-900 dark:text-slate-50",
 	};
 

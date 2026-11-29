@@ -1,0 +1,53 @@
+{
+  "label": "axum",
+  "path": "/",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 19516,
+      "errors": 0,
+      "elapsed_seconds": 5.002658,
+      "throughput_rps": 3901.1,
+      "p50_ms": 1.735,
+      "p95_ms": 4.79,
+      "p99_ms": 6.843,
+      "min_ms": 0.189,
+      "max_ms": 13.793,
+      "mean_ms": 2.048,
+      "trial": 1
+    },
+    {
+      "requests": 17275,
+      "errors": 0,
+      "elapsed_seconds": 5.005258,
+      "throughput_rps": 3451.4,
+      "p50_ms": 1.901,
+      "p95_ms": 5.598,
+      "p99_ms": 8.139,
+      "min_ms": 0.192,
+      "max_ms": 17.262,
+      "mean_ms": 2.315,
+      "trial": 2
+    },
+    {
+      "requests": 18774,
+      "errors": 0,
+      "elapsed_seconds": 5.002626,
+      "throughput_rps": 3752.8,
+      "p50_ms": 1.785,
+      "p95_ms": 5.051,
+      "p99_ms": 7.294,
+      "min_ms": 0.191,
+      "max_ms": 15.694,
+      "mean_ms": 2.129,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 3752.8,
+  "median_p50_ms": 1.785,
+  "median_p95_ms": 5.051,
+  "median_p99_ms": 7.294,
+  "all_trials_clean": true
+}

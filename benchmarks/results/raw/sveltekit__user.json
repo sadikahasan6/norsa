@@ -1,0 +1,53 @@
+{
+  "label": "sveltekit",
+  "path": "/user/123",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 9634,
+      "errors": 0,
+      "elapsed_seconds": 5.005563,
+      "throughput_rps": 1924.7,
+      "p50_ms": 3.346,
+      "p95_ms": 9.193,
+      "p99_ms": 13.594,
+      "min_ms": 0.536,
+      "max_ms": 38.956,
+      "mean_ms": 4.15,
+      "trial": 1
+    },
+    {
+      "requests": 10359,
+      "errors": 0,
+      "elapsed_seconds": 5.003177,
+      "throughput_rps": 2070.5,
+      "p50_ms": 3.28,
+      "p95_ms": 8.027,
+      "p99_ms": 11.855,
+      "min_ms": 0.527,
+      "max_ms": 24.655,
+      "mean_ms": 3.859,
+      "trial": 2
+    },
+    {
+      "requests": 11339,
+      "errors": 0,
+      "elapsed_seconds": 5.006847,
+      "throughput_rps": 2264.7,
+      "p50_ms": 3.028,
+      "p95_ms": 7.505,
+      "p99_ms": 10.747,
+      "min_ms": 0.509,
+      "max_ms": 23.206,
+      "mean_ms": 3.526,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 2070.5,
+  "median_p50_ms": 3.28,
+  "median_p95_ms": 8.027,
+  "median_p99_ms": 11.855,
+  "all_trials_clean": true
+}

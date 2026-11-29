@@ -1,0 +1,53 @@
+{
+  "label": "zig-native",
+  "path": "/user/123",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 19872,
+      "errors": 0,
+      "elapsed_seconds": 5.003498,
+      "throughput_rps": 3971.6,
+      "p50_ms": 1.709,
+      "p95_ms": 4.438,
+      "p99_ms": 6.418,
+      "min_ms": 0.242,
+      "max_ms": 14.005,
+      "mean_ms": 2.012,
+      "trial": 1
+    },
+    {
+      "requests": 20473,
+      "errors": 0,
+      "elapsed_seconds": 5.003653,
+      "throughput_rps": 4091.6,
+      "p50_ms": 1.678,
+      "p95_ms": 4.275,
+      "p99_ms": 5.963,
+      "min_ms": 0.235,
+      "max_ms": 11.492,
+      "mean_ms": 1.953,
+      "trial": 2
+    },
+    {
+      "requests": 19482,
+      "errors": 0,
+      "elapsed_seconds": 5.002342,
+      "throughput_rps": 3894.6,
+      "p50_ms": 1.741,
+      "p95_ms": 4.601,
+      "p99_ms": 6.445,
+      "min_ms": 0.24,
+      "max_ms": 13.522,
+      "mean_ms": 2.052,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 3971.6,
+  "median_p50_ms": 1.709,
+  "median_p95_ms": 4.438,
+  "median_p99_ms": 6.418,
+  "all_trials_clean": true
+}

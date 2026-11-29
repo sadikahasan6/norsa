@@ -1,0 +1,53 @@
+{
+  "label": "zig-native",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 19370,
+      "errors": 0,
+      "elapsed_seconds": 5.002768,
+      "throughput_rps": 3871.9,
+      "p50_ms": 1.655,
+      "p95_ms": 5.2,
+      "p99_ms": 7.697,
+      "min_ms": 0.173,
+      "max_ms": 21.028,
+      "mean_ms": 2.063,
+      "trial": 1
+    },
+    {
+      "requests": 19501,
+      "errors": 0,
+      "elapsed_seconds": 5.002673,
+      "throughput_rps": 3898.1,
+      "p50_ms": 1.579,
+      "p95_ms": 5.344,
+      "p99_ms": 8.442,
+      "min_ms": 0.171,
+      "max_ms": 28.271,
+      "mean_ms": 2.05,
+      "trial": 2
+    },
+    {
+      "requests": 17987,
+      "errors": 0,
+      "elapsed_seconds": 5.014513,
+      "throughput_rps": 3587.0,
+      "p50_ms": 1.66,
+      "p95_ms": 5.909,
+      "p99_ms": 9.954,
+      "min_ms": 0.168,
+      "max_ms": 62.123,
+      "mean_ms": 2.225,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 3871.9,
+  "median_p50_ms": 1.655,
+  "median_p95_ms": 5.344,
+  "median_p99_ms": 8.442,
+  "all_trials_clean": true
+}

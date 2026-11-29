@@ -1,0 +1,53 @@
+{
+  "label": "sveltekit",
+  "path": "/",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 8518,
+      "errors": 0,
+      "elapsed_seconds": 5.011142,
+      "throughput_rps": 1699.8,
+      "p50_ms": 4.034,
+      "p95_ms": 9.784,
+      "p99_ms": 14.856,
+      "min_ms": 0.767,
+      "max_ms": 30.247,
+      "mean_ms": 4.696,
+      "trial": 1
+    },
+    {
+      "requests": 8516,
+      "errors": 0,
+      "elapsed_seconds": 5.003407,
+      "throughput_rps": 1702.0,
+      "p50_ms": 3.883,
+      "p95_ms": 10.471,
+      "p99_ms": 16.952,
+      "min_ms": 0.616,
+      "max_ms": 39.405,
+      "mean_ms": 4.695,
+      "trial": 2
+    },
+    {
+      "requests": 11947,
+      "errors": 0,
+      "elapsed_seconds": 5.003889,
+      "throughput_rps": 2387.5,
+      "p50_ms": 2.945,
+      "p95_ms": 6.945,
+      "p99_ms": 9.676,
+      "min_ms": 0.444,
+      "max_ms": 26.423,
+      "mean_ms": 3.346,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 1702.0,
+  "median_p50_ms": 3.883,
+  "median_p95_ms": 9.784,
+  "median_p99_ms": 14.856,
+  "all_trials_clean": true
+}

@@ -1,0 +1,19 @@
+# Generated build/runtime artifacts. Raw measurements are intentionally kept.
+__pycache__/
+apps/axum/target/
+apps/sveltekit/node_modules/
+apps/sveltekit/.svelte-kit/
+apps/sveltekit/build/
+apps/django/.venv/
+apps/django/__pycache__/
+apps/django/bench/__pycache__/
+apps/norsa/dist/
+apps/norsa/norsa-server
+apps/norsa/db/
+apps/zig-native/zig-native-server
+apps/zig-native/zig-cache/
+apps/zig-native/.zig-cache/
+apps/zig-native/fixtures/
+apps/axum/fixtures/
+apps/sveltekit/fixtures/
+apps/django/fixtures/

@@ -1,0 +1,4 @@
+<norsa:head>
+    <title>{page.status}</title>
+</norsa:head>
+<main>{page.status}</main>

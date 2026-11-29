@@ -42,6 +42,34 @@ pub fn build(b: *std.Build) void {
     // framework routes; the auth endpoints themselves live in src/auth.zig.
     build_options.addOption([]const u8, "auth_page", @embedFile("asset/auth.nsn"));
     build_options.addOption([]const u8, "protected_page", @embedFile("asset/protected.nsn"));
+
+    // The standalone production server. It is compiled once, here, as a small
+    // release binary and embedded into `ns`; a project's `ns build --binary`
+    // writes those bytes out without needing Zig installed. Using
+    // ReleaseSmall keeps the copyable server as small as the target allows.
+    const standalone = b.addExecutable(.{
+        .name = "norsa-server",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/standalone.zig"),
+            .target = target,
+            .optimize = .ReleaseSmall,
+        }),
+    });
+    b.installArtifact(standalone);
+
+    // Copy the compiled server next to a tiny generated module so the CLI can
+    // embed its bytes from inside that module's package. This keeps the
+    // generated file out of the source tree and works for any target Zig
+    // itself can build.
+    const standalone_wf = b.addWriteFiles();
+    _ = standalone_wf.addCopyFile(standalone.getEmittedBin(), "norsa-server.bin");
+    const standalone_bytes = b.createModule(.{
+        .root_source_file = standalone_wf.add(
+            "standalone_bytes.zig",
+            "pub const bytes = @embedFile(\"norsa-server.bin\");\n",
+        ),
+        .target = target,
+    });
     // It's also possible to define more custom flags to toggle optional features
     // of this build script using `b.option()`. All defined flags (including
     // target and optimize options) will be listed when running `zig build --help`
@@ -106,6 +134,7 @@ pub fn build(b: *std.Build) void {
                 // importing modules from different packages).
                 .{ .name = "ns", .module = mod },
                 .{ .name = "build_options", .module = build_options.createModule() },
+                .{ .name = "standalone_bytes", .module = standalone_bytes },
             },
         }),
     });

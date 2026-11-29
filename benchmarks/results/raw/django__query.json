@@ -1,0 +1,53 @@
+{
+  "label": "django",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 7450,
+      "errors": 0,
+      "elapsed_seconds": 5.006725,
+      "throughput_rps": 1488.0,
+      "p50_ms": 4.959,
+      "p95_ms": 10.005,
+      "p99_ms": 13.211,
+      "min_ms": 1.128,
+      "max_ms": 23.646,
+      "mean_ms": 5.369,
+      "trial": 1
+    },
+    {
+      "requests": 6851,
+      "errors": 0,
+      "elapsed_seconds": 5.007162,
+      "throughput_rps": 1368.2,
+      "p50_ms": 5.33,
+      "p95_ms": 11.206,
+      "p99_ms": 14.613,
+      "min_ms": 1.081,
+      "max_ms": 24.48,
+      "mean_ms": 5.838,
+      "trial": 2
+    },
+    {
+      "requests": 8348,
+      "errors": 0,
+      "elapsed_seconds": 5.003592,
+      "throughput_rps": 1668.4,
+      "p50_ms": 4.466,
+      "p95_ms": 8.46,
+      "p99_ms": 11.072,
+      "min_ms": 1.066,
+      "max_ms": 19.32,
+      "mean_ms": 4.789,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 1488.0,
+  "median_p50_ms": 4.959,
+  "median_p95_ms": 10.005,
+  "median_p99_ms": 13.211,
+  "all_trials_clean": true
+}

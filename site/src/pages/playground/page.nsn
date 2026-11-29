@@ -7,7 +7,7 @@
         greeting: {
             template: `<div class="rounded-xl border border-slate-200 p-5">
   <h3 class="text-lg font-semibold">Hello, {name}!</h3>
-  <p class="text-sm text-slate-500">{role} · {city}</p>
+  <p class="text-sm text-slate-600 dark:text-slate-400">{role} · {city}</p>
 </div>`,
             state: `{\n  "name": "Ada",\n  "role": "Zig engineer",\n  "city": "Dhaka"\n}`
         },
@@ -21,9 +21,9 @@
         },
         conditional: {
             template: `{#if signedIn}
-  <p class="text-emerald-600">Welcome back, {user.name}.</p>
+  <p class="text-emerald-700 dark:text-emerald-400">Welcome back, {user.name}.</p>
 {:else}
-  <p class="text-slate-500">Please sign in to continue.</p>
+  <p class="text-slate-600 dark:text-slate-400">Please sign in to continue.</p>
 {/if}`,
             state: `{\n  "signedIn": true,\n  "user": { "name": "Sadik" }\n}`
         }
@@ -120,7 +120,7 @@
         document.getElementById("play-state").value = preset.state;
         const buttons = document.querySelectorAll("[data-preset]");
         for (const button of buttons) {
-            button.className = "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors " + (button.getAttribute("data-preset") === name ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800");
+            button.className = "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors " + (button.getAttribute("data-preset") === name ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800");
         }
         render();
     }
@@ -143,16 +143,16 @@
 </div>
 
 <div class="mt-5 grid gap-5 lg:grid-cols-2">
-    <div class="space-y-5">
+    <div class="min-w-0 space-y-5">
         <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800">
+            <div class="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
                 <span>template.nsn</span>
-                <span class="text-emerald-600 dark:text-emerald-400">{activePreset}</span>
+                <span class="text-emerald-700 dark:text-emerald-400">{activePreset}</span>
             </div>
             <textarea id="play-source" rows="11" class="w-full resize-y bg-transparent px-4 py-3 font-mono text-sm leading-6 outline-none"></textarea>
         </div>
         <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div class="border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800">state.json</div>
+            <div class="border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">state.json</div>
             <textarea id="play-state" rows="8" class="w-full resize-y bg-transparent px-4 py-3 font-mono text-sm leading-6 outline-none"></textarea>
         </div>
         <div class="flex items-center gap-3">
@@ -162,9 +162,9 @@
         <div id="play-error" class="min-h-5 font-mono text-xs text-red-600 dark:text-red-400"></div>
     </div>
 
-    <div class="space-y-5">
+    <div class="min-w-0 space-y-5">
         <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div class="border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-500 dark:border-slate-800">preview</div>
+            <div class="border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">preview</div>
             <div id="play-preview" class="min-h-64 px-4 py-4"></div>
         </div>
         <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 dark:border-slate-800">
@@ -175,5 +175,5 @@
 </div>
 
 <div class="mt-8 rounded-xl border border-slate-200 p-5 text-sm leading-6 text-slate-600 dark:border-slate-800 dark:text-slate-400">
-    The real compiler also handles attribute bindings, event listeners, component expansion, scoped component state, and client-side navigation. Read <a href="/docs/templates" class="font-medium text-emerald-600 underline-offset-4 hover:underline dark:text-emerald-400">Templates & components</a> for the full model.
+    The real compiler also handles attribute bindings, event listeners, component expansion, scoped component state, and client-side navigation. Read <a href="/docs/templates" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Templates & components</a> for the full model.
 </div>

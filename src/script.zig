@@ -7,6 +7,10 @@
 //! `const` is relaxed to `let` because Norsa script variables are reactive
 //! state: event handlers such as `onclick={increment}` must be able to
 //! reassign them so the bound markup can update.
+//!
+//! Everything else is plain JavaScript: string, template and regex literals
+//! are copied verbatim, so quotes inside `/"/g` cannot be mistaken for the
+//! start of a string.
 
 const std = @import("std");
 
@@ -167,6 +171,15 @@ pub fn transpileAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
                     i += 2;
                     current.mode = .block_comment;
                     continue;
+                }
+                // A regex literal is copied verbatim. Without this, a quote
+                // inside `/'/g` would open a string and swallow every `fn`
+                // declaration after it.
+                if (c == '/' and regexCanStart(source, i)) {
+                    if (try copyRegexAlloc(&out, allocator, source, i)) |next| {
+                        i = next;
+                        continue;
+                    }
                 }
                 if (c == '\'' or c == '"' or c == '`') {
                     try out.append(allocator, c);
@@ -339,7 +352,7 @@ fn statusGuardRedirectAlloc(
     while (i < source.len and std.ascii.isWhitespace(source[i])) i += 1;
     if (i >= source.len or source[i] != '(') return null;
     const close = matchingDelimiter(source, i, '(', ')') orelse return null;
-    const matches = statusCondition(source[i + 1 .. close], @intFromEnum(status)) orelse return null;
+    const matches = statusCondition(source[i + 1 .. close], @backingInt(status)) orelse return null;
     if (!matches) return null;
 
     i = close + 1;
@@ -538,6 +551,59 @@ fn isIdentChar(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == '$';
 }
 
+/// True when a `/` at `at` starts a regex literal rather than division.
+fn regexCanStart(source: []const u8, at: usize) bool {
+    if (at == 0) return true;
+    var end = at;
+    while (end > 0 and std.ascii.isWhitespace(source[end - 1])) end -= 1;
+    if (end == 0) return true;
+
+    const previous = source[end - 1];
+    if (std.mem.indexOfScalar(u8, "=(,:!?;{[+-*%&|^~", previous) != null) return true;
+
+    var start = end;
+    while (start > 0 and isIdentChar(source[start - 1])) start -= 1;
+    const word = source[start..end];
+    const keywords = [_][]const u8{
+        "return", "typeof", "case", "delete", "void",  "instanceof",
+        "in",     "of",     "new",  "yield",  "await", "else",
+        "do",
+    };
+    for (keywords) |keyword| if (std.mem.eql(u8, word, keyword)) return true;
+    return false;
+}
+
+/// Copies a regex literal starting at `at` and returns the index after it.
+/// Returns null when it is not a complete literal on this line, so the caller
+/// can fall back to treating the slash as an operator.
+fn copyRegexAlloc(out: *std.ArrayList(u8), allocator: std.mem.Allocator, source: []const u8, at: usize) !?usize {
+    try out.append(allocator, '/');
+    var i = at + 1;
+    var in_class = false;
+    while (i < source.len) {
+        const c = source[i];
+        if (c == '\n' or c == '\r') return null;
+        if (c == '\\') {
+            if (i + 1 >= source.len) return null;
+            try out.appendSlice(allocator, source[i .. i + 2]);
+            i += 2;
+            continue;
+        }
+        if (c == '[' and !in_class) in_class = true;
+        if (c == ']' and in_class) in_class = false;
+        try out.append(allocator, c);
+        i += 1;
+        if (c == '/' and !in_class) {
+            while (i < source.len and isIdentChar(source[i])) {
+                try out.append(allocator, source[i]);
+                i += 1;
+            }
+            return i;
+        }
+    }
+    return null;
+}
+
 /// True when `source[from..]` continues as `identifier (` so a preceding `fn`
 /// is a function declaration rather than an ordinary identifier.
 fn isFunctionDeclaration(source: []const u8, from: usize) bool {
@@ -639,6 +705,25 @@ test "fn declarations transpile while redirect and goto calls pass through" {
         \\}
         \\
         \\let target = '/about/home';
+    ,
+        out,
+    );
+}
+
+test "regex literals with quotes do not swallow later declarations" {
+    const source =
+        \\fn escape(value) {
+        \\  return value.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        \\}
+        \\fn lookup() { return 1; }
+    ;
+    const out = try transpileAlloc(std.testing.allocator, source);
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings(
+        \\function escape(value) {
+        \\  return value.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+        \\}
+        \\function lookup() { return 1; }
     ,
         out,
     );

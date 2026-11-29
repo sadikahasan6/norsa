@@ -1,0 +1,53 @@
+{
+  "label": "norsa",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 20342,
+      "errors": 0,
+      "elapsed_seconds": 5.003135,
+      "throughput_rps": 4065.9,
+      "p50_ms": 1.558,
+      "p95_ms": 4.958,
+      "p99_ms": 7.342,
+      "min_ms": 0.176,
+      "max_ms": 16.019,
+      "mean_ms": 1.965,
+      "trial": 1
+    },
+    {
+      "requests": 20168,
+      "errors": 0,
+      "elapsed_seconds": 5.002072,
+      "throughput_rps": 4031.9,
+      "p50_ms": 1.544,
+      "p95_ms": 5.096,
+      "p99_ms": 7.847,
+      "min_ms": 0.175,
+      "max_ms": 21.62,
+      "mean_ms": 1.982,
+      "trial": 2
+    },
+    {
+      "requests": 20981,
+      "errors": 0,
+      "elapsed_seconds": 5.003913,
+      "throughput_rps": 4192.9,
+      "p50_ms": 1.489,
+      "p95_ms": 4.921,
+      "p99_ms": 7.42,
+      "min_ms": 0.175,
+      "max_ms": 24.372,
+      "mean_ms": 1.906,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 4065.9,
+  "median_p50_ms": 1.544,
+  "median_p95_ms": 4.958,
+  "median_p99_ms": 7.42,
+  "all_trials_clean": true
+}
