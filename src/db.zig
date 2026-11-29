@@ -53,7 +53,8 @@ pub fn sqlitePath() []const u8 {
 
 /// Switches the process to a SQLite database file.
 pub fn initSqlite(path: []const u8) !void {
-    try sqlite_db.configure(path);
+    const io = std.Io.Dir.cwd().openDir(std.Io.Dir.cwd(), "db", .{ .iterate = false }).io;
+    try sqlite_db.configure(path, io);
     engine = .sqlite;
 }
 

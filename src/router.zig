@@ -6,6 +6,7 @@
 const std = @import("std");
 const bindings = @import("bindings.zig");
 const diagnostic = @import("diagnostic.zig");
+const script = @import("script.zig");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
 const auth = @import("auth.zig");
@@ -181,8 +182,13 @@ pub fn publicAssetContentType(request_target: []const u8) []const u8 {
 }
 
 pub const Resolved = struct {
-    body: []u8,
+    /// The composed document, or null when `redirect` decided the response
+    /// before anything was rendered.
+    body: ?[]u8,
     status: std.http.Status,
+    /// Target of a top-level `redirect(…)`/`goto(…)` in the page or a layout:
+    /// the caller answers this `Location` instead of sending a document.
+    redirect: ?[]u8 = null,
 };
 
 /// Reads `src/pages/error.nsn`, or returns null when the project has none.
@@ -193,6 +199,56 @@ fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
         error.FileNotFound => null,
         else => return err,
     };
+}
+
+/// Render the project's error page for `status`, with the page state and the
+/// layout chain a request would see, or null when the project has no
+/// `src/pages/error.nsn`. `ns build` writes this document to `dist/404.html`,
+/// so a host serving `dist/` without the Norsa server still shows a filled
+/// page instead of bindings that no script will ever evaluate.
+pub fn errorDocumentAlloc(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    status: std.http.Status,
+    request_target: []const u8,
+) !?[]u8 {
+    const page = (try readErrorPage(io, allocator)) orelse return null;
+    defer allocator.free(page);
+    const page_path = try std.fmt.allocPrint(allocator, "{s}/pages/error.nsn", .{source_root});
+    defer allocator.free(page_path);
+
+    diagnostic.beginDocument(page_path);
+
+    const error_value: []const u8 = switch (status) {
+        .unauthorized => "{ message: \"Unauthorized\" }",
+        else => "{ message: \"Not Found\" }",
+    };
+    const with_page_state = try withPageStateAlloc(allocator, status, error_value, request_target, page);
+    defer allocator.free(with_page_state);
+    const with_norsa_state = try std.fmt.allocPrint(
+        allocator,
+        "<norsa:script>const norsa = {{ signedIn: false, user: null }};</norsa:script>\n{s}",
+        .{with_page_state},
+    );
+    defer allocator.free(with_norsa_state);
+
+    const layouts = try layoutChainAlloc(io, allocator, page_path);
+    defer {
+        for (layouts) |source| {
+            allocator.free(source.path);
+            allocator.free(source.contents);
+        }
+        allocator.free(layouts);
+    }
+
+    diagnostic.setFile("src/index.html");
+    const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => return null,
+        else => return err,
+    };
+    defer allocator.free(index);
+
+    return try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_norsa_state);
 }
 
 /// Loads every `layout.nsn` that wraps `page_path`, ordered outermost first.
@@ -566,6 +622,14 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
         allocator.free(layouts);
     }
 
+    // A top-level `redirect(…)`/`goto(…)` in the page or a layout is answered
+    // here, before the document is built: the browser gets a 302 and never
+    // paints a page it is leaving. Redirects inside `onMount` stay in the
+    // browser, where the callback can see the mounted markup.
+    if (try renderTimeRedirectAlloc(allocator, page_source, layouts, request_target, status)) |location| {
+        return .{ .body = null, .status = .found, .redirect = location };
+    }
+
     diagnostic.setFile("src/index.html");
     const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
@@ -575,6 +639,50 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
 
     const body = try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_norsa_state);
     return .{ .body = body, .status = status };
+}
+
+/// The target a page or layout redirects to at render time, or null.
+///
+/// Layouts are scanned first because their scripts run first in the composed
+/// document. Only a top-level unconditional `redirect("…")`/`goto("…")` with a
+/// literal target counts; anything guarded, mounted or computed can only be
+/// decided by the browser.
+fn renderTimeRedirectAlloc(
+    allocator: std.mem.Allocator,
+    page_source: []const u8,
+    layouts: []const template.Source,
+    request_target: []const u8,
+    status: std.http.Status,
+) !?[]u8 {
+    for (layouts) |layout| {
+        if (try script.redirectAlloc(allocator, layout.contents, status)) |redirect| {
+            defer allocator.free(redirect.location);
+            return try redirectLocationAlloc(allocator, request_target, redirect.location);
+        }
+    }
+    if (try script.redirectAlloc(allocator, page_source, status)) |redirect| {
+        defer allocator.free(redirect.location);
+        return try redirectLocationAlloc(allocator, request_target, redirect.location);
+    }
+    return null;
+}
+
+/// The `Location` a render-time redirect answers with: an absolute path or a
+/// full url is used as written, anything else is resolved against the
+/// directory of the requested path, the way `goto` resolves it in the browser.
+pub fn redirectLocationAlloc(
+    allocator: std.mem.Allocator,
+    request_target: []const u8,
+    target: []const u8,
+) ![]u8 {
+    if (target.len == 0) return allocator.dupe(u8, "/");
+    if (target[0] == '/' or std.mem.indexOf(u8, target, "://") != null)
+        return allocator.dupe(u8, target);
+
+    const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
+    const path = request_target[0..path_end];
+    const directory = if (std.mem.lastIndexOfScalar(u8, path, '/')) |slash| path[0 .. slash + 1] else "/";
+    return std.fmt.allocPrint(allocator, "{s}{s}", .{ directory, target });
 }
 
 pub fn isReloadRequest(request_target: []const u8) bool {
@@ -600,10 +708,19 @@ pub const Fingerprint = struct {
 /// browser would show is reported instead. That is what keeps an open tab in
 /// step with the server — the hash flips when a file breaks (the tab swaps to
 /// the error view) and flips back the moment it is fixed, with no restart.
-pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?Fingerprint {
+/// `auth_token` is the session cookie of the request that polls: a `+folder`
+/// page only renders for its session, so the poll has to render it exactly as
+/// the tab did. Without it every protected page fingerprints as its 401 view
+/// and the open tab never sees a change.
+pub fn fingerprint(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    request_target: []const u8,
+    auth_token: ?[]const u8,
+) !?Fingerprint {
     const watched = try withoutReloadMarker(allocator, request_target);
     defer allocator.free(watched);
-    const resolved = resolve(io, allocator, watched, null, null) catch |err| {
+    const resolved = resolve(io, allocator, watched, null, auth_token) catch |err| {
         const report = diagnostic.capture(io, err, watched);
         diagnostic.reportOnce(report);
         const body = try diagnostic.errorPageAlloc(io, allocator, report);
@@ -616,7 +733,11 @@ pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []c
         };
     };
     const resolved_page = resolved orelse return null;
-    defer allocator.free(resolved_page.body);
+    defer if (resolved_page.body) |body| allocator.free(body);
+    defer if (resolved_page.redirect) |location| allocator.free(location);
+    // A redirect has no document of its own: hashing the target keeps the poll
+    // stable while the page redirects and flips once the target changes.
+    const body = resolved_page.body orelse resolved_page.redirect.?;
     // The document rendered: anything broken about this path is fixed.
     diagnostic.recovered();
     // A stylesheet that cannot be generated hashes as empty: the client then
@@ -624,7 +745,7 @@ pub fn fingerprint(io: std.Io, allocator: std.mem.Allocator, request_target: []c
     // reports the failure to the terminal.
     const stylesheet = styles.generate(io, allocator) catch "";
     defer allocator.free(stylesheet);
-    return pageAndStylesheetFingerprint(resolved_page.body, stylesheet);
+    return pageAndStylesheetFingerprint(body, stylesheet);
 }
 
 /// The request target with the development poll's `__norsa_reload=1` marker
@@ -685,6 +806,58 @@ fn pageAndStylesheetFingerprint(page: []const u8, stylesheet: []const u8) Finger
         .page = pageHash(page),
         .stylesheet = std.hash.Wyhash.hash(0, stylesheet),
     };
+}
+
+test "a render-time redirect is found before the document is built" {
+    const allocator = std.testing.allocator;
+    const page =
+        \\<norsa:script>
+        \\    if (!norsa.signedIn) { goto("/auth"); }
+        \\    fn leave() { redirect("/away"); }
+        \\    onMount(() => { goto("/later"); });
+        \\    goto("/about/home");
+        \\</norsa:script>
+        \\<p>Hi</p>
+    ;
+    const layouts = [_]template.Source{.{ .path = "src/pages/layout.nsn", .contents = "<slot />" }};
+    const target = (try renderTimeRedirectAlloc(allocator, page, &layouts, "/about?x=1", .ok)) orelse
+        return error.TestUnexpectedResult;
+    defer allocator.free(target);
+    try std.testing.expectEqualStrings("/about/home", target);
+}
+
+test "a 401 error page is answered with a redirect, a 404 page is not" {
+    const allocator = std.testing.allocator;
+    const page =
+        \\<norsa:script>
+        \\    // 401 means the server refused this page for the current session.
+        \\    if (page.status === 401) goto("/auth");
+        \\</norsa:script>
+        \\<h1>{page.status}</h1>
+    ;
+    const layouts = [_]template.Source{};
+
+    const target = (try renderTimeRedirectAlloc(allocator, page, &layouts, "/protected", .unauthorized)) orelse
+        return error.TestUnexpectedResult;
+    defer allocator.free(target);
+    try std.testing.expectEqualStrings("/auth", target);
+
+    try std.testing.expect((try renderTimeRedirectAlloc(allocator, page, &layouts, "/missing", .not_found)) == null);
+}
+
+test "a render-time redirect resolves a relative target against the page" {
+    const allocator = std.testing.allocator;
+    const relative = try redirectLocationAlloc(allocator, "/about/page?x=1", "home");
+    defer allocator.free(relative);
+    try std.testing.expectEqualStrings("/about/home", relative);
+
+    const absolute = try redirectLocationAlloc(allocator, "/about", "/top");
+    defer allocator.free(absolute);
+    try std.testing.expectEqualStrings("/top", absolute);
+
+    const external = try redirectLocationAlloc(allocator, "/about", "https://example.com/x");
+    defer allocator.free(external);
+    try std.testing.expectEqualStrings("https://example.com/x", external);
 }
 
 test "page state carries status, error and the request url" {

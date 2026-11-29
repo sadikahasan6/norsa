@@ -1,7 +1,7 @@
 <norsa:script>
 	const baseline =
 		"flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800";
-	let name = "";
+	type name = default("");
 </norsa:script>
 
 <select name="{name}" class="flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800">

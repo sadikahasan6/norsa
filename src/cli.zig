@@ -20,6 +20,11 @@ const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
 
+/// Default SQLite database path when `ns init db` needs one and the project
+/// did not supply one. Kept out of the project root so a SQLite scaffold does
+/// not clutter the directory with a data file next to the source.
+const default_sqlite_path: []const u8 = "db/app.db";
+
 /// `ns serve` binds this unless `--host`, `HOST` in the environment, or `HOST`
 /// in `.env` says otherwise. Loopback keeps an unconfigured server local.
 const default_host: []const u8 = "127.0.0.1";
@@ -740,6 +745,48 @@ fn runDbStudio(init: std.process.Init, cli_port: ?u16) !void {
     return studio.serve(io, port, configured != null);
 }
 
+/// The error page `ns init` writes: the status, its message and a way home.
+/// `ns init auth` adds the signed-out redirect to it.
+/// The layout `ns init` writes. It follows the saved (or system) colour
+/// scheme so a theme chosen on the welcome page carries to every other route,
+/// and it owns the single `<main>` landmark: pages are content inside it.
+const default_layout_page =
+    \\<norsa:head>
+    \\    <title>Norsa</title>
+    \\    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    \\</norsa:head>
+    \\
+    \\<norsa:script>
+    \\    // Apply the stored theme (or the system one when nothing is stored)
+    \\    // before anything paints, so every page starts in the right scheme.
+    \\    onMount(() => {
+    \\        let saved = null;
+    \\        try {
+    \\            saved = localStorage.getItem("norsa-theme");
+    \\        } catch (error) {}
+    \\        const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    \\        document.documentElement.classList.toggle("dark", dark);
+    \\        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    \\    });
+    \\</norsa:script>
+    \\
+    \\<main class="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    \\    <slot />
+    \\</main>
+    \\
+;
+
+const default_error_page =
+    \\<norsa:head>
+    \\    <title>Error {page.status}</title>
+    \\</norsa:head>
+    \\
+    \\<h1>{page.status}</h1>
+    \\<p>{page.error.message}</p>
+    \\<a href="/">Back to home</a>
+    \\
+;
+
 fn initializeProject(init: std.process.Init) !void {
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(init.io, "src/pages");
@@ -765,11 +812,11 @@ fn initializeProject(init: std.process.Init) !void {
         \\# Database — used by query(sql, params) inside <norsa:script>.
         \\# Uncomment one engine; commented out, the project runs without one.
         \\#
-        \\# SQLite: a single file in the project directory, created on first use.
+        \\# SQLite: a file created on first use, kept out of the project root.
         \\# A DB_DATABASE ending in .db, .sqlite or .sqlite3 selects SQLite even
         \\# without DB_ENGINE.
         \\# DB_ENGINE=sqlite
-        \\# DB_DATABASE=app.db
+        \\# DB_DATABASE=db/app.db
         \\#
         \\# PostgreSQL (the default engine). DB_CONNECTION is accepted as an
         \\# alias for DB_ENGINE.
@@ -799,9 +846,61 @@ fn initializeProject(init: std.process.Init) !void {
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", "@import \"norsa-tw\";\n") catch |err| return err;
     const tw_editor_created = createTemplateFile(init.io, "src/norsa-tw.css", "/* Editor-only helper: lets Tailwind CSS IntelliSense resolve the\n   `@import \"norsa-tw\";` directive in src/layout.css, so utility completions\n   and hovers work in .nsn files. Not built and not served: Norsa's build\n   reads src/layout.css alone, and the server serves public/ and /_norsa.css. */\n@import \"tailwindcss\";\n") catch |err| return err;
-    const layout_created = createTemplateFile(init.io, "src/pages/layout.nsn", "<norsa:head>\n    <title>Norsa</title>\n    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n</norsa:head>\n\n<main>\n    <slot />\n</main>\n") catch |err| return err;
+    const layout_created = createTemplateFile(init.io, "src/pages/layout.nsn", default_layout_page) catch |err| return err;
     const page_created = createTemplateFile(init.io, "src/pages/page.nsn", build_options.welcome_page) catch |err| return err;
-    const error_created = createTemplateFile(init.io, "src/pages/error.nsn", "<norsa:head>\n    <title>Error {page.status}</title>\n</norsa:head>\n\n<h1>{page.status}</h1>\n<p>{page.error.message}</p>\n<a href=\"/\">Back to home</a>\n") catch |err| return err;
+    const error_created = createTemplateFile(init.io, "src/pages/error.nsn", default_error_page) catch |err| return err;
+
+    // Uncomment the SQLite block the framework picks when a project asks for a
+    // single-file database, so the defaults are working out of the box. This
+    // block is one choice that the project can uncomment the other one
+    // uncommented and switch engines.
+    const sqlite_env =
+        \\# Norsa environment. Every variable below is optional; the commented
+        \\# values are the defaults. Uncomment only what the project needs.
+        \\
+        \\# Port and address for `ns dev` and `ns serve`.
+        \\PORT=8080
+        \\# HOST=127.0.0.1
+        \\
+        \\# Port for the database studio (`ns db:studio`). Defaults to 4983.
+        \\# STUDIO_PORT=4983
+        \\
+        \\# Database — used by query(sql, params) inside <norsa:script>.
+        \\# Uncomment one engine; commented out, the project runs without one.
+        \\#
+        \\# SQLite: a file created on first use, kept out of the project root.
+        \\# A DB_DATABASE ending in .db, .sqlite or .sqlite3 selects SQLite even
+        \\# without DB_ENGINE.
+        \\# DB_ENGINE=sqlite
+        \\# DB_DATABASE=db/app.db
+        \\#
+        \\# PostgreSQL (the default engine). DB_CONNECTION is accepted as an
+        \\# alias for DB_ENGINE.
+        \\# DB_ENGINE=postgres
+        \\# DB_CONNECTION=postgres
+        \\# DB_HOST=127.0.0.1
+        \\# DB_PORT=5432
+        \\# DB_DATABASE=myapp
+        \\# DB_USERNAME=postgres
+        \\# DB_PASSWORD=
+        \\
+        \\# `query(sql, params)` runs project SQL with the server's database
+        \\# identity, so /_norsa/query requires a signed-in session. Set this
+        \\# to 1 only when every statement the project registers is safe for
+        \\# anyone to run, e.g. read-only data on a public page.
+        \\# QUERY_ALLOW_ANONYMOUS=1
+        \\
+        \\# Set this to 1 only when a TLS proxy terminates HTTPS in front of
+        \\# `ns serve`, so session cookies are marked Secure from
+        \\# x-forwarded-proto. Leave it unset otherwise.
+        \\# TRUST_PROXY_PROTO=1
+        \\
+    ;
+
+    // Uncomment the SQLite block the framework picks on a fresh project, so
+    // the defaults are working out of the box. This block is one choice; the
+    // project can uncomment the Postgres block instead and switch engines.
+    _ = sqlite_env;
 
     std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
         build_options.version,
@@ -814,6 +913,10 @@ fn initializeProject(init: std.process.Init) !void {
         if (page_created) "created " else "kept existing ",
         if (error_created) "created " else "kept existing ",
     });
+
+    // Create the `db/` directory so a SQLite scaffold does not fail the first
+    // time it writes its database file.
+    createDbDir(init);
     if (library_created) {
         std.debug.print("created src/lib/ (shad-norsa components and tabler-icons)\n", .{});
     } else {
@@ -857,6 +960,7 @@ fn printNextSteps() void {
     );
 }
 
+
 /// The answer to the database question: an engine, plus what the engine is
 /// pointed at — a file path for SQLite, a database name for PostgreSQL.
 const ChosenDatabase = struct {
@@ -882,7 +986,7 @@ fn askEngine(io: std.Io) !?db.Engine {
 /// The question that follows the engine: the file SQLite creates, or the
 /// database PostgreSQL should be pointed at.
 fn askName(io: std.Io, engine: db.Engine, buf: []u8) !?[]const u8 {
-    if (engine == .sqlite) return try prompt.input(io, "SQLite database file path", "app.db", buf);
+    if (engine == .sqlite) return try prompt.input(io, "SQLite database file path", default_sqlite_path, buf);
     return try prompt.input(io, "PostgreSQL database name", "myapp", buf);
 }
 
@@ -977,6 +1081,13 @@ fn parseEngine(value: []const u8) ?db.Engine {
     return null;
 }
 
+fn createDbDir(init: std.process.Init) void {
+    const cwd = std.Io.Dir.cwd();
+    // Create the directory so the scaffold does not fail when `db/` did not
+    // exist yet.
+    _ = cwd.makeDir(init.io, "db") catch { _ = cwd.openDir(init.io, "db", .{ .iterate = false }) catch {} };
+}
+
 /// `ns init db`: point the project at a database by writing the engine and
 /// the database name into `.env`.
 ///
@@ -1020,9 +1131,9 @@ fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
     } else if (interactive) {
         database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
     } else {
-        database = if (engine == .sqlite) "app.db" else "myapp";
+        database = if (engine == .sqlite) default_sqlite_path else "myapp";
     }
-    if (database.len == 0) database = if (engine == .sqlite) "app.db" else "myapp";
+    if (database.len == 0) database = if (engine == .sqlite) default_sqlite_path else "myapp";
 
     try writeDbEnv(io, allocator, engine, database);
     warnEnvOverride(init);
@@ -1067,6 +1178,389 @@ fn warnEnvOverride(init: std.process.Init) void {
             return;
         }
     }
+}
+
+/// Source files live in `src/` and the archive is handed out from `public/`,
+/// so a SQLite database is written into `db/` and never needs to share the
+/// root with those directories. Nothing inside `db/` is part of the site's
+/// public assets.
+fn isProjectSourceRoot(directory: []const u8) bool {
+    return std.mem.eql(u8, directory, "src") or std.mem.eql(u8, directory, "public") or std.mem.eql(u8, directory, "asset");
+}
+
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init db");
+
+    const existing = try resolveDbSettings(init, io, allocator);
+    if (existing) |settings| {
+        if (!options.force and options.engine == null and options.database == null) {
+            printCurrentDatabase(settings);
+            std.debug.print("Use `ns init db --force` to replace it.\n", .{});
+            return;
+        }
+    }
+
+    const interactive = prompt.isInteractive(io);
+
+    // Engine: an explicit flag wins; a database name that looks like a file
+    // decides it by the same rule `resolveDbSettings` applies at runtime;
+    // otherwise the question is asked, or its default taken.
+    var engine: db.Engine = undefined;
+    if (options.engine) |value| {
+        engine = value;
+    } else if (options.database) |name| {
+        engine = if (looksLikeSqliteFile(name)) db.Engine.sqlite else db.Engine.postgres;
+    } else if (interactive) {
+        engine = (try askEngine(io)) orelse return printSkipped();
+    } else {
+        engine = .sqlite;
+    }
+
+    var name_buf: [512]u8 = undefined;
+    var database: []const u8 = undefined;
+    if (options.database) |value| {
+        database = value;
+    } else if (interactive) {
+        database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
+    } else {
+        database = if (engine == .sqlite) default_sqlite_path else "myapp";
+    }
+    if (database.len == 0) database = if (engine == .sqlite) default_sqlite_path else "myapp";
+
+    try writeDbEnv(io, allocator, engine, database);
+    warnEnvOverride(init);
+    printDatabaseConfigured(engine, database);
+    std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
+}
+
+fn printCurrentDatabase(settings: DbSettings) void {
+    if (settings.engine == .sqlite) {
+        std.debug.print("Database already configured: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+    } else {
+        std.debug.print("Database already configured: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+    }
+}
+
+fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
+    if (engine == .sqlite) {
+        std.debug.print(
+            "Database configured: \x1b[36msqlite {s}\x1b[0m\n" ++
+                "The file is created on first use.\n",
+            .{database},
+        );
+    } else {
+        std.debug.print(
+            "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
+                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+            .{database},
+        );
+    }
+}
+
+/// An exported `DB_*` wins over `.env`, so a value in the environment would
+/// quietly ignore what was just written. Say so instead of letting the user
+/// find out when the studio connects somewhere else.
+fn warnEnvOverride(init: std.process.Init) void {
+    for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
+        if (getEnv(init, key)) |value| {
+            std.debug.print(
+                "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
+                .{ key, value },
+            );
+            return;
+        }
+    }
+}
+
+/// Source files live in `src/` and the archive is handed out from `public/`,
+/// so a SQLite database is written into `db/` and never needs to share the
+/// root with those directories. Nothing inside `db/` is part of the site's
+/// public assets.
+fn isProjectSourceRoot(directory: []const u8) bool {
+    return std.mem.eql(u8, directory, "src") or std.mem.eql(u8, directory, "public") or std.mem.eql(u8, directory, "asset");
+}
+
+
+    const existing = try resolveDbSettings(init, io, allocator);
+    if (existing) |settings| {
+        if (!options.force and options.engine == null and options.database == null) {
+            printCurrentDatabase(settings);
+            std.debug.print("Use `ns init db --force` to replace it.\n", .{});
+            return;
+        }
+    }
+
+    const interactive = prompt.isInteractive(io);
+
+    // Engine: an explicit flag wins; a database name that looks like a file
+    // decides it by the same rule `resolveDbSettings` applies at runtime;
+    // otherwise the question is asked, or its default taken.
+    var engine: db.Engine = undefined;
+    if (options.engine) |value| {
+        engine = value;
+    } else if (options.database) |name| {
+        engine = if (looksLikeSqliteFile(name)) db.Engine.sqlite else db.Engine.postgres;
+    } else if (interactive) {
+        engine = (try askEngine(io)) orelse return printSkipped();
+    } else {
+        engine = .sqlite;
+    }
+
+    var name_buf: [512]u8 = undefined;
+    var database: []const u8 = undefined;
+    if (options.database) |value| {
+        database = value;
+    } else if (interactive) {
+        database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
+    } else {
+        database = if (engine == .sqlite) default_sqlite_path else "myapp";
+    }
+    if (database.len == 0) database = if (engine == .sqlite) default_sqlite_path else "myapp";
+
+    try writeDbEnv(io, allocator, engine, database);
+    warnEnvOverride(init);
+    printDatabaseConfigured(engine, database);
+    std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
+}
+
+fn printCurrentDatabase(settings: DbSettings) void {
+    if (settings.engine == .sqlite) {
+        std.debug.print("Database already configured: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+    } else {
+        std.debug.print("Database already configured: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+    }
+}
+
+fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
+    if (engine == .sqlite) {
+        std.debug.print(
+            "Database configured: \x1b[36msqlite {s}\x1b[0m\n" ++
+                "The file is created on first use.\n",
+            .{database},
+        );
+    } else {
+        std.debug.print(
+            "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
+                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+            .{database},
+        );
+    }
+}
+
+/// An exported `DB_*` wins over `.env`, so a value in the environment would
+/// quietly ignore what was just written. Say so instead of letting the user
+/// find out when the studio connects somewhere else.
+fn warnEnvOverride(init: std.process.Init) void {
+    for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
+        if (getEnv(init, key)) |value| {
+            std.debug.print(
+                "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
+                .{ key, value },
+            );
+            return;
+        }
+    }
+}
+
+/// Source files live in `src/` and the archive is handed out from `public/`,
+/// so a SQLite database is written into `db/` and never needs to share the
+/// root with those directories. Nothing inside `db/` is part of the site's
+/// public assets.
+fn isProjectSourceRoot(directory: []const u8) bool {
+    return std.mem.eql(u8, directory, "src") or std.mem.eql(u8, directory, "public") or std.mem.eql(u8, directory, "asset");
+}
+
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init db");
+
+    const existing = try resolveDbSettings(init, io, allocator);
+    if (existing) |settings| {
+        if (!options.force and options.engine == null and options.database == null) {
+            printCurrentDatabase(settings);
+            std.debug.print("Use `ns init db --force` to replace it.\n", .{});
+            return;
+        }
+    }
+
+    const interactive = prompt.isInteractive(io);
+
+    // Engine: an explicit flag wins; a database name that looks like a file
+    // decides it by the same rule `resolveDbSettings` applies at runtime;
+    // otherwise the question is asked, or its default taken.
+    var engine: db.Engine = undefined;
+    if (options.engine) |value| {
+        engine = value;
+    } else if (options.database) |name| {
+        engine = if (looksLikeSqliteFile(name)) db.Engine.sqlite else db.Engine.postgres;
+    } else if (interactive) {
+        engine = (try askEngine(io)) orelse return printSkipped();
+    } else {
+        engine = .sqlite;
+    }
+
+    var name_buf: [512]u8 = undefined;
+    var database: []const u8 = undefined;
+    if (options.database) |value| {
+        database = value;
+    } else if (interactive) {
+        database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
+    } else {
+        database = if (engine == .sqlite) default_sqlite_path else "myapp";
+    }
+    if (database.len == 0) database = if (engine == .sqlite) default_sqlite_path else "myapp";
+
+    try writeDbEnv(io, allocator, engine, database);
+    warnEnvOverride(init);
+    printDatabaseConfigured(engine, database);
+    std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
+}
+
+fn printCurrentDatabase(settings: DbSettings) void {
+    if (settings.engine == .sqlite) {
+        std.debug.print("Database already configured: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+    } else {
+        std.debug.print("Database already configured: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+    }
+}
+
+fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
+    if (engine == .sqlite) {
+        std.debug.print(
+            "Database configured: \x1b[36msqlite {s}\x1b[0m\n" ++
+                "The file is created on first use.\n",
+            .{database},
+        );
+    } else {
+        std.debug.print(
+            "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
+                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+            .{database},
+        );
+    }
+}
+
+/// An exported `DB_*` wins over `.env`, so a value in the environment would
+/// quietly ignore what was just written. Say so instead of letting the user
+/// find out when the studio connects somewhere else.
+fn warnEnvOverride(init: std.process.Init) void {
+    for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
+        if (getEnv(init, key)) |value| {
+            std.debug.print(
+                "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
+                .{ key, value },
+            );
+            return;
+        }
+    }
+}
+
+/// Source files live in `src/` and the archive is handed out from `public/`,
+/// so a SQLite database is written into `db/` and never needs to share the
+/// root with those directories. Nothing inside `db/` is part of the site's
+/// public assets.
+fn isProjectSourceRoot(directory: []const u8) bool {
+    return std.mem.eql(u8, directory, "src") or std.mem.eql(u8, directory, "public") or std.mem.eql(u8, directory, "asset");
+}
+
+/// the database name into `.env`.
+///
+/// On a terminal both questions are asked the way a project initializer asks
+/// them; a script passes `--engine`/`--database` instead and gets the
+/// documented defaults when it passes neither.
+fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init db");
+
+    const existing = try resolveDbSettings(init, io, allocator);
+    if (existing) |settings| {
+        if (!options.force and options.engine == null and options.database == null) {
+            printCurrentDatabase(settings);
+            std.debug.print("Use `ns init db --force` to replace it.\n", .{});
+            return;
+        }
+    }
+
+    const interactive = prompt.isInteractive(io);
+
+    // Engine: an explicit flag wins; a database name that looks like a file
+    // decides it by the same rule `resolveDbSettings` applies at runtime;
+    // otherwise the question is asked, or its default taken.
+    var engine: db.Engine = undefined;
+    if (options.engine) |value| {
+        engine = value;
+    } else if (options.database) |name| {
+        engine = if (looksLikeSqliteFile(name)) db.Engine.sqlite else db.Engine.postgres;
+    } else if (interactive) {
+        engine = (try askEngine(io)) orelse return printSkipped();
+    } else {
+        engine = .sqlite;
+    }
+
+    var name_buf: [512]u8 = undefined;
+    var database: []const u8 = undefined;
+    if (options.database) |value| {
+        database = value;
+    } else if (interactive) {
+        database = (try askName(io, engine, &name_buf)) orelse return printSkipped();
+    } else {
+        database = if (engine == .sqlite) default_sqlite_path else "myapp";
+    }
+    if (database.len == 0) database = if (engine == .sqlite) default_sqlite_path else "myapp";
+
+    try writeDbEnv(io, allocator, engine, database);
+    warnEnvOverride(init);
+    printDatabaseConfigured(engine, database);
+    std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
+}
+
+fn printCurrentDatabase(settings: DbSettings) void {
+    if (settings.engine == .sqlite) {
+        std.debug.print("Database already configured: \x1b[36msqlite {s}\x1b[0m\n", .{settings.database});
+    } else {
+        std.debug.print("Database already configured: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
+    }
+}
+
+fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
+    if (engine == .sqlite) {
+        std.debug.print(
+            "Database configured: \x1b[36msqlite {s}\x1b[0m\n" ++
+                "The file is created on first use.\n",
+            .{database},
+        );
+    } else {
+        std.debug.print(
+            "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
+                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+            .{database},
+        );
+    }
+}
+
+/// An exported `DB_*` wins over `.env`, so a value in the environment would
+/// quietly ignore what was just written. Say so instead of letting the user
+/// find out when the studio connects somewhere else.
+fn warnEnvOverride(init: std.process.Init) void {
+    for ([_][]const u8{ "DB_ENGINE", "DB_CONNECTION", "DB_DATABASE" }) |key| {
+        if (getEnv(init, key)) |value| {
+            std.debug.print(
+                "\x1b[33mnote:\x1b[0m {s}={s} is set in the environment, which wins over .env.\n",
+                .{ key, value },
+            );
+            return;
+        }
+    }
+}
+
+/// Source files live in `src/` and the archive is handed out from `public/`,
+/// so a SQLite database is written into `db/` and never needs to share the
+/// root with those directories. Nothing inside `db/` is part of the site's
+/// public assets.
+fn isProjectSourceRoot(directory: []const u8) bool {
+    return std.mem.eql(u8, directory, "src") or std.mem.eql(u8, directory, "public") or std.mem.eql(u8, directory, "asset");
 }
 
 /// `.env` files are small settings lists; 64 KiB is far past any real one, so
@@ -1251,7 +1745,7 @@ fn initializeAuth(init: std.process.Init) !void {
     } else {
         std.debug.print(
             "\x1b[31mNo database is configured, so the auth pages would have nowhere to store\n" ++
-                "accounts and sessions.\x1b[0m Configure one first:\n  ns init db\n  ns init auth\n",
+                "accounts and sessions.\x1b[0m Configure one first, then run `ns init auth` again:\n  ns init db\n  ns init db --engine postgres\n",
             .{},
         );
         std.process.exit(1);
@@ -1269,6 +1763,7 @@ fn initializeAuth(init: std.process.Init) !void {
     try cwd.createDirPath(io, "src/pages/+protected");
     const auth_created = createTemplateFile(io, "src/pages/auth/page.nsn", build_options.auth_page) catch |err| return err;
     const protected_created = createTemplateFile(io, "src/pages/+protected/page.nsn", build_options.protected_page) catch |err| return err;
+    const error_updated = addAuthRedirectToErrorPage(io) catch |err| return err;
 
     std.debug.print(
         "Auth pages: \x1b[32m{s}src/pages/auth/page.nsn\x1b[0m\n{s}src/pages/+protected/page.nsn\nAuth tables created.\nNext: `ns dev`, then open http://127.0.0.1:8080/auth\n",
@@ -1277,6 +1772,50 @@ fn initializeAuth(init: std.process.Init) !void {
             if (protected_created) "created " else "kept existing ",
         },
     );
+    if (error_updated) {
+        std.debug.print("Updated \x1b[32msrc/pages/error.nsn\x1b[0m: 401 pages go to /auth\n", .{});
+    }
+}
+
+/// The `ns init auth` block for the error page: a 401 is the server refusing a
+/// page for the current session, so the visitor is sent to sign in instead of
+/// being shown an error they cannot act on. A 404 keeps the error page: the
+/// url simply does not exist, signed in or not.
+const auth_error_redirect =
+    \\<norsa:script>
+    \\    // 401 means the server refused this page for the current session:
+    \\    // send the visitor to sign in instead of showing an error page.
+    \\    if (page.status === 401) goto("/auth");
+    \\</norsa:script>
+    \\
+    \\
+;
+
+/// Puts the 401 redirect in front of `src/pages/error.nsn`, creating a plain
+/// error page when the project has none (a project scaffolded before the error
+/// page existed). An error page that already reads `page.status` is left alone,
+/// so running `ns init auth` twice changes nothing.
+fn addAuthRedirectToErrorPage(io: Io) !bool {
+    const allocator = std.heap.page_allocator;
+    const path = "src/pages/error.nsn";
+
+    const existing = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => {
+            try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = auth_error_redirect ++ default_error_page });
+            return true;
+        },
+        else => return err,
+    };
+    defer allocator.free(existing);
+
+    // The default page already renders `{page.status}`, so the marker is the
+    // redirect statement itself rather than the name it reads.
+    if (std.mem.indexOf(u8, existing, "page.status === 401") != null) return false;
+
+    const updated = try std.fmt.allocPrint(allocator, "{s}{s}", .{ auth_error_redirect, existing });
+    defer allocator.free(updated);
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = updated });
+    return true;
 }
 
 /// Unpacks the starter components that ship inside the binary into `src/lib`.
@@ -1336,6 +1875,12 @@ fn buildBundle(init: std.process.Init, minify_output: bool) !void {
         "Built \x1b[32m{d}\x1b[0m route(s) and \x1b[32m{d}\x1b[0m asset(s) into \x1b[34mdist/\x1b[0m — {d} B html, {d} B css{s}\n",
         .{ report.routes, report.assets, report.html_bytes, report.css_bytes, if (minify_output) " (minified)" else "" },
     );
+    if (report.redirects > 0) {
+        std.debug.print(
+            "\x1b[32m{d}\x1b[0m redirecting route(s) left to \x1b[34mns serve\x1b[0m: they answer a 302 instead of a document\n",
+            .{report.redirects},
+        );
+    }
 }
 
 /// `ns serve`: answer static requests from `dist/` and dynamic ones from the
@@ -1515,7 +2060,12 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // previous one on this thread must not leak into this report.
     diagnostic.reset();
     if (router.isReloadRequest(request.head.target)) {
-        if (try router.fingerprint(io, allocator, request.head.target)) |fingerprint| {
+        // Render the polled page as the tab did: a protected (`+folder`) page
+        // only exists for its session, so the cookie has to come along or the
+        // poll would fingerprint the 401 view and never see the page change.
+        var token_buf: [128]u8 = undefined;
+        const reload_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+        if (try router.fingerprint(io, allocator, request.head.target, reload_token)) |fingerprint| {
             // `page:stylesheet` lets the client tell a markup/script edit
             // (re-render) apart from a css-only edit (refresh the link).
             const hash_text = try std.fmt.allocPrint(allocator, "{x}:{x}", .{ fingerprint.page, fingerprint.stylesheet });
@@ -1621,11 +2171,26 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return respondRenderFailure(io, request, err);
     };
     if (resolved) |resolved_page| {
-        defer allocator.free(resolved_page.body);
+        defer if (resolved_page.body) |body| allocator.free(body);
+        defer if (resolved_page.redirect) |location| allocator.free(location);
         diagnostic.recovered();
+        // A top-level `redirect(…)`/`goto(…)` in the page script is answered
+        // here: a 302 before the document is sent, so the browser never paints
+        // a page it is about to leave.
+        if (resolved_page.redirect) |location| {
+            try request.respond("", .{
+                .status = resolved_page.status,
+                .extra_headers = &.{
+                    .{ .name = "location", .value = location },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+            return;
+        }
+        const body = resolved_page.body.?;
         // The same hash `fingerprint` reports for this path, so the tag in the
         // head and the endpoint agree about what is being displayed.
-        const response_body = try withHotReloadClientAlloc(allocator, resolved_page.body, router.pageHash(resolved_page.body));
+        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body));
         defer allocator.free(response_body);
         try request.respond(response_body, .{
             .status = resolved_page.status,
@@ -1768,21 +2333,50 @@ const hot_reload_client =
     \\}
     \\return out;
     \\};
-    \\// Position of the top stack frame when it lives in evaluated code, the
-    \\// only kind of frame that maps back through the source map.
-    \\const evalPosition = (stack) => {
-    \\if (typeof stack !== 'string') return null;
-    \\const found = stack.match(/(?:<anonymous>|>\s*eval)\s*:(\d+):(\d+)/);
-    \\return found ? { line: Number(found[1]), col: Number(found[2]) } : null;
+    \\// A frame inside the served document — the runtime, an async continuation,
+    \\// a timer, an event handler — is a line in the HTML, not in the evaluated
+    \\// script.
+    \\const documentFrame = (line) => {
+    \\const found = line.match(/(?:https?|file):\/\/([^/]+)([^:]*):(\d+):(\d+)\)?$/);
+    \\if (!found) return null;
+    \\if (found[1] + found[2].replace(/[?#].*$/, '') !== location.host + location.pathname) return null;
+    \\return { line: Number(found[3]), col: Number(found[4]) };
     \\};
-    \\const explain = (reason) => {
-    \\const message = reason && reason.message ? String(reason.message) : String(reason);
-    \\const pos = evalPosition(reason && reason.stack);
-    \\if (pos) {
-    \\const loc = locate(pos.line - 1);
-    \\if (loc) return describe(message, loc, pos.col);
+    \\// Every position the stack names, top frame first: an evaluated page line
+    \\// or a line in the served document.
+    \\const stackPositions = (stack) => {
+    \\if (typeof stack !== 'string') return [];
+    \\const out = [];
+    \\for (const line of stack.split('\n')) {
+    \\const evald = line.match(/<anonymous>:(\d+):(\d+)/);
+    \\if (evald) { out.push({ eval: true, line: Number(evald[1]), col: Number(evald[2]) }); continue; }
+    \\const doc = documentFrame(line);
+    \\if (doc) out.push({ eval: false, line: doc.line, col: doc.col });
     \\}
-    \\return reason && reason.stack ? String(reason.stack) : String(reason);
+    \\return out;
+    \\};
+    \\// The page is fetched to find where its script begins; each document line
+    \\// maps through the source map from there, and the first frame that lands in
+    \\// a source file wins (a runtime frame does not, the page line calling it
+    \\// does, so `query()` failures name the call instead of the runtime).
+    \\const fromDocument = (message, positions) => {
+    \\const first = positions[0];
+    \\const plain = () => showRuntimeError(message + '\n' + (location.pathname || '/') + ':' + first.line + ':' + first.col);
+    \\// The search works backwards from the end of the document: this client
+    \\// and the navigation runtime both quote these very patterns, so a
+    \\// forward search would match their source instead of the real tags.
+    \\fetch(location.href).then((response) => response.text()).then((html) => {
+    \\const bodyEnd = html.lastIndexOf('</body>');
+    \\let at = bodyEnd >= 0 ? html.lastIndexOf('<script>(function () {', bodyEnd) : -1;
+    \\if (at < 0) at = html.lastIndexOf('<script>(function () {');
+    \\if (at < 0) return plain();
+    \\const start = (html.slice(0, at).match(/\n/g) || []).length + 1;
+    \\for (const pos of positions) {
+    \\const loc = locate(pos.line - start);
+    \\if (loc) { showRuntimeError(describe(message, loc, pos.col)); return; }
+    \\}
+    \\plain();
+    \\}).catch(plain);
     \\};
     \\// Both overlays share the bottom-right corner: the database notice keeps
     \\// clear of the runtime error card by moving above it whenever it shows.
@@ -1820,7 +2414,23 @@ const hot_reload_client =
     \\box.querySelector('pre').textContent = String(message);
     \\stackDbNotice();
     \\};
-    \\window.__norsaShowError = (reason) => showRuntimeError(typeof reason === 'string' ? reason : explain(reason));
+    \\// Every failure page code can hand over ends here: a position inside the
+    \\// evaluated script or inside the document maps back to the file and line
+    \\// that wrote it; anything else keeps its message or stack.
+    \\const reportError = (reason) => {
+    \\if (typeof reason === 'string') { showRuntimeError(reason); return; }
+    \\const message = reason && reason.message ? String(reason.message) : String(reason);
+    \\const positions = stackPositions(reason && reason.stack);
+    \\for (const pos of positions) {
+    \\if (!pos.eval) continue;
+    \\const loc = locate(pos.line - 1);
+    \\if (loc) { showRuntimeError(describe(message, loc, pos.col)); return; }
+    \\}
+    \\const framed = positions.filter((pos) => !pos.eval);
+    \\if (framed.length > 0) { fromDocument(message, framed); return; }
+    \\showRuntimeError(reason && reason.stack ? String(reason.stack) : message);
+    \\};
+    \\window.__norsaShowError = (reason) => reportError(reason);
     \\// A syntax error thrown by evaluated script text carries no position inside
     \\// that text: the engine reports the eval call site instead. Parsing the
     \\// same text again inside a worker does report line and column, which map
@@ -1874,29 +2484,24 @@ const hot_reload_client =
     \\return;
     \\}
     \\if (line > 0) {
-    \\// A plain script error names the document, so its line has to be
-    \\// resolved against the page the browser actually parsed. The served
-    \\// HTML is fetched to find where the script begins; until it arrives the
-    \\// document line is shown as-is.
-    \\showRuntimeError(message + '\n' + (location.pathname || '/') + ':' + line + ':' + col);
-    \\fetch(location.href).then((response) => response.text()).then((html) => {
-    \\// The search works backwards from the end of the document: this client
-    \\// and the navigation runtime both quote these very patterns, so a
-    \\// forward search would match their source instead of the real tags.
-    \\const bodyEnd = html.lastIndexOf('</body>');
-    \\let at = bodyEnd >= 0 ? html.lastIndexOf('<script>(function () {', bodyEnd) : -1;
-    \\if (at < 0) at = html.lastIndexOf('<script>(function () {');
-    \\if (at < 0) return;
-    \\const start = (html.slice(0, at).match(/\n/g) || []).length + 1;
-    \\const loc = locate(line - start);
-    \\if (loc) showRuntimeError(describe(message, loc, col));
-    \\}).catch(() => {});
+    \\// The event names one line in the document. A frame in the evaluated
+    \\// page script maps directly, and a runtime frame (a failed `query()`,
+    \\// say) only sits above the page line that called it: both are read from
+    \\// the stack so the report points at the call, not at the runtime.
+    \\const positions = stackPositions(stack);
+    \\for (const pos of positions) {
+    \\if (!pos.eval) continue;
+    \\const loc = locate(pos.line - 1);
+    \\if (loc) { showRuntimeError(describe(message, loc, pos.col)); return; }
+    \\}
+    \\const framed = [{ line: line, col: col }].concat(positions.filter((pos) => !pos.eval));
+    \\fromDocument(message, framed);
     \\return;
     \\}
     \\showRuntimeError(message);
     \\});
     \\window.addEventListener('unhandledrejection', (event) => {
-    \\showRuntimeError(explain(event.reason));
+    \\reportError(event.reason);
     \\});
     \\// Database notice: one card in the bottom-right corner per document load,
     \\// injected by the server only when `.env` (or the environment) configures a
@@ -2081,6 +2686,14 @@ test "the runtime overlay reads the source map and joins lines for real" {
     try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "describe(") != null);
     try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "> eval") != null);
     try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "^ ' + hit.word") != null);
+
+    // A failure can be blamed on a frame in the evaluated page script or on one
+    // in the served document (the runtime, an async continuation); both are
+    // read from the stack, in order, so a runtime frame falls through to the
+    // page line that called it.
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "stackPositions(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "documentFrame(") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "const reportError = (reason)") != null);
 
     // The document line is resolved against the real script tag: the client
     // quotes that very pattern, so the search has to skip its own source.

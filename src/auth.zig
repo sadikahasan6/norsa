@@ -15,8 +15,9 @@
 //!   * `POST /_norsa/auth/signout`                            → 303
 //!   * `GET  /_norsa/auth/me`                                 → session JSON
 //!
-//! Failures come back as a 303 to `/auth?error=<url-encoded message>` so the
-//! auth page can show the reason without any client-side plumbing.
+//! Failures come back as a 303 to `/auth?mode=<form>&error=<url-encoded
+//! message>` so the auth page can show the reason on the tab that failed,
+//! without any client-side plumbing.
 
 const std = @import("std");
 const db = @import("db.zig");
@@ -423,7 +424,12 @@ pub fn handle(
 
     const opened = result catch |err| {
         const message = errorMessage(err);
-        const location = try std.fmt.allocPrint(allocator, "/auth?error={s}", .{try urlEncodeAlloc(allocator, message)});
+        // The form that failed is named too, so the auth page can open on the
+        // tab the visitor was using instead of always showing signup.
+        const mode = if (std.mem.eql(u8, action, "signup")) "signup" else "signin";
+        const encoded = try urlEncodeAlloc(allocator, message);
+        defer allocator.free(encoded);
+        const location = try std.fmt.allocPrint(allocator, "/auth?mode={s}&error={s}", .{ mode, encoded });
         defer allocator.free(location);
         try request.respond("", .{ .status = .see_other, .extra_headers = &.{
             .{ .name = "location", .value = location },

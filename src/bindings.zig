@@ -168,7 +168,13 @@ pub const runtime_js =
     \\const mountQueue = [];
     \\let mountsRun = false;
     \\const runMount = (fn) => {
-    \\try { fn(); } catch (err) { if (typeof console !== 'undefined') console.error(err); }
+    \\try { fn(); } catch (err) {
+    \\// A mount callback that throws is a page error like any other: the
+    \\// development overlay names the file and line, production only has the
+    \\// console. The queue keeps draining so the other callbacks still run.
+    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') { window.__norsaShowError(err); return; }
+    \\if (typeof console !== 'undefined') console.error(err);
+    \\}
     \\};
     \\const onMount = (target) => {
     \\const add = (fn) => {
@@ -257,16 +263,39 @@ pub const runtime_js =
     \\// on the url resolved against the page (so relative targets work too).
     \\// When the navigation runtime is present the target url is swapped in
     \\// client-side; otherwise (or for other origins) the browser navigates.
-    \\const __n_navigate = (target, replace) => {
+    \\//
+    \\// A second argument holds how long to wait first, in milliseconds:
+    \\// `goto('/done', 2000)` or `redirect('/done', { delay: 2000 })` lets the
+    \\// page stay on screen ("saving…", "signed out") before it leaves. A call
+    \\// with a delay is always the browser's: the server only answers a plain
+    \\// one-argument call, so a delayed redirect still renders the page first.
+    \\let nav_timer = 0;
+    \\const __n_delay = (options) => {
+    \\if (typeof options === 'number') return options > 0 ? options : 0;
+    \\if (!options || typeof options !== 'object') return 0;
+    \\const wait = options.delay !== undefined ? options.delay : options.after;
+    \\return typeof wait === 'number' && wait > 0 ? wait : 0;
+    \\};
+    \\const __n_navigate = (target, replace, options) => {
     \\if (target === null || target === undefined || typeof location === 'undefined') return;
     \\let url;
     \\try { url = new URL(String(target), location.href); } catch (err) { return; }
+    \\const wait = __n_delay(options);
+    \\// The newest navigation is the one that happens: a queued delay is
+    \\// dropped when another goto/redirect takes over, so a page cannot be sent
+    \\// to two places at once.
+    \\if (nav_timer) { clearTimeout(nav_timer); nav_timer = 0; }
+    \\const run = () => {
+    \\nav_timer = 0;
     \\const client = typeof window !== 'undefined' && window.Norsa ? window.Norsa.nav : null;
     \\if (typeof client === 'function') { client(url.href, replace === true); return; }
     \\if (replace) location.replace(url.href); else location.assign(url.href);
     \\};
-    \\const __n_goto = (target) => __n_navigate(target, false);
-    \\const __n_redirect = (target) => __n_navigate(target, true);
+    \\if (wait > 0) { nav_timer = setTimeout(run, wait); return; }
+    \\run();
+    \\};
+    \\const __n_goto = (target, options) => __n_navigate(target, false, options);
+    \\const __n_redirect = (target, options) => __n_navigate(target, true, options);
     \\// Registered on the global object instead of the enclosing scope so a page
     \\// declaring its own `redirect` variable never breaks the whole script.
     \\if (typeof globalThis !== 'undefined') {
@@ -1399,9 +1428,19 @@ test "runtime registers the redirect and goto navigation helpers" {
     // and only falls back to a full browser navigation without it
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "window.Norsa.nav") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "typeof client === 'function'") != null);
+    // a delayed call keeps the page on screen first: the second argument is a
+    // number of milliseconds or `{ delay: ms }`, and only the browser can wait
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "const __n_goto = (target, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "const __n_redirect = (target, options)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "options.delay") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "nav_timer = setTimeout(run, wait)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "clearTimeout(nav_timer)") != null);
 }
 
 test "runtime queues onMount callbacks until the page mounts" {
+    // A callback that throws is handed to the development overlay, which names
+    // the file and line; without one it only reaches the console.
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__norsaShowError") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.onMount = __n.onMount") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "onMount: onMount,") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "mount: drainMounts,") != null);

@@ -1,7 +1,9 @@
 <norsa:script>
-	const baseline = "relative overflow-auto";
+	const baseline = "relative overflow-hidden";
 </norsa:script>
 
-<div class="relative overflow-auto">
-	<slot />
+<div class="relative overflow-hidden">
+	<div class="size-full overflow-auto rounded-[inherit] [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] dark:[scrollbar-color:#334155_transparent]">
+		<slot />
+	</div>
 </div>

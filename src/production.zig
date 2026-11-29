@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const router = @import("router.zig");
+const script = @import("script.zig");
 const styles = @import("styles.zig");
 const diagnostic = @import("diagnostic.zig");
 const navigation = @import("navigation.zig");
@@ -19,7 +20,11 @@ const request_body = @import("body.zig");
 pub const Route = struct {
     path: []const u8,
     status: std.http.Status,
-    body: []const u8,
+    /// The document, or null when `redirect` answered the route instead.
+    body: ?[]u8 = null,
+    /// A target the page redirects to at render time. `ns build` leaves such a
+    /// route out of `dist/` so `ns serve` can answer the 302 per request.
+    redirect: ?[]u8 = null,
 };
 
 /// Render one request target the way production would serve it, or null when no
@@ -34,10 +39,16 @@ pub fn renderRoute(
     diagnostic.reset();
     const resolved = try router.resolve(io, allocator, target, null, null);
     const page = resolved orelse return null;
+    defer if (page.body) |body| allocator.free(body);
 
     diagnostic.recovered();
-    const body = try productionDocumentAlloc(allocator, page.body, page.status);
-    allocator.free(page.body);
+    if (page.redirect) |location| {
+        // A build has no response to send a header from: the route stays out of
+        // `dist/` and `ns serve` renders it per request, where the 302 can be
+        // answered instead of writing a page that only flickers away.
+        return .{ .path = target, .status = page.status, .redirect = try allocator.dupe(u8, location) };
+    }
+    const body = try productionDocumentAlloc(allocator, page.body.?, page.status);
     return .{ .path = target, .status = page.status, .body = body };
 }
 
@@ -66,30 +77,32 @@ pub fn renderIndex(
     defer allocator.free(page);
 
     diagnostic.beginDocument(page_path);
+    // The root page can redirect too, and it must not be written as a document
+    // either: `ns serve` answers the 302 from the project sources.
+    if (try script.redirectAlloc(allocator, page, .ok)) |redirect| {
+        defer allocator.free(redirect.location);
+        return .{
+            .path = "/",
+            .status = .found,
+            .redirect = try router.redirectLocationAlloc(allocator, "/", redirect.location),
+        };
+    }
+
     const resolved = try template.composeDocumentAlloc(io, allocator, index, null, page);
     defer allocator.free(resolved);
 
     diagnostic.recovered();
     const body = try productionDocumentAlloc(allocator, resolved, .ok);
-    defer allocator.free(body);
     return .{ .path = "/", .status = .ok, .body = body };
 }
 
-/// Render the compiled error page Norsa would show for a missing route, so
-/// `ns serve` can answer 404s from a real document.
+/// Render the compiled error page Norsa would show for a missing route, so a
+/// host serving `dist/` alone can answer 404s with a filled-in document (the
+/// page state and layout are baked in, exactly as a request would render it).
 pub fn renderErrorPage(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
-    const error_source = std.Io.Dir.cwd().readFileAlloc(io, "src/pages/error.nsn", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-        error.FileNotFound => return error.ErrorPageNotFound,
-        else => return err,
-    };
-    defer allocator.free(error_source);
-
     diagnostic.reset();
-    diagnostic.beginDocument("src/pages/error.nsn");
-    const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(10 * 1024 * 1024)) catch return error.ErrorPageNotFound;
-    defer allocator.free(index);
-
-    const resolved = try template.composeDocumentAlloc(io, allocator, index, null, error_source);
+    const resolved = (try router.errorDocumentAlloc(io, allocator, .not_found, "/404")) orelse
+        return error.ErrorPageNotFound;
     defer allocator.free(resolved);
 
     diagnostic.recovered();
@@ -121,6 +134,9 @@ pub const BuildReport = struct {
     assets: usize = 0,
     html_bytes: usize = 0,
     css_bytes: usize = 0,
+    /// Routes whose page redirects at render time. They have no document, so
+    /// `ns serve` answers them from the project sources.
+    redirects: usize = 0,
 };
 
 /// `ns build`: render every static route into `dist/`, minify it, generate the
@@ -161,9 +177,20 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
 
     var report = BuildReport{};
     for (targets.items) |target| {
-        const rendered = (try renderRoute(io, allocator, target)) orelse continue;
-        defer allocator.free(rendered.body);
-        const document = try finalizeAlloc(allocator, rendered.body, options.minify_output);
+        const rendered = (renderRoute(io, allocator, target) catch |err| {
+            // The build stops here: print the route and the source line before
+            // the error leaves, so the CLI can stay a one-line status.
+            reportBuildFailure(io, allocator, err, target);
+            return err;
+        }) orelse continue;
+        defer if (rendered.body) |body| allocator.free(body);
+        defer if (rendered.redirect) |location| allocator.free(location);
+        if (rendered.redirect != null) {
+            // Nothing to write: `ns serve` answers the 302 from the sources.
+            report.redirects += 1;
+            continue;
+        }
+        const document = try finalizeAlloc(allocator, rendered.body.?, options.minify_output);
         errdefer allocator.free(document);
         const path = try distPathAlloc(allocator, target);
         defer allocator.free(path);
@@ -176,7 +203,10 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     // The 404 document `ns serve` falls back to for anything not built.
     const error_page = renderErrorPage(io, allocator) catch |err| switch (err) {
         error.ErrorPageNotFound => try allocator.dupe(u8, "<!DOCTYPE html><title>Not Found</title><h1>404</h1>"),
-        else => return err,
+        else => {
+            reportBuildFailure(io, allocator, err, "/404");
+            return err;
+        },
     };
     defer allocator.free(error_page);
     const not_found = try finalizeAlloc(allocator, error_page, options.minify_output);
@@ -239,6 +269,16 @@ fn writeDistFile(io: std.Io, path: []const u8, contents: []const u8) !void {
     const cwd = std.Io.Dir.cwd();
     if (std.fs.path.dirname(path)) |directory| try cwd.createDirPath(io, directory);
     try cwd.writeFile(io, .{ .sub_path = path, .data = contents });
+}
+
+/// Prints the report for a route `ns build` could not render: the same block
+/// the development server writes, so a failing build can be fixed from its
+/// output alone instead of a bare Zig error name.
+fn reportBuildFailure(io: std.Io, allocator: std.mem.Allocator, err: anyerror, target: []const u8) void {
+    const report = diagnostic.capture(io, err, target);
+    const text = diagnostic.formatReportAlloc(allocator, report) catch return;
+    defer allocator.free(text);
+    std.debug.print("{s}\n", .{text});
 }
 
 /// The production form of one document: the development source map removed,
@@ -817,10 +857,22 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         try respondAsset(request, context.not_found);
         return;
     };
-    defer allocator.free(page.body);
+    defer if (page.body) |body| allocator.free(body);
+    defer if (page.redirect) |location| allocator.free(location);
 
     diagnostic.recovered();
-    const document = try productionDocumentAlloc(allocator, page.body, page.status);
+    if (page.redirect) |location| {
+        try request.respond("", .{
+            .status = page.status,
+            .extra_headers = &.{
+                .{ .name = "location", .value = location },
+                .{ .name = "cache-control", .value = "no-store" },
+                .{ .name = "x-content-type-options", .value = "nosniff" },
+            },
+        });
+        return;
+    }
+    const document = try productionDocumentAlloc(allocator, page.body.?, page.status);
     defer allocator.free(document);
     const minified = try finalizeAlloc(allocator, document, true);
     defer allocator.free(minified);

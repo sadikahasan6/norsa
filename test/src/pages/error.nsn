@@ -1,3 +1,9 @@
+<norsa:script>
+    // 401 means the server refused this page for the current session:
+    // send the visitor to sign in instead of showing an error page.
+    if (page.status === 401) goto("/auth");
+</norsa:script>
+
 <norsa:head>
     <title>Error {page.status}</title>
 </norsa:head>

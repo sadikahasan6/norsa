@@ -176,14 +176,16 @@ const KEYWORDS = {
       "- Paths resolve against the current page, so a relative target works too.",
       "- Same-origin pages are swapped in place by the navigation runtime; other origins fall back to a normal browser navigation.",
       "- Use `redirect(url)` when the current page should not stay in the history.",
+      "- A top-level `goto('/x')` is answered by the server with a 302 before any markup. Add a delay — `goto('/x', 2000)` or `goto('/x', { delay: 2000 })` — to run in the browser after the page has loaded instead.",
     ].join("\n"),
   },
   redirect: {
     insert: "redirect('${1:/path}')$0",
     doc: [
-      "**`redirect(url)`** — navigates to another page, replacing the current history entry",
+      "**`redirect(url, options?)`** — navigates to another page, replacing the current history entry",
       "",
       "- Same navigation as `goto(url)`, but pressing Back returns to the page before the current one instead of to the page that redirected.",
+      "- A top-level `redirect('/x')` is answered by the server with a 302 before any markup. Add a delay — `redirect('/x', 2000)` or `redirect('/x', { delay: 2000 })` — to keep the page on screen for that long and navigate from the browser.",
       "- Handy in an `onMount` callback for a page that should never be shown again.",
     ].join("\n"),
   },

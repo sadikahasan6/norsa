@@ -1,5 +1,6 @@
 <norsa:script>
 	const baseline = "px-4";
+	type open = default("false");
 </norsa:script>
 
 <div class="px-4">

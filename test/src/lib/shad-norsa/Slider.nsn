@@ -1,9 +1,9 @@
 <norsa:script>
 	const baseline = "w-full";
-	let name = "";
-	let min = "0";
-	let max = "100";
-	let value = "50";
+	type name = default("");
+	type min = default("0");
+	type max = default("100");
+	type value = default("50");
 </norsa:script>
 
 <input type="range" name="{name}" min="{min}" max="{max}" value="{value}" class="h-2 w-full cursor-pointer accent-slate-900 dark:accent-slate-50" />

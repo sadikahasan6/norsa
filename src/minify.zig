@@ -537,14 +537,27 @@ fn appendText(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []con
     }
 
     var i: usize = 0;
+    // Whether this text node has emitted a non-space character yet, so the run
+    // that opens it can be told apart from the ones inside it.
+    var wrote_text = false;
     while (i < text.len) {
         if (isSpace(text[i])) {
             while (i < text.len and isSpace(text[i])) i += 1;
-            const next = if (i < text.len) text[i] else 0;
-            if (next != 0 and next != '<') try out.append(allocator, ' ');
+            // A run that opens or closes the text node borders a tag: it is
+            // visible only when that neighbour is inline. `Hello, {name}` keeps
+            // its space; `<p> hi </p>` loses both, since neither shows.
+            const visible = if (i >= text.len)
+                next_tag.len > 0 and !isBlock(next_tag)
+            else if (!wrote_text)
+                prev_tag.len > 0 and !isBlock(prev_tag)
+            else
+                true;
+            if (visible and out.items.len > 0 and out.items[out.items.len - 1] != ' ')
+                try out.append(allocator, ' ');
             continue;
         }
         try out.append(allocator, text[i]);
+        wrote_text = true;
         i += 1;
     }
 }
@@ -720,6 +733,24 @@ test "html drops the whitespace between block tags and keeps it between inline o
     const out = try html(allocator, src);
     defer allocator.free(out);
     try std.testing.expectEqualStrings("<div><p>a</p></div><strong>x</strong> <span>y</span>", out);
+}
+
+test "html keeps the space between a word and the inline tag that follows" {
+    const allocator = std.testing.allocator;
+    // A text node ends where the next tag begins, so the run it closes borders
+    // that tag: before an inline element the space is part of the sentence.
+    const binding = try html(allocator, "<h1>Hello, <span data-n-t=\"t1\">Name</span></h1>");
+    defer allocator.free(binding);
+    try std.testing.expectEqualStrings("<h1>Hello, <span data-n-t=\"t1\">Name</span></h1>", binding);
+
+    const code = try html(allocator, "<p>Run <code>ns dev</code> and open</p>");
+    defer allocator.free(code);
+    try std.testing.expectEqualStrings("<p>Run <code>ns dev</code> and open</p>", code);
+
+    // A block neighbour still loses it, and so does the edge of a block.
+    const block = try html(allocator, "<p>Hi </p><div>x</div><p> a </p>");
+    defer allocator.free(block);
+    try std.testing.expectEqualStrings("<p>Hi</p><div>x</div><p>a</p>", block);
 }
 
 test "html keeps preformatted text and drops comments" {

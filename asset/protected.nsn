@@ -24,19 +24,45 @@
     <title>Protected</title>
 </norsa:head>
 
-<main class="p-8">
-    {#if norsa.signedIn}
-    <h1 class="text-4xl">Hello, {norsa.user.name}</h1>
-    <p class="mt-2 text-gray-700">
-        Signed in as @{norsa.user.username} (user #{norsa.user.id}).
-    </p>
-    <form method="POST" action="/_norsa/auth/signout" class="mt-6">
-        <button type="submit" class="border px-4 py-2">Sign out</button>
-    </form>
-    {:else}
-    <h1 class="text-4xl">401 Unauthorized</h1>
-    <p class="mt-2 text-gray-700">
-        <a class="text-blue-600" href="/auth">Sign in</a> to view this page.
-    </p>
-    {/if}
-</main>
+<div class="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-4 py-10">
+    <div class="w-full">
+        {#if norsa.signedIn}
+        <div class="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div class="flex items-center gap-4">
+                <div class="flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-lg font-semibold text-white dark:bg-slate-100 dark:text-slate-900">
+                    {norsa.user.name.slice(0, 1).toUpperCase()}
+                </div>
+                <div class="min-w-0">
+                    <h1 class="truncate text-2xl font-semibold tracking-tight">Hello, {norsa.user.name}</h1>
+                    <p class="truncate text-sm text-slate-600 dark:text-slate-400">
+                        @{norsa.user.username} · user #{norsa.user.id}
+                    </p>
+                </div>
+            </div>
+
+            <div class="mt-6 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-800 dark:bg-slate-950">
+                <p class="font-medium">You're on a protected route.</p>
+                <p class="mt-1 text-slate-600 dark:text-slate-400">
+                    The server checked your session cookie before rendering this page.
+                </p>
+            </div>
+
+            <form method="POST" action="/_norsa/auth/signout" class="mt-6">
+                <button type="submit" class="inline-flex h-10 w-full items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800">
+                    Sign out
+                </button>
+            </form>
+        </div>
+        {:else}
+        <div class="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <h1 class="text-2xl font-semibold tracking-tight">401 Unauthorized</h1>
+            <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                You need to sign in to view this page.
+            </p>
+            <a href="/auth" class="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                Sign in
+            </a>
+        </div>
+        {/if}
+    </div>
+</div>

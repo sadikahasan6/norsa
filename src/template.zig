@@ -179,9 +179,11 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     var component_segments: std.ArrayList(ScriptSeg) = .empty;
     defer freeSegments(allocator, &component_segments);
     var component_id: usize = 0;
-    // An empty file name leaves whatever the caller (the router) already
-    // recorded: compose is handed page contents, not their path.
-    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, "", 0, &component_scripts, &component_segments, &component_id);
+    // The page is expanded against its own file, not whatever file the caller
+    // last recorded: the router names `src/index.html` before it hands the
+    // document over for binding attribution, and a component tag that cannot
+    // be found has to be reported at the page that wrote it.
+    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id);
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
     defer allocator.free(page_parts.body);
@@ -1753,6 +1755,28 @@ test "component close matching handles nested same-name components" {
     const closing = (try matchingComponentClose(std.testing.allocator, source, outer)) orelse return error.TestUnexpectedResult;
     try std.testing.expectEqualStrings("<Button>inner</Button>outer", source[outer.end..closing.start]);
     try std.testing.expectEqual(source.len, closing.end);
+}
+
+test "a missing component is reported at the tag that names it" {
+    const allocator = std.testing.allocator;
+    // The router names the document it is about to compose before this call;
+    // a component tag that cannot be matched still belongs to the page file.
+    diagnostic.beginDocument("src/pages/missing/page.nsn");
+    defer diagnostic.reset();
+
+    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
+    const page = "<h1>missing</h1>\n<Nope />\n";
+    if (composeDocumentAlloc(std.testing.io, allocator, index, null, page)) |document| {
+        allocator.free(document);
+        return error.TestUnexpectedResult;
+    } else |err| {
+        try std.testing.expectEqual(error.ComponentNotFound, err);
+    }
+
+    const report = diagnostic.capture(std.testing.io, error.ComponentNotFound, "/missing");
+    try std.testing.expectEqualStrings("src/pages/missing/page.nsn", report.file());
+    try std.testing.expectEqual(@as(usize, 2), report.where.line);
+    try std.testing.expectEqual(@as(usize, 1), report.where.col);
 }
 
 test "nsnsrc picks a component location and is stripped from the markup" {

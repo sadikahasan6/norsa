@@ -1,9 +1,9 @@
 <norsa:script>
 	const baseline = "space-y-4";
-	const method = "POST";
-	const action = "";
+	type method = default("POST");
+	type action = default("");
 </norsa:script>
 
-<form method="POST" action="" class="space-y-4">
+<form method="{method}" action="{action}" class="space-y-4">
 	<slot />
 </form>

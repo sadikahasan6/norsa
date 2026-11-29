@@ -119,7 +119,7 @@ SQLite uses a single file and needs no server:
 
 ```sh
 DB_ENGINE=sqlite
-DB_DATABASE=app.db
+DB_DATABASE=db/app.db
 ```
 
 The file is created on first use. A `DB_DATABASE` ending in `.db`, `.sqlite` or
@@ -134,7 +134,7 @@ key (the engine has no SQL-level `rowid`). Until a database is configured,
 Configure a database from the CLI with:
 
 ```sh
-ns init db                         # SQLite in app.db
+ns init db                         # SQLite in db/app.db
 ns init db --database myapp.db     # custom SQLite file
 ns init db --engine postgres       # use PostgreSQL + existing DB_* settings
 ns init db --force                 # replace an existing DB_* choice
