@@ -8,6 +8,6 @@
 	type active = activeStyles.default("false");
 </norsa:script>
 
-<button type="button" class="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 {active}">
+<button type="button" data-tabs-trigger data-active="{active ? 'true' : 'false'}" role="tab" aria-selected="{active ? 'true' : 'false'}" class="inline-flex items-center justify-center whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 {active}">
 	<slot />
 </button>

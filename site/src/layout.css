@@ -1,1 +1,83 @@
 @import "norsa-tw";
+
+/* Thin, theme-aware scrollbars for the docs and all scroll containers. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.dark,
+.dark * {
+  scrollbar-color: #475569 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 9999px;
+  background-color: #cbd5e1;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+.dark::-webkit-scrollbar-thumb,
+.dark *::-webkit-scrollbar-thumb {
+  background-color: #475569;
+}
+
+.dark::-webkit-scrollbar-thumb:hover,
+.dark *::-webkit-scrollbar-thumb:hover {
+  background-color: #64748b;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.components-sidebar {
+  max-height: calc(100vh - 7rem);
+}
+
+.preview-tab {
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #64748b;
+  transition: background-color 150ms, color 150ms;
+}
+
+.preview-tab:hover {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.preview-tab-active {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.dark .preview-tab {
+  color: #94a3b8;
+}
+
+.dark .preview-tab:hover {
+  background-color: #1e293b;
+  color: #ffffff;
+}
+
+.dark .preview-tab-active {
+  background-color: #1e293b;
+  color: #ffffff;
+}

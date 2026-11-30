@@ -13,11 +13,12 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-STACKS = ["norsa", "axum", "sveltekit", "django", "zig-native"]
+STACKS = ["norsa", "axum", "ziex", "sveltekit", "django", "zig-native"]
 LABELS = {
     "norsa": "Norsa (production)",
     "axum": "Axum (Rust)",
-    "sveltekit": "SvelteKit (Node)",
+    "ziex": "Ziex (Zig)",
+    "sveltekit": "SvelteKit (Bun)",
     "django": "Django (gunicorn)",
     "zig-native": "Native Zig",
 }
@@ -72,10 +73,14 @@ def environment(bench: Path) -> dict:
             "axum": "0.8.9",
             "node": command("node", "--version"),
             "npm": command("npm", "--version"),
+            "bun": command("bun", "--version"),
+            "adapter_bun": package_version(
+                bench / "apps/sveltekit/node_modules/@sveltejs/adapter-bun/package.json"),
             "sveltekit": package_version(
                 bench / "apps/sveltekit/node_modules/@sveltejs/kit/package.json"),
             "svelte": package_version(
                 bench / "apps/sveltekit/node_modules/svelte/package.json"),
+            "ziex": "0.1.0",
             "python": command("python3", "--version"),
             "django": command(str(bench / "apps/django/.venv/bin/python"),
                               "-c", "import django;print(django.get_version())"),
@@ -88,7 +93,8 @@ def environment(bench: Path) -> dict:
         "commands": {
             "norsa": "zig build && (cd benchmarks/apps/norsa && ../../../zig-out/bin/ns build --binary && ./norsa-server --host 127.0.0.1 --port 9100)",
             "axum": "cd benchmarks/apps/axum && cargo build --release && ./target/release/norsa-bench-axum 9101",
-            "sveltekit": "cd benchmarks/apps/sveltekit && npm install && npm run build && NODE_ENV=production PORT=9102 node build",
+            "ziex": "cd benchmarks/apps/ziex && zig build -Doptimize=ReleaseFast && PORT=9105 ./zig-out/bin/ziex_app",
+            "sveltekit": "cd benchmarks/apps/sveltekit && bun install --frozen-lockfile && bun run --bun build && BUN_ENV=production PORT=9102 bun ./build",
             "django": "cd benchmarks/apps/django && uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -r requirements.txt && .venv/bin/gunicorn --bind 127.0.0.1:9103 --workers 2 --threads 4 bench.wsgi:application",
             "zig-native": "cd benchmarks/apps/zig-native && zig build-exe main.zig -O ReleaseFast -femit-bin=zig-native-server && ./zig-native-server --port 9104",
         },
@@ -133,7 +139,7 @@ def main() -> int:
     env = data["environment"]
     versions = env["versions"]
     md: list[str] = []
-    md.append("# Real benchmark results — Norsa vs Axum, SvelteKit, Django, native Zig")
+    md.append("# Real benchmark results — Norsa vs Axum, Ziex, SvelteKit (Bun), Django, native Zig")
     md.append("")
     sample = next((c for s in STACKS for c in data["results"][s].values()), {})
     md.append(
@@ -148,7 +154,8 @@ def main() -> int:
     md.append("")
     md.append("Versions: " + ", ".join([
         f"Zig {versions['zig']}", versions["rustc"], "axum 0.8.9",
-        f"Node {versions['node']}", f"SvelteKit {versions['sveltekit']}",
+        f"Ziex {versions['ziex']}", f"Bun {versions['bun']}",
+        f"adapter-bun {versions['adapter_bun']}", f"SvelteKit {versions['sveltekit']}",
         versions["python"], f"Django {versions['django']}",
         "gunicorn " + (re.search(r"(\d+\.\d+\.\d+)", versions["gunicorn"]).group(1)
                        if re.search(r"(\d+\.\d+\.\d+)", versions["gunicorn"]) else "unknown"),
@@ -202,16 +209,16 @@ def main() -> int:
     md.append(
         "Each stack serves the exact same response bytes (fixture SHA-256 values are in `results.json`), "
         "so response size cannot explain the differences. The HTML payloads are ~9 KB because Norsa's "
-        "production renderer injects its client runtime; the other four stacks serve the captured "
+        "production renderer injects its client runtime; the other five stacks serve the captured "
         "Norsa output verbatim. `/user/123` exercises a real dynamic route on every stack: "
         "Norsa renders it from page sources on the first anonymous GET and then reuses the cached "
-        "document, while the other four stacks render on every request. "
+        "document, while the other five stacks render on every request. "
         "`/query?n=42` computes n×n at request time on all stacks except Norsa, whose standalone "
         "server can only serve an extensionless `public/query` file — the JSON there is precomputed "
         "for the fixed benchmark input and served with `application/octet-stream`, which every "
         "other stack deliberately matches so headers are identical too. "
         "The Python client uses 8 keep-alive connections; framework concurrency models differ "
-        "(Norsa/native Zig: thread per connection; Axum/SvelteKit: async runtime; "
+        "(Norsa/Ziex/native Zig: thread per connection; Axum/SvelteKit: async runtime; "
         "Django: 2 gunicorn workers × 4 threads). Treat these as end-to-end microbenchmarks of "
         "the default production setups on one small machine, not as absolute capacity figures."
     )

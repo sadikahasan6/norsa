@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "start": "node build"
+    "start": "bun ./build"
   },
   "devDependencies": {
-    "@sveltejs/adapter-node": "^6.0.6",
+    "@sveltejs/adapter-bun": "^1.0.0",
     "@sveltejs/kit": "^3.4.1",
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
     "svelte": "^5.59.2",

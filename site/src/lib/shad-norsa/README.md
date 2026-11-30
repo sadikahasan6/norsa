@@ -11,8 +11,10 @@ follows Norsa's rules strictly:
 - Styling uses Tailwind utility classes with `dark:` variants, mirroring the
   existing `src/lib/shad-norsa/Button.nsn`.
 - Children are passed through `<slot />`.
-- No client-side JavaScript: components are server-rendered and use Norsa
-  directives (`{#if}`, `{#each}`, `urlMatch()`) for state.
+- Presentational components are server-rendered and use Norsa directives
+  (`{#if}`, `{#each}`, `urlMatch()`); interactive components enhance their
+  markup in `onMount` (Calendar, Switch, Resizable, Toggle, AccordionItem,
+  TabsList, InputOTP and Command).
 
 ## Usage
 

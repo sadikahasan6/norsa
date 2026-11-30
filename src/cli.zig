@@ -122,6 +122,8 @@ fn parseDevPortArgs(args: []const []const u8) !?u16 {
 const ServeArgs = struct {
     port: ?u16 = null,
     host: ?[]const u8 = null,
+    /// `ns serve --static`: serve the self-contained `dist-static/` build.
+    static_site: bool = false,
 };
 
 fn parseServeArgs(args: []const []const u8) !ServeArgs {
@@ -153,6 +155,11 @@ fn parseServeArgs(args: []const []const u8) !ServeArgs {
         if (std.mem.startsWith(u8, argument, "--host=")) {
             if (parsed.host != null) return error.DuplicateHostOption;
             parsed.host = try hostArg(argument["--host=".len..]);
+            continue;
+        }
+
+        if (std.mem.eql(u8, argument, "--static")) {
+            parsed.static_site = true;
             continue;
         }
 
@@ -485,6 +492,7 @@ fn printBuildHelp() !void {
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  --no-minify   Keep the rendered HTML and CSS unminified\n" ++
             "  --binary      Also write a standalone production server (no Zig needed)\n" ++
+            "  --static      Write a static site to dist-static/ (no server needed)\n" ++
             "  --help, -h    Show help for the build command\n",
         .{},
     );
@@ -493,12 +501,14 @@ fn printBuildHelp() !void {
 fn printServeHelp() !void {
     std.debug.print(
         "\x1b[32mServe the production bundle from dist/.\x1b[0m\n" ++
-            "Usage: ns serve [--port <port>] [--host <address>]\n" ++
+            "Usage: ns serve [--port <port>] [--host <address>] [--static]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
             "      --host    IP address to listen on (overrides HOST in .env or the\n" ++
             "                environment). Defaults to 127.0.0.1; use 0.0.0.0 or :: to\n" ++
             "                accept connections from outside this host, e.g. in a container.\n" ++
+            "      --static  Serve dist-static/ without dynamic rendering. If only a\n" ++
+            "                static build exists, plain `ns serve` uses it automatically.\n" ++
             "  --help, -h    Show help for the serve command\n" ++
             "\x1b[34mEnvironment:\x1b[0m\n" ++
             "  HOST=0.0.0.0          Address to bind, as an IP literal. Default 127.0.0.1.\n" ++
@@ -623,6 +633,7 @@ pub fn run(init: std.process.Init) !void {
     if (std.mem.eql(u8, first_arg, "build")) {
         var minify_output = true;
         var standalone_binary = false;
+        var static_site = false;
         while (args_it.next()) |argument| {
             if (std.mem.eql(u8, argument, "--no-minify")) {
                 minify_output = false;
@@ -632,11 +643,19 @@ pub fn run(init: std.process.Init) !void {
                 standalone_binary = true;
                 continue;
             }
+            if (std.mem.eql(u8, argument, "--static")) {
+                static_site = true;
+                continue;
+            }
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printBuildHelp();
-            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary]\n", .{argument});
+            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary] [--static]\n", .{argument});
             std.process.exit(2);
         }
-        try buildBundle(init, minify_output);
+        if (standalone_binary and static_site) {
+            std.debug.print("\x1b[31m--binary cannot be combined with --static: a static site needs no server.\x1b[0m\n", .{});
+            std.process.exit(2);
+        }
+        try buildBundle(init, minify_output, static_site);
         if (standalone_binary) try writeStandaloneBinary(init.io);
         return;
     }
@@ -658,7 +677,7 @@ pub fn run(init: std.process.Init) !void {
             }
             std.process.exit(2);
         };
-        return serveBundle(init, serve_options.port, serve_options.host);
+        return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site);
     }
     if (std.mem.eql(u8, first_arg, "db:studio")) {
         var studio_args: std.ArrayList([]const u8) = .empty;
@@ -752,6 +771,58 @@ fn runDbStudio(init: std.process.Init, cli_port: ?u16) !void {
 
     return studio.serve(io, port, configured != null);
 }
+
+/// The stylesheet `ns init` writes. Thin, theme-aware scrollbars match the
+/// components without hard-coding a colour scheme into every component.
+const default_layout_css =
+    \\@import "norsa-tw";
+    \\
+    \\/* Thin, theme-aware scrollbars for every scroll container. */
+    \\* {
+    \\  scrollbar-width: thin;
+    \\  scrollbar-color: #cbd5e1 transparent;
+    \\}
+    \\
+    \\.dark,
+    \\.dark * {
+    \\  scrollbar-color: #475569 transparent;
+    \\}
+    \\
+    \\*::-webkit-scrollbar {
+    \\  width: 8px;
+    \\  height: 8px;
+    \\}
+    \\
+    \\*::-webkit-scrollbar-track {
+    \\  background: transparent;
+    \\}
+    \\
+    \\*::-webkit-scrollbar-thumb {
+    \\  border: 2px solid transparent;
+    \\  border-radius: 9999px;
+    \\  background-color: #cbd5e1;
+    \\  background-clip: content-box;
+    \\}
+    \\
+    \\*::-webkit-scrollbar-thumb:hover {
+    \\  background-color: #94a3b8;
+    \\}
+    \\
+    \\.dark::-webkit-scrollbar-thumb,
+    \\.dark *::-webkit-scrollbar-thumb {
+    \\  background-color: #475569;
+    \\}
+    \\
+    \\.dark::-webkit-scrollbar-thumb:hover,
+    \\.dark *::-webkit-scrollbar-thumb:hover {
+    \\  background-color: #64748b;
+    \\}
+    \\
+    \\*::-webkit-scrollbar-corner {
+    \\  background: transparent;
+    \\}
+    \\
+;
 
 /// The error page `ns init` writes: the status, its message and a way home.
 /// `ns init auth` adds the signed-out redirect to it.
@@ -893,7 +964,7 @@ fn initializeProject(init: std.process.Init) !void {
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
-    const stylesheet_created = createTemplateFile(init.io, "src/layout.css", "@import \"norsa-tw\";\n") catch |err| return err;
+    const stylesheet_created = createTemplateFile(init.io, "src/layout.css", default_layout_css) catch |err| return err;
     const tw_editor_created = createTemplateFile(init.io, "src/norsa-tw.css", "/* Editor-only helper: lets Tailwind CSS IntelliSense resolve the\n   `@import \"norsa-tw\";` directive in src/layout.css, so utility completions\n   and hovers work in .nsn files. Not built and not served: Norsa's build\n   reads src/layout.css alone, and the server serves public/ and /_norsa.css. */\n@import \"tailwindcss\";\n") catch |err| return err;
     const layout_created = createTemplateFile(init.io, "src/pages/layout.nsn", default_layout_page) catch |err| return err;
     const page_created = createTemplateFile(init.io, "src/pages/page.nsn", build_options.welcome_page) catch |err| return err;
@@ -1530,8 +1601,15 @@ fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
 }
 
 /// `ns build`: render the project into `dist/` and report what was written.
-fn buildBundle(init: std.process.Init, minify_output: bool) !void {
-    const report = production.build(init.io, std.heap.page_allocator, .{ .minify_output = minify_output }) catch |err| switch (err) {
+/// `--static` writes the same documents, all public files and no server-only
+/// routes into `dist-static/`.
+fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool) !void {
+    const output_dir = if (static_site) "dist-static" else "dist";
+    const report = production.build(init.io, std.heap.page_allocator, .{
+        .minify_output = minify_output,
+        .static_site = static_site,
+        .output_dir = output_dir,
+    }) catch |err| switch (err) {
         error.NoPages => {
             std.debug.print("\x1b[31mNo src/pages directory to build. Run ns build from a project root.\x1b[0m\n", .{});
             std.process.exit(1);
@@ -1546,14 +1624,27 @@ fn buildBundle(init: std.process.Init, minify_output: bool) !void {
     // process manager sets. The file still configures the port for this CLI,
     // exactly as it does for `ns dev`.
     std.debug.print(
-        "Built \x1b[32m{d}\x1b[0m route(s) and \x1b[32m{d}\x1b[0m asset(s) into \x1b[34mdist/\x1b[0m — {d} B html, {d} B css{s}\n",
-        .{ report.routes, report.assets, report.html_bytes, report.css_bytes, if (minify_output) " (minified)" else "" },
+        "Built \x1b[32m{d}\x1b[0m route(s) and \x1b[32m{d}\x1b[0m asset(s) into \x1b[34m{s}/\x1b[0m — {d} B html, {d} B css{s}{s}\n",
+        .{ report.routes, report.assets, output_dir, report.html_bytes, report.css_bytes, if (minify_output) " (minified)" else "", if (static_site) " (static site)" else "" },
     );
-    if (report.redirects > 0) {
+    if (static_site and report.dynamic_routes > 0) {
         std.debug.print(
-            "\x1b[32m{d}\x1b[0m redirecting route(s) left to \x1b[34mns serve\x1b[0m: they answer a 302 instead of a document\n",
-            .{report.redirects},
+            "\x1b[33m{d}\x1b[0m dynamic/protected route(s) skipped: a static site has no server to resolve them\n",
+            .{report.dynamic_routes},
         );
+    }
+    if (report.redirects > 0) {
+        if (static_site) {
+            std.debug.print(
+                "\x1b[33m{d}\x1b[0m redirecting route(s) left out of the static build: a redirect needs a server\n",
+                .{report.redirects},
+            );
+        } else {
+            std.debug.print(
+                "\x1b[32m{d}\x1b[0m redirecting route(s) left to \x1b[34mns serve\x1b[0m: they answer a 302 instead of a document\n",
+                .{report.redirects},
+            );
+        }
     }
 }
 
@@ -1579,11 +1670,22 @@ fn writeStandaloneBinary(io: std.Io) !void {
 
 /// `ns serve`: answer static requests from `dist/` and dynamic ones from the
 /// project sources, with the database the same `.env` configures for `ns dev`.
-fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
+fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, static_site: bool) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
     const host = try resolveHost(init, io, cli_host);
+
+    // `--static` is explicit; without it, a project that has only a static
+    // build is served statically. This keeps `ns build --static && ns serve`
+    // working while leaving the normal `dist/` behaviour unchanged.
+    var dist_dir: []const u8 = if (static_site) "dist-static" else "dist";
+    var dynamic = !static_site;
+    if (!static_site and !bundleExists(io, "dist") and bundleExists(io, "dist-static")) {
+        dist_dir = "dist-static";
+        dynamic = false;
+        std.debug.print("Serving the static build in \x1b[34mdist-static/\x1b[0m.\n", .{});
+    }
     const configured_db = try resolveDbSettings(init, io, allocator);
     const settings = configured_db orelse defaultDbSettings();
     applyDbSettings(io, settings) catch |err| {
@@ -1612,16 +1714,24 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !v
     }
 
     production.serve(io, allocator, host, port, .{
+        .dist_dir = dist_dir,
+        .dynamic = dynamic,
         .trust_proxy_proto = trust_proxy_proto,
         .allow_anonymous_queries = allow_anonymous_queries,
     }) catch |err| switch (err) {
         error.NoDistBundle => {
-            std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
+            std.debug.print("\x1b[31mNo {s}/ bundle found. Run ns build{s} first.\x1b[0m\n", .{ dist_dir, if (static_site) " --static" else "" });
             std.process.exit(1);
         },
         error.AddressInUse => reportPortInUse(port, port_owner.find(io, std.heap.page_allocator, port) catch null),
         else => return err,
     };
+}
+
+fn bundleExists(io: std.Io, path: []const u8) bool {
+    var dir = std.Io.Dir.cwd().openDir(io, path, .{}) catch return false;
+    dir.close(io);
+    return true;
 }
 
 /// Names the process holding `port` (when it can be read) and stops the CLI.
@@ -2421,6 +2531,10 @@ test "serve host and port accept long and equals forms" {
     const none = try parseServeArgs(&.{});
     try std.testing.expectEqual(@as(?u16, null), none.port);
     try std.testing.expect(none.host == null);
+    try std.testing.expect(!none.static_site);
+
+    const static = try parseServeArgs(&.{"--static"});
+    try std.testing.expect(static.static_site);
 }
 
 test "serve rejects malformed host options" {

@@ -1,5 +1,6 @@
 <norsa:script>
 	const baseline = "relative h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800";
+	type value = default("0");
 </norsa:script>
 
 <div class="relative h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">

@@ -30,6 +30,7 @@ PORT_axum=9101
 PORT_sveltekit=9102
 PORT_django=9103
 PORT_zig_native=9104
+PORT_ziex=9105
 
 PIDS=()
 stop_all() {
@@ -67,16 +68,17 @@ build_all() {
   fi
   (cd "$APPS/norsa" && "$ROOT/zig-out/bin/ns" build --binary)
 
-  for app in axum sveltekit django zig-native; do
+  for app in axum sveltekit django zig-native ziex; do
     mkdir -p "$APPS/$app/fixtures"
     cp "$FIX/index.html" "$FIX/user-123.html" "$APPS/$app/fixtures/"
   done
 
   (cd "$APPS/axum" && cargo build --release)
   (cd "$APPS/zig-native" && zig build-exe main.zig -O ReleaseFast -femit-bin=zig-native-server)
+  (cd "$APPS/ziex" && zig build -Doptimize=ReleaseFast)
 
-  (cd "$APPS/sveltekit" && [[ -d node_modules ]] && npm ci --no-audit --no-fund || npm install --no-audit --no-fund)
-  (cd "$APPS/sveltekit" && npm run build)
+  (cd "$APPS/sveltekit" && bun install --frozen-lockfile)
+  (cd "$APPS/sveltekit" && bun run --bun build)
 
   if [[ ! -x "$APPS/django/.venv/bin/gunicorn" ]]; then
     if have_cmd uv; then
@@ -91,7 +93,7 @@ build_all() {
 
 start_all() {
   echo "== Checking ports =="
-  for port in "$PORT_norsa" "$PORT_axum" "$PORT_sveltekit" "$PORT_django" "$PORT_zig_native"; do
+  for port in "$PORT_norsa" "$PORT_axum" "$PORT_sveltekit" "$PORT_django" "$PORT_zig_native" "$PORT_ziex"; do
     if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1',$port))==0 else 1)"; then
       echo "ERROR: port $port is already in use; stop the existing server first" >&2
       exit 1
@@ -104,24 +106,27 @@ start_all() {
     >/tmp/norsa-bench-norsa.log 2>&1 & PIDS+=($!)
   (cd "$APPS/axum" && exec ./target/release/norsa-bench-axum "$PORT_axum") \
     >/tmp/norsa-bench-axum.log 2>&1 & PIDS+=($!)
-  (cd "$APPS/sveltekit" && export NODE_ENV=production PORT="$PORT_sveltekit" && exec node build) \
+  (cd "$APPS/sveltekit" && export BUN_ENV=production PORT="$PORT_sveltekit" && exec bun ./build) \
     >/tmp/norsa-bench-sveltekit.log 2>&1 & PIDS+=($!)
   (cd "$APPS/django" && exec .venv/bin/gunicorn --bind 127.0.0.1:"$PORT_django" \
     --workers 2 --threads 4 bench.wsgi:application) \
     >/tmp/norsa-bench-django.log 2>&1 & PIDS+=($!)
   (cd "$APPS/zig-native" && exec ./zig-native-server --port "$PORT_zig_native") \
     >/tmp/norsa-bench-zig-native.log 2>&1 & PIDS+=($!)
+  (cd "$APPS/ziex" && export PORT="$PORT_ziex" && exec ./zig-out/bin/ziex_app) \
+    >/tmp/norsa-bench-ziex.log 2>&1 & PIDS+=($!)
 
   wait_port "$PORT_norsa" norsa
   wait_port "$PORT_axum" axum
   wait_port "$PORT_sveltekit" sveltekit
   wait_port "$PORT_django" django
   wait_port "$PORT_zig_native" zig-native
+  wait_port "$PORT_ziex" ziex
 }
 
 verify_and_measure() {
   echo "== Verifying and measuring =="
-  for name in norsa axum sveltekit django zig-native; do
+  for name in norsa axum ziex sveltekit django zig-native; do
     port_var="PORT_${name//-/_}"
     port="${!port_var}"
     echo "-- $name on $port --"

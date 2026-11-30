@@ -1,5 +1,6 @@
 <norsa:script>
 	const baseline = "";
+	type open = default("false");
 </norsa:script>
 
 {#if open}

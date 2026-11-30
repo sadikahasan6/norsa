@@ -26,6 +26,7 @@
 
 	type variant = variants.default("default");
 	type size = sizes.default("default");
+	type href = default("");
 </norsa:script>
 
 {#if href}

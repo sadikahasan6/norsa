@@ -1,6 +1,9 @@
 <norsa:script>
 	const baseline =
 		"relative flex size-8 shrink-0 overflow-hidden rounded-full";
+	type src = default("");
+	type alt = default("");
+	type fallback = default("");
 </norsa:script>
 
 {#if src}

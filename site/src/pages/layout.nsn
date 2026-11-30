@@ -44,7 +44,7 @@
             <a href="/" class="flex items-center gap-2.5">
                 <img src="/favicon.svg" alt="Norsa" class="h-8 w-8" />
                 <span class="text-lg font-semibold tracking-tight">Norsa</span>
-                <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">v0.0.2</span>
+                <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">v0.0.5</span>
             </a>
 
             <nav class="ml-auto hidden items-center gap-1 text-sm text-slate-600 md:flex dark:text-slate-400">
@@ -82,6 +82,7 @@
             </div>
             <div class="flex items-center gap-5">
                 <a href="/docs" class="hover:text-slate-900 dark:hover:text-white">Docs</a>
+                <a href="/components" class="hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a href="/benchmarks" class="hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hover:text-slate-900 dark:hover:text-white">Codeberg</a>
             </div>

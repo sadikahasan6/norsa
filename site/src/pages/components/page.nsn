@@ -1,132 +1,99 @@
 <norsa:head>
-    <title>shad-norsa components — Norsa</title>
+    <title>Components — shad-norsa — Norsa</title>
+    <meta name="description" content="Browse all 64 shad-norsa components: previews, usage, examples, and API references." />
 </norsa:head>
 
-<section class="mx-auto max-w-6xl px-6 py-20">
+<nav class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
+    <a href="/docs" class="transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
+    <span class="text-slate-300 dark:text-slate-700">/</span>
+    <span class="text-slate-900 dark:text-white">Components</span>
+</nav>
 
-<Badge variant="secondary">Component gallery</Badge>
-<h1 class="mt-4 text-4xl font-bold tracking-tight">shad-norsa, in living color</h1>
-<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
-    64 server-rendered components ship with <code class="font-mono">ns init</code>. Every example below is the real component from <code class="font-mono">src/lib/shad-norsa/</code> — no imports, no client bundle, no registry to install.
-</p>
-
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Buttons</h2>
-<p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Six variants, seven sizes, and an optional <code class="font-mono">href</code> that renders an anchor.</p>
-<div class="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-    <Button>Default</Button>
-    <Button variant="secondary">Secondary</Button>
-    <Button variant="outline">Outline</Button>
-    <Button variant="ghost">Ghost</Button>
-    <Button variant="destructive">Destructive</Button>
-    <Button variant="link">Link</Button>
-    <Separator orientation="vertical" class="h-8" />
-    <Button size="xs">xs</Button>
-    <Button size="sm">sm</Button>
-    <Button size="lg">lg</Button>
-    <Button size="icon" aria-label="Heart">♥</Button>
+<div class="mt-6 flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0">
+        <h1 class="text-4xl font-bold tracking-tight">Components</h1>
+        <p class="mt-3 text-lg leading-7 text-slate-600 dark:text-slate-400">Here you can find all 64 components available in shad-norsa. Each page includes a live preview, installation and usage code, and an API reference.</p>
+    </div>
+    <button type="button" data-copy-page class="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">Copy Page</button>
 </div>
-<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs leading-6 dark:border-slate-800 dark:bg-slate-900"><code>&lt;Button variant="outline"&gt;Outline&lt;/Button&gt;
-&lt;Button size="lg" href="/docs"&gt;Get started&lt;/Button&gt;</code></pre>
 
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Badges & alerts</h2>
-<div class="mt-5 grid gap-5 md:grid-cols-2">
-    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div class="flex flex-wrap gap-2">
-            <Badge>Default</Badge>
-            <Badge variant="secondary">Secondary</Badge>
-            <Badge variant="outline">Outline</Badge>
-            <Badge variant="destructive">Destructive</Badge>
+<div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
+    <div class="min-w-0">
+        <h2 id="all-components" class="scroll-mt-24 text-2xl font-semibold tracking-tight">All Components</h2>
+        <nav class="mt-4 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+<a href="/components/accordion" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Accordion</a>
+<a href="/components/accordion-item" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AccordionItem</a>
+<a href="/components/alert" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Alert</a>
+<a href="/components/alert-description" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDescription</a>
+<a href="/components/alert-dialog" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDialog</a>
+<a href="/components/alert-title" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertTitle</a>
+<a href="/components/aspect-ratio" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AspectRatio</a>
+<a href="/components/avatar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Avatar</a>
+<a href="/components/badge" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Badge</a>
+<a href="/components/breadcrumb" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Breadcrumb</a>
+<a href="/components/button" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Button</a>
+<a href="/components/button-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ButtonGroup</a>
+<a href="/components/calendar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Calendar</a>
+<a href="/components/card" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Card</a>
+<a href="/components/card-content" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardContent</a>
+<a href="/components/card-description" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardDescription</a>
+<a href="/components/card-footer" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardFooter</a>
+<a href="/components/card-header" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardHeader</a>
+<a href="/components/card-title" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardTitle</a>
+<a href="/components/carousel" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Carousel</a>
+<a href="/components/chart" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Chart</a>
+<a href="/components/checkbox" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Checkbox</a>
+<a href="/components/collapsible" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Collapsible</a>
+<a href="/components/command" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Command</a>
+<a href="/components/context-menu" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ContextMenu</a>
+<a href="/components/dialog" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Dialog</a>
+<a href="/components/drawer" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Drawer</a>
+<a href="/components/dropdown-menu" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">DropdownMenu</a>
+<a href="/components/empty" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Empty</a>
+<a href="/components/field" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Field</a>
+<a href="/components/form" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Form</a>
+<a href="/components/hover-card" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">HoverCard</a>
+<a href="/components/input" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Input</a>
+<a href="/components/input-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">InputGroup</a>
+<a href="/components/input-otp" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">InputOTP</a>
+<a href="/components/item" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Item</a>
+<a href="/components/kbd" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Kbd</a>
+<a href="/components/label" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Label</a>
+<a href="/components/menubar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Menubar</a>
+<a href="/components/native-select" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">NativeSelect</a>
+<a href="/components/navigation-menu" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">NavigationMenu</a>
+<a href="/components/pagination" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Pagination</a>
+<a href="/components/popover" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Popover</a>
+<a href="/components/progress" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Progress</a>
+<a href="/components/radio-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">RadioGroup</a>
+<a href="/components/resizable" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Resizable</a>
+<a href="/components/scroll-area" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ScrollArea</a>
+<a href="/components/select" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Select</a>
+<a href="/components/separator" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Separator</a>
+<a href="/components/sheet" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Sheet</a>
+<a href="/components/sidebar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Sidebar</a>
+<a href="/components/skeleton" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Skeleton</a>
+<a href="/components/slider" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Slider</a>
+<a href="/components/sonner" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Sonner</a>
+<a href="/components/spinner" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Spinner</a>
+<a href="/components/switch" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Switch</a>
+<a href="/components/table" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Table</a>
+<a href="/components/tabs-content" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsContent</a>
+<a href="/components/tabs-list" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsList</a>
+<a href="/components/tabs-trigger" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsTrigger</a>
+<a href="/components/textarea" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Textarea</a>
+<a href="/components/toggle" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Toggle</a>
+<a href="/components/toggle-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ToggleGroup</a>
+<a href="/components/tooltip" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Tooltip</a>
+        </nav>
+        <p class="mt-10 text-sm leading-6 text-slate-600 dark:text-slate-400">Can't find what you need? Try the <a href="/docs/templates" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">templates guide</a> or open the <a href="/playground" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">playground</a>.</p>
+    </div>
+    <aside class="hidden xl:block">
+        <div class="sticky top-24">
+            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">On This Page</div>
+            <nav class="mt-3 text-sm">
+                <a href="#all-components" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">All Components</a>
+            </nav>
         </div>
-        <div class="mt-5 flex flex-wrap gap-2">
-            <Kbd>⌘</Kbd><Kbd>K</Kbd><Kbd>Enter</Kbd>
-            <Spinner />
-        </div>
-    </div>
-    <div class="space-y-3">
-        <Alert>
-            <AlertTitle>Heads up</AlertTitle>
-            <AlertDescription>Components are plain <code class="font-mono">.nsn</code> files you can edit.</AlertDescription>
-        </Alert>
-        <Alert variant="destructive">
-            <AlertTitle>Never in the project root</AlertTitle>
-            <AlertDescription>SQLite files are always created under <code class="font-mono">db/</code>.</AlertDescription>
-        </Alert>
-    </div>
+    </aside>
 </div>
-
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Cards</h2>
-<div class="mt-5 grid gap-5 md:grid-cols-3">
-    <Card>
-        <CardHeader><CardTitle>Routing</CardTitle><CardDescription>Files become routes.</CardDescription></CardHeader>
-        <CardContent><p class="text-sm leading-6 text-slate-600 dark:text-slate-400">Add <code class="font-mono">page.nsn</code> and you are live.</p></CardContent>
-        <CardFooter><Button variant="ghost" size="sm" href="/docs/routing">Learn more →</Button></CardFooter>
-    </Card>
-    <Card>
-        <CardHeader><CardTitle>Components</CardTitle><CardDescription>Tags, not imports.</CardDescription></CardHeader>
-        <CardContent><p class="text-sm leading-6 text-slate-600 dark:text-slate-400">64 shadcn-style pieces, editable in place.</p></CardContent>
-        <CardFooter><Button variant="ghost" size="sm" href="/docs/templates">Learn more →</Button></CardFooter>
-    </Card>
-    <Card>
-        <CardHeader><CardTitle>Shipping</CardTitle><CardDescription>One small binary.</CardDescription></CardHeader>
-        <CardContent><p class="text-sm leading-6 text-slate-600 dark:text-slate-400">No runtime packages on the host.</p></CardContent>
-        <CardFooter><Button variant="ghost" size="sm" href="/docs/production">Learn more →</Button></CardFooter>
-    </Card>
-</div>
-
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Form controls</h2>
-<div class="mt-5 grid gap-6 md:grid-cols-2">
-    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div class="space-y-4">
-            <div>
-                <Label>Email</Label>
-                <Input type="email" placeholder="you@example.com" />
-            </div>
-            <div>
-                <Label>Message</Label>
-                <Textarea rows="3">Tell us what you shipped.</Textarea>
-            </div>
-            <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2"><Checkbox name="remember" /><Label>Remember me</Label></div>
-                <Switch checked="true" />
-            </div>
-            <Button size="sm">Save changes</Button>
-        </div>
-    </div>
-    <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div class="text-sm font-semibold">Tabs</div>
-        <div class="mt-3"><TabsList>
-            <TabsTrigger active="true">Overview</TabsTrigger>
-            <TabsTrigger>Analytics</TabsTrigger>
-            <TabsTrigger>Settings</TabsTrigger>
-        </TabsList></div>
-        <TabsContent><p class="text-sm leading-6 text-slate-600 dark:text-slate-400">Tabs are server-rendered markup; wire the active state to a page variable for interaction.</p></TabsContent>
-        <div class="mt-5"><Skeleton class="h-20 w-full" /></div>
-    </div>
-</div>
-
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Tables</h2>
-<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-    <Table>
-        <thead class="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
-            <tr><th class="px-4 py-3">Stack</th><th class="px-4 py-3">Runtime</th><th class="px-4 py-3">Bundle</th></tr>
-        </thead>
-        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            <tr><td class="px-4 py-3 font-medium">Norsa</td><td class="px-4 py-3">None</td><td class="px-4 py-3">1 binary</td></tr>
-            <tr><td class="px-4 py-3 font-medium">Axum</td><td class="px-4 py-3">Tokio</td><td class="px-4 py-3">1 binary</td></tr>
-            <tr><td class="px-4 py-3 font-medium">Django</td><td class="px-4 py-3">Python</td><td class="px-4 py-3">App + env</td></tr>
-        </tbody>
-    </Table>
-</div>
-
-<h2 class="mt-12 text-2xl font-semibold tracking-tight">Icons</h2>
-<div class="mt-5 flex flex-wrap items-center gap-5 rounded-2xl border border-slate-200 bg-white p-6 text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-    <span class="flex items-center gap-2 text-sm"><IconBolt nsnsrc="src/lib/tabler-icons v3.51.0/IconBolt.nsn" /> Bolt</span>
-    <span class="flex items-center gap-2 text-sm"><IconRocket nsnsrc="src/lib/tabler-icons v3.51.0/IconRocket.nsn" /> Rocket</span>
-    <span class="flex items-center gap-2 text-sm"><IconDatabase nsnsrc="src/lib/tabler-icons v3.51.0/IconDatabase.nsn" /> Database</span>
-    <span class="flex items-center gap-2 text-sm"><IconTerminal nsnsrc="src/lib/tabler-icons v3.51.0/IconTerminal.nsn" /> Terminal</span>
-</div>
-
-<div class="mt-8 rounded-xl border border-slate-200 p-5 text-sm leading-6 text-slate-600 dark:border-slate-800 dark:text-slate-400">
-    Every component is yours: edit <code class="font-mono">src/lib/shad-norsa/Button.nsn</code> and the next render uses your version. See <a href="/docs/templates" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">the template guide</a> for prop rules.
-</div>
-</section>

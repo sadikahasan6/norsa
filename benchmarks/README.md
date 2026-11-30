@@ -1,7 +1,7 @@
 # Benchmark harness
 
-Reproducible, localhost-only comparison of **production Norsa** against Axum, SvelteKit,
-Django and native Zig. All five servers return **the exact same response bytes** for each
+Reproducible, localhost-only comparison of **production Norsa** against Axum, Ziex,
+SvelteKit on Bun, Django and native Zig. All six servers return **the exact same response bytes** for each
 task, so the numbers measure the stack rather than payload size.
 
 ## Layout
@@ -19,7 +19,8 @@ benchmarks/
   apps/
     norsa/           `ns init` project + [slug] dynamic route + public/query
     axum/            axum 0.8.9, tokio multi-thread, release build
-    sveltekit/       SvelteKit 3 + adapter-node, production build
+    ziex/            Ziex 0.1.0 API routes, ReleaseFast build
+    sveltekit/       SvelteKit 3 + adapter-bun, production build
     django/          Django 5.2 behind gunicorn (2 workers x 4 threads)
     zig-native/      std.http.Server, one thread per connection, ReleaseFast
 ```
@@ -36,7 +37,7 @@ Norsa's standalone server only emits HTML for page routes, so the fixed JSON bod
 served as an extensionless `public/query` file. Its content type is therefore
 `application/octet-stream`; every other stack deliberately returns the **same header**
 so responses are identical. The HTML fixtures include Norsa's production client runtime
-(~9 KB) and are served verbatim by the other four stacks.
+(~9 KB) and are served verbatim by the other five stacks.
 
 ## Run it
 
@@ -48,7 +49,7 @@ From the repository root:
 ```
 
 `run.sh` rebuilds the `ns` CLI with `zig build` only if `zig-out/bin/ns` is missing.
-It uses ports **9100–9104** (8091/8092 are occupied in this environment).
+It uses ports **9100–9105** (8091/8092 are occupied in this environment).
 It stops every server on exit, including on error.
 
 To inspect one endpoint by hand:
@@ -78,7 +79,7 @@ python3 benchmarks/client.py --port 9100 --path / \
 
 ## Fairness notes / caveats
 
-- Concurrency models differ by design: Norsa and native Zig spawn a thread per
+- Concurrency models differ by design: Norsa, Ziex and native Zig spawn a thread per
   connection; Axum and SvelteKit use async runtimes; Django uses gunicorn workers
   and threads. These are the default production shapes, not tuned equivalents.
 - Norsa's static `/` route is served from the in-memory `dist/` bundle. Its dynamic

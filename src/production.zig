@@ -127,6 +127,12 @@ fn productionDocumentAlloc(
 pub const BuildOptions = struct {
     /// `false` for `ns build --no-minify`: dump the documents as rendered.
     minify_output: bool = true,
+    /// `true` for `ns build --static`: write a self-contained static site to
+    /// `dist-static/` instead of the server bundle in `dist/`.
+    static_site: bool = false,
+    /// Destination for the build. `ns build` uses `dist/`; `ns build --static`
+    /// uses `dist-static/` so both outputs can coexist.
+    output_dir: []const u8 = "dist",
 };
 
 pub const BuildReport = struct {
@@ -137,16 +143,24 @@ pub const BuildReport = struct {
     /// Routes whose page redirects at render time. They have no document, so
     /// `ns serve` answers them from the project sources.
     redirects: usize = 0,
+    /// Routes skipped because they need a request (dynamic or protected). A
+    /// static build warns about these instead of writing an unusable page.
+    dynamic_routes: usize = 0,
 };
 
 /// `ns build`: render every static route into `dist/`, minify it, generate the
 /// stylesheet there and copy only the `public/` files the output links to.
 /// Dynamic (`[slug]`) and protected (`+name`) routes are not rendered: they
 /// need a request to resolve, and `ns serve` renders them per request.
+///
+/// A static build (`options.static_site`) instead writes `dist-static/`, copies
+/// every `public/` file, and warns about routes that cannot be represented
+/// without a server. It never deletes or modifies the regular `dist/`.
 pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !BuildReport {
     const cwd = std.Io.Dir.cwd();
-    cwd.deleteTree(io, "dist") catch {};
-    try cwd.createDirPath(io, "dist");
+    const output_dir = options.output_dir;
+    cwd.deleteTree(io, output_dir) catch {};
+    try cwd.createDirPath(io, output_dir);
 
     // Every document written, so `public/` can be narrowed to what is linked.
     var documents: std.ArrayList([]u8) = .empty;
@@ -166,16 +180,19 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         for (targets.items) |target| allocator.free(target);
         targets.deinit(allocator);
     }
+    var report = BuildReport{};
     var walker = try pages.walk(allocator);
     defer walker.deinit();
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or !std.mem.eql(u8, entry.basename, "page.nsn")) continue;
         const directory = std.fs.path.dirname(entry.path) orelse "";
-        if (needsRequest(directory)) continue;
+        if (needsRequest(directory)) {
+            report.dynamic_routes += 1;
+            continue;
+        }
         try targets.append(allocator, try routeTargetAlloc(allocator, directory));
     }
 
-    var report = BuildReport{};
     for (targets.items) |target| {
         const rendered = (renderRoute(io, allocator, target) catch |err| {
             // The build stops here: print the route and the source line before
@@ -192,7 +209,7 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         }
         const document = try finalizeAlloc(allocator, rendered.body.?, options.minify_output);
         errdefer allocator.free(document);
-        const path = try distPathAlloc(allocator, target);
+        const path = try distPathAlloc(allocator, output_dir, target);
         defer allocator.free(path);
         try writeDistFile(io, path, document);
         try documents.append(allocator, document);
@@ -211,14 +228,18 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     defer allocator.free(error_page);
     const not_found = try finalizeAlloc(allocator, error_page, options.minify_output);
     defer allocator.free(not_found);
-    try writeDistFile(io, "dist/404.html", not_found);
+    const not_found_path = try std.fmt.allocPrint(allocator, "{s}/404.html", .{output_dir});
+    defer allocator.free(not_found_path);
+    try writeDistFile(io, not_found_path, not_found);
     try documents.append(allocator, try allocator.dupe(u8, not_found));
 
     const generated = try stylesheet(io, allocator);
     defer allocator.free(generated);
     const css = if (options.minify_output) try minify.css(allocator, generated) else try allocator.dupe(u8, generated);
     defer allocator.free(css);
-    try writeDistFile(io, "dist/_norsa.css", css);
+    const css_path = try std.fmt.allocPrint(allocator, "{s}/_norsa.css", .{output_dir});
+    defer allocator.free(css_path);
+    try writeDistFile(io, css_path, css);
     report.css_bytes = css.len;
 
     var public = cwd.openDir(io, "public", .{ .iterate = true }) catch |err| switch (err) {
@@ -232,11 +253,11 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         if (entry.kind != .file) continue;
         const url = try std.fmt.allocPrint(allocator, "/{s}", .{entry.path});
         defer allocator.free(url);
-        if (!isLinked(documents.items, css, url)) continue;
+        if (!options.static_site and !isLinked(documents.items, css, url)) continue;
 
         const contents = try public.readFileAlloc(io, entry.path, allocator, .limited(64 * 1024 * 1024));
         defer allocator.free(contents);
-        const path = try std.fmt.allocPrint(allocator, "dist/{s}", .{entry.path});
+        const path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_dir, entry.path });
         defer allocator.free(path);
         try writeDistFile(io, path, contents);
         report.assets += 1;
@@ -260,9 +281,9 @@ fn routeTargetAlloc(allocator: std.mem.Allocator, directory: []const u8) ![]u8 {
     return std.fmt.allocPrint(allocator, "/{s}", .{directory});
 }
 
-fn distPathAlloc(allocator: std.mem.Allocator, target: []const u8) ![]u8 {
-    if (std.mem.eql(u8, target, "/")) return allocator.dupe(u8, "dist/index.html");
-    return std.fmt.allocPrint(allocator, "dist{s}/index.html", .{target});
+fn distPathAlloc(allocator: std.mem.Allocator, output_dir: []const u8, target: []const u8) ![]u8 {
+    if (std.mem.eql(u8, target, "/")) return std.fmt.allocPrint(allocator, "{s}/index.html", .{output_dir});
+    return std.fmt.allocPrint(allocator, "{s}{s}/index.html", .{ output_dir, target });
 }
 
 fn writeDistFile(io: std.Io, path: []const u8, contents: []const u8) !void {
@@ -507,6 +528,9 @@ const DynamicCache = struct {
 };
 
 pub const ServeOptions = struct {
+    /// Directory holding the build to serve. Defaults to `dist/`; `--static`
+    /// selects the self-contained `dist-static/` output.
+    dist_dir: []const u8 = "dist",
     /// Render targets the build could not precompile (`[slug]`, `+protected`,
     /// form actions, `/_norsa/query`) from the project sources at request time.
     /// Static pages still come straight out of `dist/`.
@@ -541,7 +565,7 @@ pub const ServeOptions = struct {
 /// environment, or `HOST` in `.env`.
 pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u16, options: ServeOptions) !void {
     const cwd = std.Io.Dir.cwd();
-    var dist = cwd.openDir(io, "dist", .{ .iterate = true }) catch |err| switch (err) {
+    var dist = cwd.openDir(io, options.dist_dir, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return error.NoDistBundle,
         else => return err,
     };
@@ -632,13 +656,13 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // when copied out of the terminal.
     if (std.mem.indexOfScalar(u8, host, ':') != null) {
         std.debug.print(
-            "\x1b[32mProduction\x1b[0m: serving dist/ at http://[{s}]:{d}/ (Ctrl+C to stop)\n",
-            .{ host, port },
+            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://[{s}]:{d}/ (Ctrl+C to stop)\n",
+            .{ options.dist_dir, host, port },
         );
     } else {
         std.debug.print(
-            "\x1b[32mProduction\x1b[0m: serving dist/ at http://{s}:{d}/ (Ctrl+C to stop)\n",
-            .{ host, port },
+            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://{s}:{d}/ (Ctrl+C to stop)\n",
+            .{ options.dist_dir, host, port },
         );
     }
 
@@ -1024,13 +1048,17 @@ test "only static route directories are built" {
 
 test "routes map to their dist index document" {
     const allocator = std.testing.allocator;
-    const root = try distPathAlloc(allocator, "/");
+    const root = try distPathAlloc(allocator, "dist", "/");
     defer allocator.free(root);
     try std.testing.expectEqualStrings("dist/index.html", root);
 
-    const nested = try distPathAlloc(allocator, "/about/home");
+    const nested = try distPathAlloc(allocator, "dist", "/about/home");
     defer allocator.free(nested);
     try std.testing.expectEqualStrings("dist/about/home/index.html", nested);
+
+    const static_root = try distPathAlloc(allocator, "dist-static", "/");
+    defer allocator.free(static_root);
+    try std.testing.expectEqualStrings("dist-static/index.html", static_root);
 }
 
 test "public assets count only when the output links to them" {

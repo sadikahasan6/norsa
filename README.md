@@ -42,9 +42,26 @@ ns init auth     # add /auth and /protected demo pages (requires db)
 ns dev           # start the development server
 ns build          # build the production bundle into dist/
 ns build --binary # dist/ plus a standalone production server
+ns build --static # self-contained static site in dist-static/
 ns serve          # serve the production bundle
 ns db:studio      # browse the configured database
 ```
+
+## Static site
+
+`ns build --static` renders every static page into `dist-static/`, copies the
+whole `public/` directory, adds `404.html` and `_norsa.css`, and leaves the
+normal server bundle in `dist/` untouched. Dynamic (`[slug]`) and protected
+(`+name`) routes cannot be resolved without a request; the build reports how
+many were skipped. Redirecting routes are skipped for the same reason.
+
+```sh
+ns build --static
+ns serve --static          # preview the generated site locally
+```
+
+Upload `dist-static/` to any static host. Plain `ns serve` still serves `dist/`;
+if only `dist-static/` exists, it automatically serves that folder instead.
 
 Show the installed Norsa version with:
 
