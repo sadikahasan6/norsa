@@ -25,7 +25,6 @@
 <a href="/components/alert" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Alert</a>
 <a href="/components/alert-description" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDescription</a>
 <a href="/components/alert-dialog" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDialog</a>
-<a href="/components/alert-title" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertTitle</a>
 <a href="/components/aspect-ratio" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AspectRatio</a>
 <a href="/components/avatar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Avatar</a>
 <a href="/components/badge" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Badge</a>

@@ -1,0 +1,9 @@
+<norsa:script>
+	type columns = default("36rem");
+</norsa:script>
+
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+	<table class="min-w-[36rem] w-full text-left text-sm">
+		<slot />
+	</table>
+</div>

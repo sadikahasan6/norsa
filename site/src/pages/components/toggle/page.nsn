@@ -29,13 +29,16 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Toggle.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><Toggle pressed="true">Bold</Toggle></div>
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="flex items-center gap-2"><Toggle pressed="true">Bold</Toggle><Toggle>Italic</Toggle></div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Toggle pressed="true"&gt;Bold&lt;/Toggle&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="flex items-center gap-2"&gt;
+  &lt;Toggle pressed="true"&gt;Bold&lt;/Toggle&gt;
+  &lt;Toggle&gt;Italic&lt;/Toggle&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 

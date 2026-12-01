@@ -116,9 +116,29 @@
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
 <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">variant</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"default" | "destructive"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"default"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The style: default, success, caution or destructive.</td></tr></tbody></table></div>
 
+        <h2 id="alert-title" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">AlertTitle</h2>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">AlertTitle</code> renders the alert heading. It accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
+  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
+    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
+  </div>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;AlertTitle&gt;Heads up&lt;/AlertTitle&gt;</code></pre>
+</div>
+
+        <h2 id="alert-description" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">AlertDescription</h2>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">AlertDescription</code> renders supporting alert body text. It accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
+  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
+    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
+  </div>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;AlertDescription&gt;You can add components to your app using the CLI.&lt;/AlertDescription&gt;</code></pre>
+</div>
+
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/accordion" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Accordion</span></a>
-            <a href="/components/alert-description" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">AlertDescription →</span></a>
+            <a href="/components/alert-dialog" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">AlertDialog →</span></a>
         </div>
     </div>
 

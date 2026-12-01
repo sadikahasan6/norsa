@@ -1,0 +1,20 @@
+<norsa:script>
+	type name = default("Component.nsn");
+	type height = default("16rem");
+</norsa:script>
+
+<div id="preview" data-preview-root class="mt-2 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+	<div class="flex h-10 items-center justify-between gap-3 border-b border-slate-200 px-3 dark:border-slate-800">
+		<div class="flex items-center gap-1">
+			<button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+			<button type="button" data-view="code" class="preview-tab">Code</button>
+		</div>
+		<span class="font-mono text-xs text-slate-400">{name}</span>
+	</div>
+	<div data-panel="preview" class="flex items-start justify-center bg-white p-8 dark:bg-slate-900" style="min-height: {height};">
+		<slot />
+	</div>
+	<div data-panel="code" class="hidden">
+		<slot />
+	</div>
+</div>

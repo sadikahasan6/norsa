@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline = "inline-flex items-center gap-0";
 	type type = default("single");
+		type orientation = default("horizontal");
 
 	// Items opt in with `data-toggle-group-item`. Single mode keeps exactly one
 	// pressed, multiple toggles each on its own, and a click emits `togglegroup`
@@ -13,8 +14,14 @@
 			if (group.dataset.toggleGroupReady === "true") continue;
 			group.dataset.toggleGroupReady = "true";
 
+			group.setAttribute("aria-orientation", (group.getAttribute("data-orientation") || "horizontal") === "vertical" ? "vertical" : "horizontal");
+
 			const single = (group.getAttribute("data-type") || "single") !== "multiple";
 			const items = group.querySelectorAll("[data-toggle-group-item]");
+			const vertical = (group.getAttribute("data-orientation") || "horizontal") === "vertical";
+			if (vertical) {
+				for (let i = 0; i < items.length; i += 1) items[i].classList.add("w-full", "justify-start");
+			}
 			if (items.length === 0) continue;
 
 			const active = ["bg-slate-100", "text-slate-900", "dark:bg-slate-800", "dark:text-slate-50"];
@@ -53,6 +60,6 @@
 	});
 </norsa:script>
 
-<div data-toggle-group data-type="{type}" class="inline-flex items-center gap-0" role="group">
+<div data-toggle-group data-type="{type}" data-orientation="{orientation}" class="inline-flex gap-1 {orientation === 'vertical' ? 'flex-col items-stretch' : 'items-center'}" role="group">
 	<slot />
 </div>
