@@ -20,7 +20,8 @@
 	let triggerEl = null;
 	let panelEl = null;
 	let labelEl = null;
-	let captionEl = null;
+	let monthEl = null;
+	let yearEl = null;
 	let gridEl = null;
 	let closeTimer = 0;
 
@@ -66,7 +67,8 @@
 				isSelected: key === selectedKey,
 			});
 		}
-		if (captionEl) captionEl.textContent = `${monthNames[viewMonth]} ${viewYear}`;
+		if (monthEl) monthEl.value = String(viewMonth);
+		if (yearEl) yearEl.value = String(viewYear);
 		if (gridEl) {
 			let html = "";
 			for (let w = 0; w < weekdays.length; w += 1) {
@@ -137,11 +139,16 @@
 		triggerEl = pickerEl.querySelector("[data-date-picker-trigger]");
 		panelEl = pickerEl.querySelector("[data-date-picker-panel]");
 		labelEl = pickerEl.querySelector("[data-date-picker-label]");
-		captionEl = pickerEl.querySelector("[data-date-picker-caption]");
+		monthEl = pickerEl.querySelector("[data-date-picker-month]");
+		yearEl = pickerEl.querySelector("[data-date-picker-year]");
 		gridEl = pickerEl.querySelector("[data-date-picker-grid]");
-		if (!triggerEl || !panelEl || !labelEl || !captionEl || !gridEl) return;
+		if (!triggerEl || !panelEl || !labelEl || !monthEl || !yearEl || !gridEl) return;
 
 		panelEl.classList.add("hidden", "opacity-0", "scale-95");
+
+		let yearOptions = "";
+		for (let y = 1900; y <= 2100; y += 1) yearOptions += `<option value="${y}">${y}</option>`;
+		yearEl.innerHTML = yearOptions;
 
 		const start = String(pickerEl.getAttribute("data-value") || value || "");
 		const parts = start.split("-").map(Number);
@@ -160,6 +167,18 @@
 		}
 		render();
 
+		monthEl.addEventListener("change", () => {
+			viewMonth = Number(monthEl.value);
+			render();
+		});
+		yearEl.addEventListener("change", () => {
+			const nextYear = Number(yearEl.value);
+			if (nextYear >= 1900 && nextYear <= 2100) {
+				viewYear = nextYear;
+				render();
+			}
+		});
+
 		pickerEl.addEventListener("click", (event) => {
 			const target = event.target;
 			if (target.closest("[data-date-picker-prev]")) {
@@ -177,13 +196,6 @@
 			}
 			if (target.closest("[data-date-picker-trigger]")) togglePanel();
 		});
-
-		document.addEventListener("click", (event) => {
-			if (!pickerEl.contains(event.target)) closePanel();
-		});
-		document.addEventListener("keydown", (event) => {
-			if (event.key === "Escape") closePanel();
-		});
 	});
 </norsa:script>
 
@@ -192,7 +204,7 @@
 		type="button"
 		data-date-picker-trigger
 		aria-expanded="false"
-		class="inline-flex h-9 w-[220px] items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 text-left text-sm shadow-xs transition-colors focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 dark:border-slate-800 dark:bg-slate-950"
+		class="inline-flex h-9 w-55 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 text-left text-sm shadow-xs transition-colors focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 dark:border-slate-800 dark:bg-slate-950"
 	>
 		<span data-date-picker-label class="truncate text-slate-500 dark:text-slate-400">{placeholder}</span>
 		<svg class="size-4 shrink-0 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -206,23 +218,40 @@
 	</button>
 	<div
 		data-date-picker-panel
-		class="absolute left-0 top-full z-50 mt-2 hidden w-fit scale-95 rounded-lg border border-slate-200 bg-white p-3 text-slate-900 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
+		class="absolute left-0 top-full z-50 mt-2 hidden w-70 scale-95 rounded-md border border-slate-200 bg-white p-3 text-slate-900 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
 	>
 		<div class="flex w-full items-center justify-between gap-1 pb-3 pt-0.5">
 			<button
 				type="button"
 				data-date-picker-prev
 				aria-label="Previous month"
-				class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
+				class="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-slate-100 dark:hover:bg-slate-800"
 			>
 				<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"></path></svg>
 			</button>
-			<div data-date-picker-caption class="text-sm font-medium"></div>
+			<div class="flex items-center gap-2">
+				<select
+					data-date-picker-month
+					aria-label="Month"
+					class="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-slate-800 dark:bg-slate-950"
+				>
+					<option value="0">January</option><option value="1">February</option><option value="2">March</option><option value="3">April</option>
+					<option value="4">May</option><option value="5">June</option><option value="6">July</option><option value="7">August</option>
+					<option value="8">September</option><option value="9">October</option><option value="10">November</option><option value="11">December</option>
+				</select>
+				<select
+					data-date-picker-year
+					aria-label="Year"
+					class="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-slate-800 dark:bg-slate-950"
+				>
+					<option value="2026">2026</option><option value="2027">2027</option><option value="2028">2028</option><option value="2029">2029</option><option value="2030">2030</option>
+				</select>
+			</div>
 			<button
 				type="button"
 				data-date-picker-next
 				aria-label="Next month"
-				class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
+				class="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-slate-100 dark:hover:bg-slate-800"
 			>
 				<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"></path></svg>
 			</button>

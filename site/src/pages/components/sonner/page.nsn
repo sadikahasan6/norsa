@@ -113,7 +113,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Call <code class="font-mono">window.norsaToast({ variant, title, description })</code> and the toaster clones its template card into the bottom-right stack. The variant picks the glyph and its colour: <code class="font-mono">default</code>, <code class="font-mono">success</code>, <code class="font-mono">error</code>, <code class="font-mono">warning</code>, <code class="font-mono">info</code> or <code class="font-mono">loading</code>. Each card closes from its own button and leaves after <code class="font-mono">duration</code> milliseconds.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Call <code class="font-mono">window.norsaToast(&#123; variant, title, description &#125;)</code> and the toaster clones its template card into the bottom-right stack. The variant picks the glyph and its colour: <code class="font-mono">default</code>, <code class="font-mono">success</code>, <code class="font-mono">error</code>, <code class="font-mono">warning</code>, <code class="font-mono">info</code> or <code class="font-mono">loading</code>. Each card closes from its own button and leaves after <code class="font-mono">duration</code> milliseconds.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>

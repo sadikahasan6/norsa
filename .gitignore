@@ -1,10 +1,23 @@
 .zig-cache
+.claude
+.continue
+.gemini
+.github
+.opencode
+.pi
+.vscode
+CLAUDE.md
+GEMINI.md
+opencode.json
+AGENTS.md
+.rules
 zig-out
 zig-out-release
 dist
 dist-static
 bench
 .freebuff
+.gortex
 
 .env
 .env.*

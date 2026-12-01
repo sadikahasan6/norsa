@@ -100,17 +100,36 @@
             if (!target) return;
             const link = target.closest("[data-components-nav] a");
             if (!link) return;
-            const list = document.querySelector(".components-sidebar");
+            const list = document.querySelector(".components-sidebar [data-components-nav]");
             if (list) sessionStorage.setItem(SIDE_KEY, String(list.scrollTop));
             const details = document.querySelector("details[data-components-mobile]");
             if (details) sessionStorage.setItem(SIDE_KEY + ":open", details.open ? "true" : "false");
         });
     }
+
+    // Restore scroll only inside the component list. Calling scrollIntoView on
+    // an active link can otherwise drag the whole document down or up.
+    const sideNav = document.querySelector(".components-sidebar [data-components-nav]");
+    if (sideNav) {
+        const kept = Number(sessionStorage.getItem(SIDE_KEY) || "0");
+        if (kept > 0) {
+            sideNav.scrollTop = kept;
+        } else {
+            const active = sideNav.querySelector("a[href='" + window.location.pathname + "']");
+            if (active) {
+                const navRect = sideNav.getBoundingClientRect();
+                const activeRect = active.getBoundingClientRect();
+                if (activeRect.top < navRect.top || activeRect.bottom > navRect.bottom) {
+                    sideNav.scrollTop += activeRect.top - navRect.top - (navRect.height - activeRect.height) / 2;
+                }
+            }
+        }
+    }
 </norsa:script>
 
 <div class="mx-auto grid max-w-7xl gap-10 px-6 py-10 lg:grid-cols-[15rem_1fr]">
     <aside class="hidden lg:block">
-        <div class="components-sidebar sticky top-24 overflow-y-auto pb-10 pr-2">
+        <div class="components-sidebar sticky top-24 pb-10 pr-2">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400">Sections</div>
             <nav class="mt-2 space-y-0.5">
                 <a href="/docs" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Documentation</a>
@@ -118,7 +137,7 @@
             </nav>
             <a href="/components" class="mt-6 block text-xs font-semibold uppercase tracking-wider text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-300">Components</a>
             <div class="mt-2"><input data-components-search type="search" placeholder="Search components" aria-label="Search components" class="h-8 w-full rounded-md border border-slate-200 bg-transparent px-2.5 text-sm text-slate-700 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 dark:border-slate-800 dark:text-slate-200 dark:placeholder:text-slate-500" /></div>
-            <nav data-components-nav class="mt-2 space-y-0.5">
+            <nav data-components-nav class="mt-2 space-y-0.5 overflow-y-auto pb-2 pr-1" style="max-height: calc(100vh - 15rem);">
 <a urlMatch('/components/accordion'):class=" {sideActive}" href="/components/accordion" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Accordion</a>
 <a urlMatch('/components/alert'):class=" {sideActive}" href="/components/alert" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Alert</a>
 <a urlMatch('/components/alert-description'):class=" {sideActive}" href="/components/alert-description" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">AlertDescription</a>
@@ -131,7 +150,6 @@
 <a urlMatch('/components/button'):class=" {sideActive}" href="/components/button" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Button</a>
 <a urlMatch('/components/button-group'):class=" {sideActive}" href="/components/button-group" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">ButtonGroup</a>
 <a urlMatch('/components/calendar'):class=" {sideActive}" href="/components/calendar" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Calendar</a>
-<a urlMatch('/components/date-picker'):class=" {sideActive}" href="/components/date-picker" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">DatePicker</a>
 <a urlMatch('/components/date-picker'):class=" {sideActive}" href="/components/date-picker" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">DatePicker</a>
 <a urlMatch('/components/card'):class=" {sideActive}" href="/components/card" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Card</a>
 <a urlMatch('/components/carousel'):class=" {sideActive}" href="/components/carousel" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Carousel</a>
@@ -198,6 +216,7 @@
 <a urlMatch('/components/button'):class=" {sideActive}" href="/components/button" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Button</a>
 <a urlMatch('/components/button-group'):class=" {sideActive}" href="/components/button-group" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">ButtonGroup</a>
 <a urlMatch('/components/calendar'):class=" {sideActive}" href="/components/calendar" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Calendar</a>
+<a urlMatch('/components/date-picker'):class=" {sideActive}" href="/components/date-picker" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">DatePicker</a>
 <a urlMatch('/components/card'):class=" {sideActive}" href="/components/card" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Card</a>
 <a urlMatch('/components/carousel'):class=" {sideActive}" href="/components/carousel" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Carousel</a>
 <a urlMatch('/components/chart'):class=" {sideActive}" href="/components/chart" class="block rounded-md px-3 py-1.5 text-sm text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Chart</a>
