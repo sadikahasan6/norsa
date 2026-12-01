@@ -1,7 +1,4 @@
 <norsa:script>
-	const baseline =
-		"fixed bottom-4 right-4 z-50 flex w-[356px] max-w-[calc(100vw_-_2rem)] flex-col gap-2";
-
 	// One glyph per variant; the colour lives in the icon so the card stays
 	// neutral and readable in both themes.
 	const ICONS = {
@@ -99,7 +96,6 @@
 			return card;
 		};
 
-		window.norsaToastDismiss = (toast) => dismiss(toast);
 	});
 </norsa:script>
 

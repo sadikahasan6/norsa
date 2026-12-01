@@ -10,8 +10,8 @@ follows Norsa's rules strictly:
   folder of the same name — `Accordion/Accordion.nsn` next to `AccordionItem.nsn`,
   `AccordionTrigger.nsn` and `AccordionContent.nsn` — so the top level holds one
   file per standalone component and one folder per compound one (55 components,
-  81 files). Compound families: Accordion, Alert, Card, Carousel, Table, Tabs,
-  ToggleGroup, Tooltip.
+  109 files). Compound families: Accordion, Alert, Card, Carousel, Menubar, NavigationMenu, Table, Tabs,
+ToggleGroup, Tooltip.
 - Props are declared with Norsa's `type name = default("default")` syntax and
   referenced as `{name}` in markup.
 - Styling uses Tailwind utility classes with `dark:` variants, mirroring the
@@ -44,7 +44,7 @@ Use a component by its file name (Norsa discovers any `.nsn` under `src/`):
 
 ## Components
 
-55 components in 87 files: 45 single files at the top level and 10 folders
+55 components in 109 files: 43 single files at the top level and 12 folders
 for the compound families.
 
 ```
@@ -54,6 +54,8 @@ Alert/               Alert, AlertDescription, AlertTitle
 Card/                Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle
 Carousel/            Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
 InputOTP/             InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator
+Menubar/             Menubar, MenubarCheckboxItem, MenubarContent, MenubarGroup, MenubarItem, MenubarLabel, MenubarMenu, MenubarRadioGroup, MenubarRadioItem, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger
+NavigationMenu/       NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuIndicator, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger
 Table/               Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow
 Tabs/                TabsContent, TabsList, TabsTrigger
 ToggleGroup/         ToggleGroup, ToggleGroupItem
@@ -65,8 +67,8 @@ Single-file components:
 AlertDialog, AspectRatio, Avatar, Badge, Button, ButtonGroup,
 Calendar, Chart, Checkbox, Collapsible, Command, ContextMenu, DatePicker,
 Dialog, Drawer, DropdownMenu, Empty, Field, Form, HoverCard, Input,
-InputGroup, Item, Kbd, Label, Menubar, NativeSelect,
-NavigationMenu, Pagination, Popover, Progress, RadioGroup, Resizable,
+InputGroup, Item, Kbd, Label, NativeSelect,
+Pagination, Popover, Progress, RadioGroup, Resizable,
 ScrollArea, Select, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
 Spinner, Switch, Textarea, Toggle
 

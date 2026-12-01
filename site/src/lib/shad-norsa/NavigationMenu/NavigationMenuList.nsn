@@ -1,0 +1,3 @@
+<ul data-navigation-menu-list class="group flex flex-1 list-none items-center justify-center gap-0">
+	<slot />
+</ul>

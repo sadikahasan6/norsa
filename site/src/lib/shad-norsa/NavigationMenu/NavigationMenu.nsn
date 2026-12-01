@@ -1,9 +1,4 @@
 <norsa:script>
-	const baseline = "relative z-10 flex max-w-max flex-1 items-center justify-center";
-
-	// Each entry is a `[data-navigation-menu-item]` with a trigger and a panel.
-	// Hovering or clicking a trigger opens its panel; moving away, Escape or an
-	// outside click closes it.
 	onMount(() => {
 		const navs = document.querySelectorAll("[data-navigation-menu]");
 
@@ -20,7 +15,9 @@
 				const panel = item.querySelector("[data-navigation-menu-content]");
 				if (!trigger || !panel) continue;
 				panel.style.display = "none";
-				entries.push({ item: item, trigger: trigger, panel: panel });
+				const arrow = trigger.querySelector("svg");
+				if (arrow) arrow.style.transition = "transform 300ms ease";
+				entries.push({ item: item, trigger: trigger, panel: panel, arrow: arrow });
 			}
 			if (entries.length === 0) continue;
 
@@ -32,6 +29,7 @@
 				entry.panel.setAttribute("data-state", "closed");
 				entry.trigger.setAttribute("data-state", "closed");
 				entry.trigger.setAttribute("aria-expanded", "false");
+				if (entry.arrow) entry.arrow.style.transform = "rotate(0deg)";
 				entry.panel.classList.add("opacity-0", "translate-y-1");
 				window.setTimeout(() => {
 					if (isOpen(entry)) return;
@@ -55,6 +53,7 @@
 				entry.panel.setAttribute("data-state", "open");
 				entry.trigger.setAttribute("data-state", "open");
 				entry.trigger.setAttribute("aria-expanded", "true");
+				if (entry.arrow) entry.arrow.style.transform = "rotate(180deg)";
 			};
 
 			for (let e = 0; e < entries.length; e += 1) {

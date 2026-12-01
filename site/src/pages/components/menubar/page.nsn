@@ -29,71 +29,103 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Menubar.nsn</span>
             </div>
-            <div data-panel="preview" class="flex min-h-[16rem] items-start justify-start bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
-  <Menubar>
-    <div data-menubar-menu class="relative">
-      <button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">File</button>
-      <div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">New tab<span class="text-xs text-slate-400">&#8984;T</span></button>
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">New window<span class="text-xs text-slate-400">&#8984;N</span></button>
-        <div class="my-1 h-px bg-slate-200 dark:bg-slate-800"></div>
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Print<span class="text-xs text-slate-400">&#8984;P</span></button>
-      </div>
-    </div>
-    <div data-menubar-menu class="relative">
-      <button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Edit</button>
-      <div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Undo<span class="text-xs text-slate-400">&#8984;Z</span></button>
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Redo<span class="text-xs text-slate-400">&#8679;&#8984;Z</span></button>
-      </div>
-    </div>
-    <div data-menubar-menu class="relative">
-      <button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">View</button>
-      <div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Reload<span class="text-xs text-slate-400">&#8984;R</span></button>
-        <button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Toggle sidebar<span class="text-xs text-slate-400">&#8984;B</span></button>
-      </div>
-    </div>
-  </Menubar>
-</div></div>
+            <div data-panel="preview" class="flex min-h-84 items-start justify-start bg-white p-8 dark:bg-slate-900"><Menubar>
+  <MenubarMenu>
+    <MenubarTrigger>File</MenubarTrigger>
+    <MenubarContent>
+      <MenubarGroup>
+        <MenubarItem>New Tab<MenubarShortcut>⌘T</MenubarShortcut></MenubarItem>
+        <MenubarItem>New Window<MenubarShortcut>⌘N</MenubarShortcut></MenubarItem>
+      </MenubarGroup>
+      <MenubarSeparator />
+      <MenubarGroup>
+        <MenubarItem>Share</MenubarItem>
+        <MenubarItem>Print<MenubarShortcut>⌘P</MenubarShortcut></MenubarItem>
+      </MenubarGroup>
+      <MenubarSeparator />
+      <MenubarSub>
+        <MenubarSubTrigger>More</MenubarSubTrigger>
+        <MenubarSubContent>
+          <MenubarItem>Email link</MenubarItem>
+          <MenubarItem>Messages</MenubarItem>
+        </MenubarSubContent>
+      </MenubarSub>
+    </MenubarContent>
+  </MenubarMenu>
+  <MenubarMenu>
+    <MenubarTrigger>View</MenubarTrigger>
+    <MenubarContent>
+      <MenubarCheckboxItem data-checked="true">Show bookmarks bar</MenubarCheckboxItem>
+      <MenubarCheckboxItem>Show full URLs</MenubarCheckboxItem>
+      <MenubarSeparator />
+      <MenubarItem>Reload<MenubarShortcut>⌘R</MenubarShortcut></MenubarItem>
+    </MenubarContent>
+  </MenubarMenu>
+  <MenubarMenu>
+    <MenubarTrigger>Profiles</MenubarTrigger>
+    <MenubarContent>
+      <MenubarRadioGroup>
+        <MenubarRadioItem data-checked="true">Andy</MenubarRadioItem>
+        <MenubarRadioItem>Benoit</MenubarRadioItem>
+        <MenubarRadioItem>Luis</MenubarRadioItem>
+      </MenubarRadioGroup>
+    </MenubarContent>
+  </MenubarMenu>
+</Menubar></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
-  &lt;Menubar&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;File&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;New tab&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;T&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;New window&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;N&lt;/span&gt;&lt;/button&gt;
-        &lt;div class="my-1 h-px bg-slate-200 dark:bg-slate-800"&gt;&lt;/div&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Print&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;P&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Edit&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Undo&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;Z&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Redo&lt;span class="text-xs text-slate-400"&gt;&amp;#8679;&amp;#8984;Z&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;View&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Reload&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;R&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Toggle sidebar&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;B&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-  &lt;/Menubar&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Menubar&gt;
+  &lt;MenubarMenu&gt;
+    &lt;MenubarTrigger&gt;File&lt;/MenubarTrigger&gt;
+    &lt;MenubarContent&gt;
+      &lt;MenubarGroup&gt;
+        &lt;MenubarItem&gt;New Tab&lt;MenubarShortcut&gt;⌘T&lt;/MenubarShortcut&gt;&lt;/MenubarItem&gt;
+        &lt;MenubarItem&gt;New Window&lt;MenubarShortcut&gt;⌘N&lt;/MenubarShortcut&gt;&lt;/MenubarItem&gt;
+      &lt;/MenubarGroup&gt;
+      &lt;MenubarSeparator /&gt;
+      &lt;MenubarGroup&gt;
+        &lt;MenubarItem&gt;Share&lt;/MenubarItem&gt;
+        &lt;MenubarItem&gt;Print&lt;MenubarShortcut&gt;⌘P&lt;/MenubarShortcut&gt;&lt;/MenubarItem&gt;
+      &lt;/MenubarGroup&gt;
+      &lt;MenubarSeparator /&gt;
+      &lt;MenubarSub&gt;
+        &lt;MenubarSubTrigger&gt;More&lt;/MenubarSubTrigger&gt;
+        &lt;MenubarSubContent&gt;
+          &lt;MenubarItem&gt;Email link&lt;/MenubarItem&gt;
+          &lt;MenubarItem&gt;Messages&lt;/MenubarItem&gt;
+        &lt;/MenubarSubContent&gt;
+      &lt;/MenubarSub&gt;
+    &lt;/MenubarContent&gt;
+  &lt;/MenubarMenu&gt;
+  &lt;MenubarMenu&gt;
+    &lt;MenubarTrigger&gt;View&lt;/MenubarTrigger&gt;
+    &lt;MenubarContent&gt;
+      &lt;MenubarCheckboxItem data-checked="true"&gt;Show bookmarks bar&lt;/MenubarCheckboxItem&gt;
+      &lt;MenubarCheckboxItem&gt;Show full URLs&lt;/MenubarCheckboxItem&gt;
+      &lt;MenubarSeparator /&gt;
+      &lt;MenubarItem&gt;Reload&lt;MenubarShortcut&gt;⌘R&lt;/MenubarShortcut&gt;&lt;/MenubarItem&gt;
+    &lt;/MenubarContent&gt;
+  &lt;/MenubarMenu&gt;
+  &lt;MenubarMenu&gt;
+    &lt;MenubarTrigger&gt;Profiles&lt;/MenubarTrigger&gt;
+    &lt;MenubarContent&gt;
+      &lt;MenubarRadioGroup&gt;
+        &lt;MenubarRadioItem data-checked="true"&gt;Andy&lt;/MenubarRadioItem&gt;
+        &lt;MenubarRadioItem&gt;Benoit&lt;/MenubarRadioItem&gt;
+        &lt;MenubarRadioItem&gt;Luis&lt;/MenubarRadioItem&gt;
+      &lt;/MenubarRadioGroup&gt;
+    &lt;/MenubarContent&gt;
+  &lt;/MenubarMenu&gt;
+&lt;/Menubar&gt;</code></pre>
 </div></div>
         </div>
 
         <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Menubar.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Menubar/</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">shell</span>
@@ -103,45 +135,34 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Hover or click a <code class="font-mono">data-menubar-trigger</code> to open the menu in its <code class="font-mono">data-menubar-menu</code> wrapper. Moving across the bar switches menus, and an item click, an outside click or Escape closes them. Items are ordinary buttons — style them with <code class="font-mono">hover:bg-slate-100</code> as above.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Compose <code class="font-mono">MenubarMenu</code>, <code class="font-mono">MenubarTrigger</code>, and <code class="font-mono">MenubarContent</code>. Items, groups, separators, sub-menus, checkbox and radio items are plain markup; hover or click a trigger to open, and an item click, an outside click or Escape closes.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
-  &lt;Menubar&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;File&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;New tab&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;T&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;New window&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;N&lt;/span&gt;&lt;/button&gt;
-        &lt;div class="my-1 h-px bg-slate-200 dark:bg-slate-800"&gt;&lt;/div&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Print&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;P&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Edit&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Undo&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;Z&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Redo&lt;span class="text-xs text-slate-400"&gt;&amp;#8679;&amp;#8984;Z&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-    &lt;div data-menubar-menu class="relative"&gt;
-      &lt;button type="button" data-menubar-trigger class="rounded-sm px-3 py-1 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;View&lt;/button&gt;
-      &lt;div data-menubar-content class="absolute left-0 top-full z-50 mt-1 min-w-[10rem] translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Reload&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;R&lt;/span&gt;&lt;/button&gt;
-        &lt;button type="button" data-menubar-item class="flex w-full items-center justify-between gap-8 rounded-sm px-2 py-1.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Toggle sidebar&lt;span class="text-xs text-slate-400"&gt;&amp;#8984;B&lt;/span&gt;&lt;/button&gt;
-      &lt;/div&gt;
-    &lt;/div&gt;
-  &lt;/Menubar&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Menubar&gt;
+  &lt;MenubarMenu&gt;
+    &lt;MenubarTrigger&gt;File&lt;/MenubarTrigger&gt;
+    &lt;MenubarContent&gt;
+      &lt;MenubarGroup&gt;
+        &lt;MenubarItem&gt;New Tab&lt;MenubarShortcut&gt;⌘T&lt;/MenubarShortcut&gt;&lt;/MenubarItem&gt;
+      &lt;/MenubarGroup&gt;
+      &lt;MenubarSeparator /&gt;
+      &lt;MenubarSub&gt;
+        &lt;MenubarSubTrigger&gt;More&lt;/MenubarSubTrigger&gt;
+        &lt;MenubarSubContent&gt;
+          &lt;MenubarItem&gt;Email link&lt;/MenubarItem&gt;
+        &lt;/MenubarSubContent&gt;
+      &lt;/MenubarSub&gt;
+    &lt;/MenubarContent&gt;
+  &lt;/MenubarMenu&gt;
+&lt;/Menubar&gt;</code></pre>
 </div>
 
         
-        
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Compose <code class="font-mono">MenubarMenu</code>, <code class="font-mono">MenubarTrigger</code>, <code class="font-mono">MenubarContent</code>, <code class="font-mono">MenubarItem</code>, <code class="font-mono">MenubarGroup</code>, <code class="font-mono">MenubarLabel</code>, <code class="font-mono">MenubarSeparator</code>, <code class="font-mono">MenubarShortcut</code>, <code class="font-mono">MenubarSub</code>, <code class="font-mono">MenubarSubTrigger</code>, <code class="font-mono">MenubarSubContent</code>, <code class="font-mono">MenubarCheckboxItem</code>, <code class="font-mono">MenubarRadioGroup</code>, and <code class="font-mono">MenubarRadioItem</code>. <code class="font-mono">data-checked="true"</code> seeds an initially checked/selected item.</p>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/label" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Label</span></a>
