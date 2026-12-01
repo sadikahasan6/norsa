@@ -69,6 +69,5 @@
 </norsa:script>
 
 <div data-input-otp class="flex gap-2" data-length="{length}">
-	{#if length}{/if}
 	<slot />
 </div>

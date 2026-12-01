@@ -34,7 +34,7 @@
   <p class="text-xs text-slate-500 dark:text-slate-400">Escape, the overlay or Cancel closes it.</p>
 </div>
 <AlertDialog>
-  <h2 class="text-lg font-semibold">Are you absolutely sure?</h2>
+  <h3 class="text-lg font-semibold">Are you absolutely sure?</h3>
   <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">This action cannot be undone. This will permanently delete your account.</p>
   <div class="mt-5 flex justify-end gap-2">
     <Button variant="outline" size="sm" data-alert-dialog-close>Cancel</Button>
@@ -60,7 +60,7 @@
         </div>
 
         <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 64 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/AlertDialog.nsn</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">

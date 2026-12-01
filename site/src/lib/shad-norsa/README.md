@@ -5,7 +5,13 @@ canonical copy ships in `asset/lib.tar.gz` and is unpacked into
 `src/lib/shad-norsa/` by `ns init`. The set
 follows Norsa's rules strictly:
 
-- Every component is a single `.nsn` file under `src/lib/shad-norsa/`.
+- Every component is a `.nsn` file under `src/lib/shad-norsa/`; the file name is
+  the tag name. A component with sub-components keeps its whole family in a
+  folder of the same name — `Accordion/Accordion.nsn` next to `AccordionItem.nsn`,
+  `AccordionTrigger.nsn` and `AccordionContent.nsn` — so the top level holds one
+  file per standalone component and one folder per compound one (55 components,
+  81 files). Compound families: Accordion, Alert, Card, Carousel, Table, Tabs,
+  ToggleGroup, Tooltip.
 - Props are declared with Norsa's `type name = default("default")` syntax and
   referenced as `{name}` in markup.
 - Styling uses Tailwind utility classes with `dark:` variants, mirroring the
@@ -38,15 +44,31 @@ Use a component by its file name (Norsa discovers any `.nsn` under `src/`):
 
 ## Components
 
-Accordion, AccordionItem, AlertDialog, Alert, AlertTitle, AlertDescription,
-AspectRatio, Avatar, Badge, Breadcrumb, Button, ButtonGroup, Calendar, Card,
-CardHeader, CardTitle, CardDescription, CardContent, CardFooter, Carousel,
-Chart, Checkbox, Collapsible, Command, ContextMenu, Dialog, Drawer,
-DropdownMenu, Empty, Field, Form, HoverCard, Input, InputGroup, InputOTP,
-Item, Kbd, Label, Menubar, NativeSelect, NavigationMenu, Pagination, Popover,
-Progress, RadioGroup, Resizable, ScrollArea, Select, Separator, Sheet, Sidebar,
-Skeleton, Slider, Spinner, Sonner, Switch, Table, TabsList, TabsTrigger,
-TabsContent, Textarea, Toggle, ToggleGroup, Tooltip
+55 components in 87 files: 45 single files at the top level and 10 folders
+for the compound families.
+
+```
+Breadcrumb/             Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator
+Accordion/           Accordion, AccordionContent, AccordionItem, AccordionTrigger
+Alert/               Alert, AlertDescription, AlertTitle
+Card/                Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle
+Carousel/            Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
+InputOTP/             InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator
+Table/               Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow
+Tabs/                TabsContent, TabsList, TabsTrigger
+ToggleGroup/         ToggleGroup, ToggleGroupItem
+Tooltip/             Tooltip, TooltipContent, TooltipTrigger
+```
+
+Single-file components:
+
+AlertDialog, AspectRatio, Avatar, Badge, Button, ButtonGroup,
+Calendar, Chart, Checkbox, Collapsible, Command, ContextMenu, DatePicker,
+Dialog, Drawer, DropdownMenu, Empty, Field, Form, HoverCard, Input,
+InputGroup, Item, Kbd, Label, Menubar, NativeSelect,
+NavigationMenu, Pagination, Popover, Progress, RadioGroup, Resizable,
+ScrollArea, Select, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
+Spinner, Switch, Textarea, Toggle
 
 ## Conventions
 
@@ -67,15 +89,18 @@ TabsContent, Textarea, Toggle, ToggleGroup, Tooltip
   pass through to the root element as-is.
 - `<textarea>` is a raw element: its attributes are copied verbatim, so it
   uses static attribute values plus usage-site passthrough instead of bindings.
-- `InputOTP` fills `length` slots by itself when no `<input>` children are
-  given; hand-written slots are left exactly as they are.
+- `InputOTP` fills `length` slots by itself when no slot children are given;
+  `InputOTPGroup` wraps a group of slots and `InputOTPSeparator` splits slot
+  groups, so `<InputOTP length="6">` can be composed as
+  group/slot/separator without hand-written inputs.
 - `Avatar` shows its fallback text both when `src` is empty and when the image
   fails to load, so a dead URL never leaves a broken-image icon behind.
 - `Progress` carries `role="progressbar"` with `aria-valuenow` from `value`.
 - Prefer semantic slate/zinc palette classes so components work without extra
   theme tokens.
-- To add a component, create `src/lib/shad-norsa/Name.nsn` and it is picked
-  up automatically by Norsa's component discovery.
+- To add a component, create `src/lib/shad-norsa/Name.nsn` (or
+  `src/lib/shad-norsa/Name/Name.nsn` when it has sub-components) and it is
+  picked up automatically by Norsa's component discovery.
 
 ## Dark mode
 

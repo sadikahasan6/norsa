@@ -29,33 +29,35 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Tooltip.nsn</span>
             </div>
-            <div data-panel="preview" class="flex min-h-[10rem] items-start justify-start bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md py-8">
+            <div data-panel="preview" class="flex min-h-[12rem] items-center justify-center bg-white p-8 dark:bg-slate-900">
   <Tooltip>
-    <button type="button" data-tooltip-trigger class="inline-flex size-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900" aria-label="Add to library">
-      <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
-    </button>
-    <div data-tooltip-content role="tooltip" class="absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs text-slate-50 opacity-0 shadow-md transition-all duration-150 dark:bg-slate-50 dark:text-slate-900">Add to library</div>
+    <TooltipTrigger>
+      <Button variant="outline">Hover</Button>
+    </TooltipTrigger>
+    <TooltipContent>
+      Add to library
+    </TooltipContent>
   </Tooltip>
-</div></div>
+</div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md py-8"&gt;
-  &lt;Tooltip&gt;
-    &lt;button type="button" data-tooltip-trigger class="inline-flex size-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900" aria-label="Add to library"&gt;
-      &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M12 5v14"&gt;&lt;/path&gt;&lt;path d="M5 12h14"&gt;&lt;/path&gt;&lt;/svg&gt;
-    &lt;/button&gt;
-    &lt;div data-tooltip-content role="tooltip" class="absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs text-slate-50 opacity-0 shadow-md transition-all duration-150 dark:bg-slate-50 dark:text-slate-900"&gt;Add to library&lt;/div&gt;
-  &lt;/Tooltip&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;
+    &lt;Button variant="outline"&gt;Hover&lt;/Button&gt;
+  &lt;/TooltipTrigger&gt;
+  &lt;TooltipContent&gt;
+    Add to library
+  &lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;</code></pre>
 </div></div>
         </div>
 
         <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 64 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Tooltip.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives in <code class="font-mono">src/lib/shad-norsa/Tooltip/</code> together with <code class="font-mono">TooltipTrigger.nsn</code> and <code class="font-mono">TooltipContent.nsn</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">shell</span>
@@ -65,26 +67,128 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Hover or focus the element marked <code class="font-mono">data-tooltip-trigger</code> and the label in <code class="font-mono">data-tooltip-content</code> appears above it after a short delay; leaving, blurring or Escape hides it. Position the label with <code class="font-mono">absolute bottom-full left-1/2</code> as above.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Wrap any interactive element in <code class="font-mono">TooltipTrigger</code> and place the popup text inside <code class="font-mono">TooltipContent</code>. Hovering or focusing the trigger opens the tooltip; leaving, blurring, or pressing <code class="font-mono">Escape</code> closes it. For simple text labels, you can also pass <code class="font-mono">content="..."</code> directly on <code class="font-mono">&lt;Tooltip&gt;</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md py-8"&gt;
-  &lt;Tooltip&gt;
-    &lt;button type="button" data-tooltip-trigger class="inline-flex size-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900" aria-label="Add to library"&gt;
-      &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M12 5v14"&gt;&lt;/path&gt;&lt;path d="M5 12h14"&gt;&lt;/path&gt;&lt;/svg&gt;
-    &lt;/button&gt;
-    &lt;div data-tooltip-content role="tooltip" class="absolute bottom-full left-1/2 z-50 mb-2 -translate-x-1/2 translate-y-1 whitespace-nowrap rounded-md bg-slate-900 px-3 py-1.5 text-xs text-slate-50 opacity-0 shadow-md transition-all duration-150 dark:bg-slate-50 dark:text-slate-900"&gt;Add to library&lt;/div&gt;
-  &lt;/Tooltip&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;
+    &lt;Button variant="outline"&gt;Hover&lt;/Button&gt;
+  &lt;/TooltipTrigger&gt;
+  &lt;TooltipContent&gt;Add to library&lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;</code></pre>
 </div>
 
-        
-        
+        <h2 id="examples" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Examples</h2>
+
+        <h3 class="mt-8 text-lg font-semibold">Side</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Use the <code class="font-mono">side</code> prop on <code class="font-mono">TooltipContent</code> (or on <code class="font-mono">Tooltip</code> with <code class="font-mono">content</code>) to place the popup on any edge.</p>
+        <div class="mt-3 flex min-h-[12rem] flex-wrap items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-10 dark:border-slate-800 dark:bg-slate-900">
+            <Tooltip>
+                <TooltipTrigger><Button variant="outline" size="sm">Top</Button></TooltipTrigger>
+                <TooltipContent side="top">Tooltip on top</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+                <TooltipTrigger><Button variant="outline" size="sm">Right</Button></TooltipTrigger>
+                <TooltipContent side="right">Tooltip on right</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+                <TooltipTrigger><Button variant="outline" size="sm">Bottom</Button></TooltipTrigger>
+                <TooltipContent side="bottom">Tooltip on bottom</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+                <TooltipTrigger><Button variant="outline" size="sm">Left</Button></TooltipTrigger>
+                <TooltipContent side="left">Tooltip on left</TooltipContent>
+            </Tooltip>
+        </div>
+        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
+  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
+    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
+  </div>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;&lt;Button variant="outline" size="sm"&gt;Top&lt;/Button&gt;&lt;/TooltipTrigger&gt;
+  &lt;TooltipContent side="top"&gt;Tooltip on top&lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;
+&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;&lt;Button variant="outline" size="sm"&gt;Right&lt;/Button&gt;&lt;/TooltipTrigger&gt;
+  &lt;TooltipContent side="right"&gt;Tooltip on right&lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;
+&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;&lt;Button variant="outline" size="sm"&gt;Bottom&lt;/Button&gt;&lt;/TooltipTrigger&gt;
+  &lt;TooltipContent side="bottom"&gt;Tooltip on bottom&lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;
+&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;&lt;Button variant="outline" size="sm"&gt;Left&lt;/Button&gt;&lt;/TooltipTrigger&gt;
+  &lt;TooltipContent side="left"&gt;Tooltip on left&lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;</code></pre>
+</div>
+
+        <h3 class="mt-8 text-lg font-semibold">Keyboard shortcut</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Compose rich content inside <code class="font-mono">TooltipContent</code> such as keyboard hints with <code class="font-mono">Kbd</code>.</p>
+        <div class="mt-3 flex min-h-[10rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
+            <Tooltip>
+                <TooltipTrigger>
+                    <Button variant="outline" size="icon" aria-label="Save changes">
+                        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                    <span class="flex items-center gap-1.5">Save changes <Kbd class="border-slate-700 bg-slate-800 text-slate-100 dark:border-slate-300 dark:bg-slate-200 dark:text-slate-900">⌘S</Kbd></span>
+                </TooltipContent>
+            </Tooltip>
+        </div>
+        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
+  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
+    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
+  </div>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Tooltip&gt;
+  &lt;TooltipTrigger&gt;
+    &lt;Button variant="outline" size="icon" aria-label="Save changes"&gt;...&lt;/Button&gt;
+  &lt;/TooltipTrigger&gt;
+  &lt;TooltipContent&gt;
+    &lt;span class="flex items-center gap-1.5"&gt;Save changes &lt;Kbd&gt;⌘S&lt;/Kbd&gt;&lt;/span&gt;
+  &lt;/TooltipContent&gt;
+&lt;/Tooltip&gt;</code></pre>
+</div>
+
+        <h3 class="mt-8 text-lg font-semibold">Shorthand &amp; delay</h3>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">For plain text tooltips, pass <code class="font-mono">content</code> directly on <code class="font-mono">Tooltip</code> without <code class="font-mono">TooltipTrigger</code> or <code class="font-mono">TooltipContent</code>. Use <code class="font-mono">delay</code> (in ms) to control hover latency.</p>
+        <div class="mt-3 flex min-h-[10rem] flex-wrap items-center justify-center gap-4 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
+            <Tooltip content="Opens immediately" delay="0">
+                <Button variant="secondary" size="sm">Instant (0ms)</Button>
+            </Tooltip>
+            <Tooltip content="Shown after 500ms" side="bottom" delay="500">
+                <Button variant="outline" size="sm">Delayed (500ms)</Button>
+            </Tooltip>
+            <Tooltip content="Always visible" open="true">
+                <Button variant="ghost" size="sm">Open by default</Button>
+            </Tooltip>
+        </div>
+        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
+  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
+    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
+    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
+  </div>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Tooltip content="Opens immediately" delay="0"&gt;
+  &lt;Button variant="secondary" size="sm"&gt;Instant (0ms)&lt;/Button&gt;
+&lt;/Tooltip&gt;
+
+&lt;Tooltip content="Shown after 500ms" side="bottom" delay="500"&gt;
+  &lt;Button variant="outline" size="sm"&gt;Delayed (500ms)&lt;/Button&gt;
+&lt;/Tooltip&gt;
+
+&lt;Tooltip content="Always visible" open="true"&gt;
+  &lt;Button variant="ghost" size="sm"&gt;Open by default&lt;/Button&gt;
+&lt;/Tooltip&gt;</code></pre>
+</div>
+
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the tooltip is visible.</td></tr></tbody></table></div>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Tooltip</code> coordinates hover/focus state, <code class="font-mono">TooltipTrigger</code> wraps the target element, and <code class="font-mono">TooltipContent</code> styles and positions the popup.</p>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"true" | "false"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the tooltip starts visible on mount.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">content</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Optional shorthand label on <code class="font-mono text-xs">Tooltip</code> when omitting <code class="font-mono text-xs">TooltipContent</code>.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">side</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"top" | "right" | "bottom" | "left"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"top"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Which edge of the trigger the tooltip appears on (<code class="font-mono text-xs">TooltipContent</code> or <code class="font-mono text-xs">Tooltip</code> shorthand).</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">delay</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"150"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Delay in milliseconds before showing on hover or focus.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/toggle-group" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← ToggleGroup</span></a>
@@ -99,8 +203,7 @@
                 <a href="#preview" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Preview</a>
                 <a href="#installation" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Installation</a>
                 <a href="#usage" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Usage</a>
-                
-                
+                <a href="#examples" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Examples</a>
                 <a href="#api" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">API Reference</a>
             </nav>
         </div>
