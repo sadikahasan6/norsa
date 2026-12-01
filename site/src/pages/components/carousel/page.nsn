@@ -29,11 +29,30 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Carousel.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="max-w-md">
+            <div data-panel="preview" class="flex min-h-80 items-center justify-center bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
   <Carousel>
-    <div class="flex h-36 items-center justify-center text-sm bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">1</div>
-    <div class="flex h-36 items-center justify-center text-sm bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300">2</div>
-    <div class="flex h-36 items-center justify-center text-sm bg-slate-300 text-slate-700 dark:bg-slate-600 dark:text-slate-200">3</div>
+    <CarouselContent>
+      <CarouselItem>
+        <Card>
+          <CardHeader><CardTitle>Project Atlas</CardTitle><CardDescription>Production deployment</CardDescription></CardHeader>
+          <CardContent><div class="flex h-28 items-center justify-center rounded-lg bg-slate-100 text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">Healthy · 99.99% uptime</div></CardContent>
+        </Card>
+      </CarouselItem>
+      <CarouselItem>
+        <Card>
+          <CardHeader><CardTitle>Project Norsa</CardTitle><CardDescription>Framework documentation</CardDescription></CardHeader>
+          <CardContent><div class="flex h-28 items-center justify-center rounded-lg bg-slate-100 text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">68 routes · 1 asset</div></CardContent>
+        </Card>
+      </CarouselItem>
+      <CarouselItem>
+        <Card>
+          <CardHeader><CardTitle>Project Studio</CardTitle><CardDescription>Database workspace</CardDescription></CardHeader>
+          <CardContent><div class="flex h-28 items-center justify-center rounded-lg bg-slate-100 text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">12 tables · 4 migrations</div></CardContent>
+        </Card>
+      </CarouselItem>
+    </CarouselContent>
+    <CarouselPrevious />
+    <CarouselNext />
   </Carousel>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
@@ -42,9 +61,21 @@
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
   <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Carousel&gt;
-  &lt;div class="flex h-36 items-center justify-center text-sm bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"&gt;1&lt;/div&gt;
-  &lt;div class="flex h-36 items-center justify-center text-sm bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"&gt;2&lt;/div&gt;
-  &lt;div class="flex h-36 items-center justify-center text-sm bg-slate-300 text-slate-700 dark:bg-slate-600 dark:text-slate-200"&gt;3&lt;/div&gt;
+  &lt;CarouselContent&gt;
+    &lt;CarouselItem&gt;
+      &lt;Card&gt;
+        &lt;CardHeader&gt;
+          &lt;CardTitle&gt;Project Atlas&lt;/CardTitle&gt;
+          &lt;CardDescription&gt;Production deployment&lt;/CardDescription&gt;
+        &lt;/CardHeader&gt;
+        &lt;CardContent&gt;Healthy · 99.99% uptime&lt;/CardContent&gt;
+      &lt;/Card&gt;
+    &lt;/CarouselItem&gt;
+    &lt;CarouselItem&gt;...&lt;/CarouselItem&gt;
+    &lt;CarouselItem&gt;...&lt;/CarouselItem&gt;
+  &lt;/CarouselContent&gt;
+  &lt;CarouselPrevious /&gt;
+  &lt;CarouselNext /&gt;
 &lt;/Carousel&gt;</code></pre>
 </div></div>
         </div>
@@ -61,7 +92,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Carousel.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono">CarouselContent</code> for the snap track, wrap each slide in <code class="font-mono">CarouselItem</code>, and place <code class="font-mono">CarouselPrevious</code> and <code class="font-mono">CarouselNext</code> for navigation. The root adds dots and keeps controls synchronized with scroll position.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -80,7 +111,7 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Each direct child of <code class="font-mono">Carousel</code> is one slide. The component turns the row into a snap-scrolling track, then adds the previous/next buttons and dots and keeps the active dot and the arrows in sync with the scroll position.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Carousel</code> owns slide state and navigation. <code class="font-mono">CarouselContent</code> renders the snap track, <code class="font-mono">CarouselItem</code> defines a slide, and <code class="font-mono">CarouselPrevious</code>/<code class="font-mono">CarouselNext</code> provide accessible controls.</p>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/card" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Card</span></a>

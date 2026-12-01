@@ -1,0 +1,3 @@
+<tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+	<slot />
+</tbody>

@@ -1,0 +1,3 @@
+<div data-carousel-item class="min-w-0 shrink-0 basis-full snap-start">
+	<slot />
+</div>

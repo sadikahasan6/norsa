@@ -1,0 +1,3 @@
+<div data-carousel-content class="contents">
+	<slot />
+</div>

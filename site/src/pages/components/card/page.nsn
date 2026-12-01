@@ -29,31 +29,42 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Card.nsn</span>
             </div>
-            <div data-panel="preview" class="flex min-h-[20rem] items-center justify-center bg-white p-8 dark:bg-slate-900"><div class="max-w-sm">
-  <Card title="Create project" description="Deploy your new project in one click." footer="You can rename the project later.">
-    <div class="flex flex-col gap-3">
-      <Input placeholder="Name of your project" />
-      <div class="flex justify-end gap-2"><Button variant="outline" size="sm">Cancel</Button><Button size="sm">Deploy</Button></div>
-    </div>
+            <div data-panel="preview" class="flex min-h-80 items-center justify-center bg-white p-8 dark:bg-slate-900">
+  <Card class="w-full max-w-sm">
+    <CardHeader>
+      <CardTitle>Create project</CardTitle>
+      <CardDescription>Deploy your new project in one click.</CardDescription>
+    </CardHeader>
+    <CardContent>
+      <div class="space-y-2">
+        <Label for="project-name">Name</Label>
+        <Input id="project-name" placeholder="My project" />
+      </div>
+    </CardContent>
+    <CardFooter class="justify-end gap-2">
+      <Button variant="outline" size="sm">Cancel</Button>
+      <Button size="sm">Deploy</Button>
+    </CardFooter>
   </Card>
-</div></div>
+</div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card
-  title="Create project"
-  description="Deploy your new project in one click."
-  footer="You can rename the project later."
-&gt;
-  &lt;div class="flex flex-col gap-3"&gt;
-    &lt;Input placeholder="Name of your project" /&gt;
-    &lt;div class="flex justify-end gap-2"&gt;
-      &lt;Button variant="outline" size="sm"&gt;Cancel&lt;/Button&gt;
-      &lt;Button size="sm"&gt;Deploy&lt;/Button&gt;
-    &lt;/div&gt;
-  &lt;/div&gt;
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card class="w-full max-w-sm"&gt;
+  &lt;CardHeader&gt;
+    &lt;CardTitle&gt;Create project&lt;/CardTitle&gt;
+    &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
+  &lt;/CardHeader&gt;
+  &lt;CardContent&gt;
+    &lt;Label for="project-name"&gt;Name&lt;/Label&gt;
+    &lt;Input id="project-name" placeholder="My project" /&gt;
+  &lt;/CardContent&gt;
+  &lt;CardFooter class="justify-end gap-2"&gt;
+    &lt;Button variant="outline" size="sm"&gt;Cancel&lt;/Button&gt;
+    &lt;Button size="sm"&gt;Deploy&lt;/Button&gt;
+  &lt;/CardFooter&gt;
 &lt;/Card&gt;</code></pre>
 </div></div>
         </div>
@@ -70,7 +81,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Card</code> is one component: <code class="font-mono">title</code> and <code class="font-mono">description</code> build the header, <code class="font-mono">footer</code> adds a bordered footer, and the children are the body.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono">CardHeader</code>, <code class="font-mono">CardTitle</code>, <code class="font-mono">CardDescription</code>, <code class="font-mono">CardContent</code>, and <code class="font-mono">CardFooter</code> for an explicit shadcn-style composition. The convenience <code class="font-mono">Card</code> props remain available for smaller cards.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>

@@ -29,15 +29,54 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Table.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
+            <div data-panel="preview" class="overflow-x-auto bg-white p-8 dark:bg-slate-900"><div class="min-w-184 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
   <Table>
-    <thead class="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-      <tr><th class="px-4 py-3">Invoice</th><th class="px-4 py-3">Status</th><th class="px-4 py-3">Amount</th></tr>
-    </thead>
-    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-      <tr><td class="px-4 py-3 font-medium">INV-001</td><td class="px-4 py-3">Paid</td><td class="px-4 py-3">$250.00</td></tr>
-      <tr><td class="px-4 py-3 font-medium">INV-002</td><td class="px-4 py-3">Pending</td><td class="px-4 py-3">$150.00</td></tr>
-    </tbody>
+    <TableCaption>A list of recent invoices.</TableCaption>
+    <TableHeader>
+      <TableRow>
+        <TableHead>Invoice</TableHead>
+        <TableHead>Status</TableHead>
+        <TableHead>Method</TableHead>
+        <TableHead>Date</TableHead>
+        <TableHead align="right">Amount</TableHead>
+      </TableRow>
+    </TableHeader>
+    <TableBody>
+      <TableRow>
+        <TableCell weight="medium">INV-001</TableCell>
+        <TableCell><span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Paid</span></TableCell>
+        <TableCell>Visa •••• 4242</TableCell>
+        <TableCell>Nov 28, 2026</TableCell>
+        <TableCell align="right" weight="medium">$250.00</TableCell>
+      </TableRow>
+      <TableRow>
+        <TableCell weight="medium">INV-002</TableCell>
+        <TableCell><span class="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">Pending</span></TableCell>
+        <TableCell>Bank transfer</TableCell>
+        <TableCell>Nov 29, 2026</TableCell>
+        <TableCell align="right" weight="medium">$150.00</TableCell>
+      </TableRow>
+      <TableRow>
+        <TableCell weight="medium">INV-003</TableCell>
+        <TableCell><span class="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">Draft</span></TableCell>
+        <TableCell>—</TableCell>
+        <TableCell>Nov 30, 2026</TableCell>
+        <TableCell align="right" weight="medium">$475.50</TableCell>
+      </TableRow>
+      <TableRow>
+        <TableCell weight="medium">INV-004</TableCell>
+        <TableCell><span class="inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Paid</span></TableCell>
+        <TableCell>Mastercard •••• 1881</TableCell>
+        <TableCell>Dec 1, 2026</TableCell>
+        <TableCell align="right" weight="medium">$320.00</TableCell>
+      </TableRow>
+    </TableBody>
+    <TableFooter>
+      <TableRow>
+        <TableCell colspan="4" weight="medium">Total</TableCell>
+        <TableCell align="right" weight="medium">$1,195.50</TableCell>
+      </TableRow>
+    </TableFooter>
   </Table>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
@@ -45,17 +84,54 @@
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800"&gt;
-  &lt;Table&gt;
-    &lt;thead class="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"&gt;
-      &lt;tr&gt;&lt;th class="px-4 py-3"&gt;Invoice&lt;/th&gt;&lt;th class="px-4 py-3"&gt;Status&lt;/th&gt;&lt;th class="px-4 py-3"&gt;Amount&lt;/th&gt;&lt;/tr&gt;
-    &lt;/thead&gt;
-    &lt;tbody class="divide-y divide-slate-200 dark:divide-slate-800"&gt;
-      &lt;tr&gt;&lt;td class="px-4 py-3 font-medium"&gt;INV-001&lt;/td&gt;&lt;td class="px-4 py-3"&gt;Paid&lt;/td&gt;&lt;td class="px-4 py-3"&gt;$250.00&lt;/td&gt;&lt;/tr&gt;
-      &lt;tr&gt;&lt;td class="px-4 py-3 font-medium"&gt;INV-002&lt;/td&gt;&lt;td class="px-4 py-3"&gt;Pending&lt;/td&gt;&lt;td class="px-4 py-3"&gt;$150.00&lt;/td&gt;&lt;/tr&gt;
-    &lt;/tbody&gt;
-  &lt;/Table&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Table&gt;
+  &lt;TableCaption&gt;A list of recent invoices.&lt;/TableCaption&gt;
+  &lt;TableHeader&gt;
+    &lt;TableRow&gt;
+      &lt;TableHead&gt;Invoice&lt;/TableHead&gt;
+      &lt;TableHead&gt;Status&lt;/TableHead&gt;
+      &lt;TableHead&gt;Method&lt;/TableHead&gt;
+      &lt;TableHead&gt;Date&lt;/TableHead&gt;
+      &lt;TableHead align="right"&gt;Amount&lt;/TableHead&gt;
+    &lt;/TableRow&gt;
+  &lt;/TableHeader&gt;
+  &lt;TableBody&gt;
+    &lt;TableRow&gt;
+      &lt;TableCell weight="medium"&gt;INV-001&lt;/TableCell&gt;
+      &lt;TableCell&gt;Paid&lt;/TableCell&gt;
+      &lt;TableCell&gt;Visa •••• 4242&lt;/TableCell&gt;
+      &lt;TableCell&gt;Nov 28, 2026&lt;/TableCell&gt;
+      &lt;TableCell align="right" weight="medium"&gt;$250.00&lt;/TableCell&gt;
+    &lt;/TableRow&gt;
+    &lt;TableRow&gt;
+      &lt;TableCell weight="medium"&gt;INV-002&lt;/TableCell&gt;
+      &lt;TableCell&gt;Pending&lt;/TableCell&gt;
+      &lt;TableCell&gt;Bank transfer&lt;/TableCell&gt;
+      &lt;TableCell&gt;Nov 29, 2026&lt;/TableCell&gt;
+      &lt;TableCell align="right" weight="medium"&gt;$150.00&lt;/TableCell&gt;
+    &lt;/TableRow&gt;
+    &lt;TableRow&gt;
+      &lt;TableCell weight="medium"&gt;INV-003&lt;/TableCell&gt;
+      &lt;TableCell&gt;Draft&lt;/TableCell&gt;
+      &lt;TableCell&gt;—&lt;/TableCell&gt;
+      &lt;TableCell&gt;Nov 30, 2026&lt;/TableCell&gt;
+      &lt;TableCell align="right" weight="medium"&gt;$475.50&lt;/TableCell&gt;
+    &lt;/TableRow&gt;
+    &lt;TableRow&gt;
+      &lt;TableCell weight="medium"&gt;INV-004&lt;/TableCell&gt;
+      &lt;TableCell&gt;Paid&lt;/TableCell&gt;
+      &lt;TableCell&gt;Mastercard •••• 1881&lt;/TableCell&gt;
+      &lt;TableCell&gt;Dec 1, 2026&lt;/TableCell&gt;
+      &lt;TableCell align="right" weight="medium"&gt;$320.00&lt;/TableCell&gt;
+    &lt;/TableRow&gt;
+  &lt;/TableBody&gt;
+  &lt;TableFooter&gt;
+    &lt;TableRow&gt;
+      &lt;TableCell colspan="4" weight="medium"&gt;Total&lt;/TableCell&gt;
+      &lt;TableCell align="right" weight="medium"&gt;$1,195.50&lt;/TableCell&gt;
+    &lt;/TableRow&gt;
+  &lt;/TableFooter&gt;
+&lt;/Table&gt;</code></pre>
 </div></div>
         </div>
 
@@ -71,7 +147,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Table.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Compose <code class="font-mono">TableHeader</code>, <code class="font-mono">TableBody</code>, <code class="font-mono">TableFooter</code>, <code class="font-mono">TableRow</code>, <code class="font-mono">TableHead</code>, <code class="font-mono">TableCell</code>, and <code class="font-mono">TableCaption</code>. Use <code class="font-mono">align="left|center|right"</code> on heads and cells, and <code class="font-mono">weight="medium"</code> for emphasized cells.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -79,13 +155,18 @@
   </div>
   <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800"&gt;
   &lt;Table&gt;
-    &lt;thead class="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"&gt;
-      &lt;tr&gt;&lt;th class="px-4 py-3"&gt;Invoice&lt;/th&gt;&lt;th class="px-4 py-3"&gt;Status&lt;/th&gt;&lt;th class="px-4 py-3"&gt;Amount&lt;/th&gt;&lt;/tr&gt;
-    &lt;/thead&gt;
-    &lt;tbody class="divide-y divide-slate-200 dark:divide-slate-800"&gt;
-      &lt;tr&gt;&lt;td class="px-4 py-3 font-medium"&gt;INV-001&lt;/td&gt;&lt;td class="px-4 py-3"&gt;Paid&lt;/td&gt;&lt;td class="px-4 py-3"&gt;$250.00&lt;/td&gt;&lt;/tr&gt;
-      &lt;tr&gt;&lt;td class="px-4 py-3 font-medium"&gt;INV-002&lt;/td&gt;&lt;td class="px-4 py-3"&gt;Pending&lt;/td&gt;&lt;td class="px-4 py-3"&gt;$150.00&lt;/td&gt;&lt;/tr&gt;
-    &lt;/tbody&gt;
+    &lt;TableHeader&gt;
+      &lt;TableRow&gt;
+        &lt;TableHead&gt;Invoice&lt;/TableHead&gt;
+        &lt;TableHead&gt;Status&lt;/TableHead&gt;
+      &lt;/TableRow&gt;
+    &lt;/TableHeader&gt;
+    &lt;TableBody&gt;
+      &lt;TableRow&gt;
+        &lt;TableCell weight="medium"&gt;INV-001&lt;/TableCell&gt;
+        &lt;TableCell&gt;Paid&lt;/TableCell&gt;
+      &lt;/TableRow&gt;
+    &lt;/TableBody&gt;
   &lt;/Table&gt;
 &lt;/div&gt;</code></pre>
 </div>
@@ -93,7 +174,16 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Table</code> wraps the table in a full-width layout. <code class="font-mono">TableHeader</code>, <code class="font-mono">TableBody</code>, <code class="font-mono">TableFooter</code>, <code class="font-mono">TableRow</code>, <code class="font-mono">TableHead</code>, <code class="font-mono">TableCell</code>, and <code class="font-mono">TableCaption</code> provide the semantic structure and reusable styles.</p>
+<ul class="mt-2 space-y-2 pl-5 text-sm leading-6 text-slate-600 dark:text-slate-400">
+  <li><code class="font-mono">TableHeader</code>: Defines the header section of the table.</li>
+  <li><code class="font-mono">TableBody</code>: Contains the body content of the table.</li>
+  <li><code class="font-mono">TableFooter</code>: Defines the footer section of the table.</li>
+  <li><code class="font-mono">TableRow</code>: Represents a row in the table.</li>
+  <li><code class="font-mono">TableHead</code>: Represents a header cell in a table row.</li>
+  <li><code class="font-mono">TableCell</code>: Represents a standard cell in a table row.</li>
+  <li><code class="font-mono">TableCaption</code>: Provides a caption for the table.</li>
+</ul>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/switch" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Switch</span></a>
