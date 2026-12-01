@@ -29,25 +29,53 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">NavigationMenu.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><NavigationMenu>
-  <div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800">
-    <div class="rounded-md px-3 py-1.5 text-sm">Docs</div>
-    <div class="rounded-md px-3 py-1.5 text-sm">Components</div>
-    <div class="rounded-md px-3 py-1.5 text-sm">Benchmarks</div>
-  </div>
-</NavigationMenu></div>
+            <div data-panel="preview" class="flex min-h-[16rem] items-start justify-start bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-2xl">
+  <NavigationMenu>
+    <div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800">
+      <div data-navigation-menu-item class="relative">
+        <button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Docs</button>
+        <div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
+          <a href="/docs" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Introduction<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Routing, layouts and rendering</span></a>
+          <a href="/docs/templates" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Templates<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Ready-made starting points</span></a>
+        </div>
+      </div>
+      <div data-navigation-menu-item class="relative">
+        <button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Components</button>
+        <div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
+          <a href="/components" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">All components<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">64 styled, copyable components</span></a>
+          <a href="/components/card" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Card<span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Title, description and footer in one</span></a>
+        </div>
+      </div>
+      <a href="/playground" class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Playground</a>
+    </div>
+  </NavigationMenu>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;NavigationMenu&gt;
-  &lt;div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Docs&lt;/div&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Components&lt;/div&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Benchmarks&lt;/div&gt;
-  &lt;/div&gt;
-&lt;/NavigationMenu&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-2xl"&gt;
+  &lt;NavigationMenu&gt;
+    &lt;div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+      &lt;div data-navigation-menu-item class="relative"&gt;
+        &lt;button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Docs&lt;/button&gt;
+        &lt;div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+          &lt;a href="/docs" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Introduction&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Routing, layouts and rendering&lt;/span&gt;&lt;/a&gt;
+          &lt;a href="/docs/templates" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Templates&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Ready-made starting points&lt;/span&gt;&lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div data-navigation-menu-item class="relative"&gt;
+        &lt;button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Components&lt;/button&gt;
+        &lt;div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+          &lt;a href="/components" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;All components&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;64 styled, copyable components&lt;/span&gt;&lt;/a&gt;
+          &lt;a href="/components/card" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Card&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Title, description and footer in one&lt;/span&gt;&lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;a href="/playground" class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Playground&lt;/a&gt;
+    &lt;/div&gt;
+  &lt;/NavigationMenu&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -63,19 +91,33 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">NavigationMenu.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Each entry is a <code class="font-mono">data-navigation-menu-item</code> holding a trigger and its <code class="font-mono">data-navigation-menu-content</code> panel. Hovering or clicking a trigger opens the panel; moving away, clicking a link, clicking outside or Escape closes it.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;NavigationMenu&gt;
-  &lt;div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Docs&lt;/div&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Components&lt;/div&gt;
-    &lt;div class="rounded-md px-3 py-1.5 text-sm"&gt;Benchmarks&lt;/div&gt;
-  &lt;/div&gt;
-&lt;/NavigationMenu&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-2xl"&gt;
+  &lt;NavigationMenu&gt;
+    &lt;div class="flex items-center gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+      &lt;div data-navigation-menu-item class="relative"&gt;
+        &lt;button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Docs&lt;/button&gt;
+        &lt;div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+          &lt;a href="/docs" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Introduction&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Routing, layouts and rendering&lt;/span&gt;&lt;/a&gt;
+          &lt;a href="/docs/templates" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Templates&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Ready-made starting points&lt;/span&gt;&lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;div data-navigation-menu-item class="relative"&gt;
+        &lt;button type="button" data-navigation-menu-trigger class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Components&lt;/button&gt;
+        &lt;div data-navigation-menu-content class="absolute left-0 top-full z-50 mt-1 w-64 translate-y-1 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+          &lt;a href="/components" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;All components&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;64 styled, copyable components&lt;/span&gt;&lt;/a&gt;
+          &lt;a href="/components/card" class="block rounded-sm px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Card&lt;span class="mt-0.5 block text-xs text-slate-500 dark:text-slate-400"&gt;Title, description and footer in one&lt;/span&gt;&lt;/a&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;a href="/playground" class="rounded-md px-3 py-1.5 text-sm text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"&gt;Playground&lt;/a&gt;
+    &lt;/div&gt;
+  &lt;/NavigationMenu&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         

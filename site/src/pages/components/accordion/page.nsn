@@ -29,16 +29,20 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Accordion.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+            <div data-panel="preview" class="flex min-h-[16rem] items-start justify-center bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-sm">
   <Accordion>
-    <AccordionItem open="true">
-      <div class="flex items-center justify-between py-4 text-sm font-medium">Is it accessible?<span class="text-slate-400">⌄</span></div>
-      <p class="pb-4 text-sm text-slate-600 dark:text-slate-400">Yes. It uses semantic HTML and keyboard-friendly markup.</p>
-    </AccordionItem>
-    <AccordionItem open="true">
-      <div class="flex items-center justify-between py-4 text-sm font-medium">Is it styled?<span class="text-slate-400">⌄</span></div>
-      <p class="pb-4 text-sm text-slate-600 dark:text-slate-400">Yes. Every piece is editable in your project.</p>
-    </AccordionItem>
+    <div data-accordion-item data-open="true" class="px-4">
+      <div data-accordion-header class="py-4 text-sm font-medium">Is it accessible?</div>
+      <div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400">Yes. It uses semantic markup, labels every header and answers Enter and Space.</div>
+    </div>
+    <div data-accordion-item class="px-4">
+      <div data-accordion-header class="py-4 text-sm font-medium">Is it styled?</div>
+      <div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400">Yes. Every piece is editable in your project.</div>
+    </div>
+    <div data-accordion-item class="px-4">
+      <div data-accordion-header class="py-4 text-sm font-medium">Can I open more than one?</div>
+      <div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400">Pass <span class="font-mono text-xs">type="multiple"</span> to keep every section open at once.</div>
+    </div>
   </Accordion>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
@@ -48,14 +52,18 @@
   </div>
   <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
   &lt;Accordion&gt;
-    &lt;AccordionItem open="true"&gt;
-      &lt;div class="flex items-center justify-between py-4 text-sm font-medium"&gt;Is it accessible?&lt;span class="text-slate-400"&gt;⌄&lt;/span&gt;&lt;/div&gt;
-      &lt;p class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. It uses semantic HTML and keyboard-friendly markup.&lt;/p&gt;
-    &lt;/AccordionItem&gt;
-    &lt;AccordionItem open="true"&gt;
-      &lt;div class="flex items-center justify-between py-4 text-sm font-medium"&gt;Is it styled?&lt;span class="text-slate-400"&gt;⌄&lt;/span&gt;&lt;/div&gt;
-      &lt;p class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. Every piece is editable in your project.&lt;/p&gt;
-    &lt;/AccordionItem&gt;
+    &lt;div data-accordion-item data-open="true" class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Is it accessible?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. It uses semantic markup, labels every header and answers Enter and Space.&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div data-accordion-item class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Is it styled?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. Every piece is editable in your project.&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div data-accordion-item class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Can I open more than one?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Pass &lt;span class="font-mono text-xs"&gt;type="multiple"&lt;/span&gt; to keep every section open at once.&lt;/div&gt;
+    &lt;/div&gt;
   &lt;/Accordion&gt;
 &lt;/div&gt;</code></pre>
 </div></div>
@@ -73,7 +81,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Accordion.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Each <code class="font-mono">data-accordion-item</code> holds a <code class="font-mono">data-accordion-header</code> and its <code class="font-mono">data-accordion-panel</code>. The header gets a chevron and toggles the panel with a height transition; with the default single type, opening one section closes the others.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -81,14 +89,18 @@
   </div>
   <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
   &lt;Accordion&gt;
-    &lt;AccordionItem open="true"&gt;
-      &lt;div class="flex items-center justify-between py-4 text-sm font-medium"&gt;Is it accessible?&lt;span class="text-slate-400"&gt;⌄&lt;/span&gt;&lt;/div&gt;
-      &lt;p class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. It uses semantic HTML and keyboard-friendly markup.&lt;/p&gt;
-    &lt;/AccordionItem&gt;
-    &lt;AccordionItem open="true"&gt;
-      &lt;div class="flex items-center justify-between py-4 text-sm font-medium"&gt;Is it styled?&lt;span class="text-slate-400"&gt;⌄&lt;/span&gt;&lt;/div&gt;
-      &lt;p class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. Every piece is editable in your project.&lt;/p&gt;
-    &lt;/AccordionItem&gt;
+    &lt;div data-accordion-item data-open="true" class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Is it accessible?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. It uses semantic markup, labels every header and answers Enter and Space.&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div data-accordion-item class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Is it styled?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Yes. Every piece is editable in your project.&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div data-accordion-item class="px-4"&gt;
+      &lt;div data-accordion-header class="py-4 text-sm font-medium"&gt;Can I open more than one?&lt;/div&gt;
+      &lt;div data-accordion-panel class="pb-4 text-sm text-slate-600 dark:text-slate-400"&gt;Pass &lt;span class="font-mono text-xs"&gt;type="multiple"&lt;/span&gt; to keep every section open at once.&lt;/div&gt;
+    &lt;/div&gt;
   &lt;/Accordion&gt;
 &lt;/div&gt;</code></pre>
 </div>
@@ -96,11 +108,11 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Each item's header gains a Tabler chevron that rotates as the panel animates open, and the panel height eases open and closed instead of snapping. <code class="font-mono">open="true"</code> seeds an item that starts expanded.</p>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <span class="flex-1"></span>
-            <a href="/components/accordion-item" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">AccordionItem →</span></a>
+            <a href="/components/alert" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Alert →</span></a>
         </div>
     </div>
 

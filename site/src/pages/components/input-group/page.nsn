@@ -29,19 +29,17 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">InputGroup.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><InputGroup>
-  <span class="flex h-9 items-center rounded-l-md border border-r-0 border-slate-200 px-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">https://</span>
-  <Input placeholder="example.com" />
-</InputGroup></div>
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="flex flex-col gap-3">
+  <InputGroup prefix="https://" name="domain" placeholder="example.com" />
+  <InputGroup type="search" name="q" placeholder="Search components" />
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;InputGroup&gt;
-  &lt;span class="flex h-9 items-center rounded-l-md border border-r-0 border-slate-200 px-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400"&gt;https://&lt;/span&gt;
-  &lt;Input placeholder="example.com" /&gt;
-&lt;/InputGroup&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;InputGroup prefix="https://" name="domain" placeholder="example.com" /&gt;
+&lt;InputGroup type="search" name="q" placeholder="Search components" /&gt;</code></pre>
 </div></div>
         </div>
 
@@ -57,7 +55,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">InputGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">InputGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>. The group draws a single border, so the input inside it has none, and it rings itself when the input is focused. <code class="font-mono">prefix</code> renders the leading addon; children render after the input through the component's <code class="font-mono">&lt;slot /&gt;</code> for trailing buttons or text.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -72,7 +70,7 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children render after the input through <code class="font-mono">&lt;slot /&gt;</code>.</p><div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">prefix</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text shown in the addon before the input.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">type</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"text"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The input type.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">name</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The form field name.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">placeholder</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Placeholder text.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The current value.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/input" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Input</span></a>

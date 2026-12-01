@@ -29,21 +29,39 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">DropdownMenu.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><DropdownMenu open="true">
-  <div class="px-2 py-1.5 text-sm">Profile</div>
-  <div class="px-2 py-1.5 text-sm">Billing</div>
-  <div class="px-2 py-1.5 text-sm">Settings</div>
-</DropdownMenu></div>
+            <div data-panel="preview" class="flex min-h-[18rem] items-start justify-start bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+  <DropdownMenu>
+    <button type="button" data-dropdown-menu-trigger class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900">
+      Open menu
+    </button>
+    <div data-dropdown-menu-content role="menu" class="absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Profile</button>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Billing</button>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Settings</button>
+      <div class="my-1 h-px bg-slate-200 dark:bg-slate-800"></div>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800">Log out</button>
+    </div>
+  </DropdownMenu>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;DropdownMenu open="true"&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Profile&lt;/div&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Billing&lt;/div&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Settings&lt;/div&gt;
-&lt;/DropdownMenu&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;DropdownMenu&gt;
+    &lt;button type="button" data-dropdown-menu-trigger class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;
+      Open menu
+    &lt;/button&gt;
+    &lt;div data-dropdown-menu-content role="menu" class="absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Profile&lt;/button&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Billing&lt;/button&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Settings&lt;/button&gt;
+      &lt;div class="my-1 h-px bg-slate-200 dark:bg-slate-800"&gt;&lt;/div&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800"&gt;Log out&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/DropdownMenu&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -59,17 +77,26 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">DropdownMenu.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Click the element marked <code class="font-mono">data-dropdown-menu-trigger</code> to open the panel marked <code class="font-mono">data-dropdown-menu-content</code>. Any button or link inside it closes the menu, as does a click outside or Escape; the trigger carries <code class="font-mono">aria-expanded</code> and <code class="font-mono">data-state</code>. <code class="font-mono">open="true"</code> starts it open.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;DropdownMenu open="true"&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Profile&lt;/div&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Billing&lt;/div&gt;
-  &lt;div class="px-2 py-1.5 text-sm"&gt;Settings&lt;/div&gt;
-&lt;/DropdownMenu&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;DropdownMenu&gt;
+    &lt;button type="button" data-dropdown-menu-trigger class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;
+      Open menu
+    &lt;/button&gt;
+    &lt;div data-dropdown-menu-content role="menu" class="absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Profile&lt;/button&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Billing&lt;/button&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800"&gt;Settings&lt;/button&gt;
+      &lt;div class="my-1 h-px bg-slate-200 dark:bg-slate-800"&gt;&lt;/div&gt;
+      &lt;button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800"&gt;Log out&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/DropdownMenu&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         

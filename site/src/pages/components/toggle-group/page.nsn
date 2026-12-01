@@ -3,6 +3,42 @@
     <meta name="description" content="A set of toggle buttons grouped together." />
 </norsa:head>
 
+<norsa:script>
+	if (!window.__norsaToggleSpecimenBound) {
+		window.__norsaToggleSpecimenBound = true;
+
+		const pressedValues = (name) => {
+			const group = document.querySelector('[data-tg="' + name + '"]');
+			if (!group) return [];
+			const items = group.querySelectorAll("[data-toggle-group-item]");
+			const out = [];
+			for (let i = 0; i < items.length; i++) {
+				if (items[i].getAttribute("aria-pressed") === "true") out.push(items[i].getAttribute("data-value"));
+			}
+			return out;
+		};
+
+		const paintSpecimen = () => {
+			const specimen = document.querySelector("[data-tg-specimen]");
+			if (!specimen) return;
+
+			const align = { left: "text-left", center: "text-center", right: "text-right", justify: "text-justify" };
+			const weight = { light: "font-light", regular: "font-normal", medium: "font-medium", semibold: "font-semibold" };
+
+			specimen.classList.remove("text-left", "text-center", "text-right", "text-justify", "font-light", "font-normal", "font-medium", "font-semibold", "font-bold", "italic", "underline");
+			specimen.classList.add(align[pressedValues("align")[0]] || "text-left");
+			specimen.classList.add(weight[pressedValues("weight")[0]] || "font-normal");
+			const style = pressedValues("style");
+			if (style.indexOf("bold") !== -1) specimen.classList.add("font-bold");
+			if (style.indexOf("italic") !== -1) specimen.classList.add("italic");
+			if (style.indexOf("underline") !== -1) specimen.classList.add("underline");
+		};
+
+		document.addEventListener("togglegroup", paintSpecimen);
+	}
+</norsa:script>
+
+
 <nav class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
     <a href="/docs" class="transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
     <span class="text-slate-300 dark:text-slate-700">/</span>
@@ -29,21 +65,77 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">ToggleGroup.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><ToggleGroup>
-  <Toggle pressed="true">Left</Toggle>
-  <Toggle>Center</Toggle>
-  <Toggle>Right</Toggle>
-</ToggleGroup></div>
+            <div data-panel="preview" class="flex min-h-[18rem] items-start justify-center bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+  <div class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-4">
+        <span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Align</span>
+        <ToggleGroup data-tg="align" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800">
+          <button type="button" data-toggle-group-item data-value="left" data-pressed="true" aria-label="left" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l16 0"></path><path d="M4 12l10 0"></path><path d="M4 18l14 0"></path></svg></button>
+          <button type="button" data-toggle-group-item data-value="center" aria-label="center" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l16 0"></path><path d="M7 12l10 0"></path><path d="M5 18l14 0"></path></svg></button>
+          <button type="button" data-toggle-group-item data-value="right" aria-label="right" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l16 0"></path><path d="M10 12l10 0"></path><path d="M6 18l14 0"></path></svg></button>
+          <button type="button" data-toggle-group-item data-value="justify" aria-label="justify" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"><svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l16 0"></path><path d="M4 12l16 0"></path><path d="M4 18l16 0"></path></svg></button>
+        </ToggleGroup>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Weight</span>
+        <ToggleGroup data-tg="weight" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800">
+          <button type="button" data-toggle-group-item data-value="light" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Light</button>
+          <button type="button" data-toggle-group-item data-value="regular" data-pressed="true" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50">Regular</button>
+          <button type="button" data-toggle-group-item data-value="medium" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Medium</button>
+          <button type="button" data-toggle-group-item data-value="semibold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Semibold</button>
+        </ToggleGroup>
+      </div>
+      <div class="flex items-center justify-between gap-4">
+        <span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Style</span>
+        <ToggleGroup type="multiple" data-tg="style" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800">
+          <button type="button" data-toggle-group-item data-value="bold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Bold</button>
+          <button type="button" data-toggle-group-item data-value="italic" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Italic</button>
+          <button type="button" data-toggle-group-item data-value="underline" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400">Underline</button>
+        </ToggleGroup>
+      </div>
+    </div>
+    <p data-tg-specimen class="mt-4 rounded-lg bg-slate-50 p-4 text-left text-sm font-normal leading-6 text-slate-900 transition-all dark:bg-slate-900 dark:text-slate-50">The quick brown fox jumps over the lazy dog.</p>
+  </div>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;ToggleGroup&gt;
-  &lt;Toggle pressed="true"&gt;Left&lt;/Toggle&gt;
-  &lt;Toggle&gt;Center&lt;/Toggle&gt;
-  &lt;Toggle&gt;Right&lt;/Toggle&gt;
-&lt;/ToggleGroup&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;div class="rounded-xl border border-slate-200 p-4 dark:border-slate-800"&gt;
+    &lt;div class="space-y-3"&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Align&lt;/span&gt;
+        &lt;ToggleGroup data-tg="align" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="left" data-pressed="true" aria-label="left" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M4 12l10 0"&gt;&lt;/path&gt;&lt;path d="M4 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="center" aria-label="center" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M7 12l10 0"&gt;&lt;/path&gt;&lt;path d="M5 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="right" aria-label="right" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M10 12l10 0"&gt;&lt;/path&gt;&lt;path d="M6 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="justify" aria-label="justify" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M4 12l16 0"&gt;&lt;/path&gt;&lt;path d="M4 18l16 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Weight&lt;/span&gt;
+        &lt;ToggleGroup data-tg="weight" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="light" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Light&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="regular" data-pressed="true" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50"&gt;Regular&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="medium" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Medium&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="semibold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Semibold&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Style&lt;/span&gt;
+        &lt;ToggleGroup type="multiple" data-tg="style" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="bold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Bold&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="italic" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Italic&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="underline" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Underline&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;p data-tg-specimen class="mt-4 rounded-lg bg-slate-50 p-4 text-left text-sm font-normal leading-6 text-slate-900 transition-all dark:bg-slate-900 dark:text-slate-50"&gt;The quick brown fox jumps over the lazy dog.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -59,17 +151,45 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">ToggleGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Items opt in with <code class="font-mono">data-toggle-group-item</code>. The default single mode keeps exactly one pressed; <code class="font-mono">type="multiple"</code> lets each item toggle on its own. Mark a starting item with <code class="font-mono">data-pressed="true"</code>, read the pressed values from the <code class="font-mono">togglegroup</code> event, and tag a group with <code class="font-mono">data-tg</code> when a page needs to tell its groups apart — the editor above restyles the sample text as you switch alignment, weight and style.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;ToggleGroup&gt;
-  &lt;Toggle pressed="true"&gt;Left&lt;/Toggle&gt;
-  &lt;Toggle&gt;Center&lt;/Toggle&gt;
-  &lt;Toggle&gt;Right&lt;/Toggle&gt;
-&lt;/ToggleGroup&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;div class="rounded-xl border border-slate-200 p-4 dark:border-slate-800"&gt;
+    &lt;div class="space-y-3"&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Align&lt;/span&gt;
+        &lt;ToggleGroup data-tg="align" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="left" data-pressed="true" aria-label="left" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M4 12l10 0"&gt;&lt;/path&gt;&lt;path d="M4 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="center" aria-label="center" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M7 12l10 0"&gt;&lt;/path&gt;&lt;path d="M5 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="right" aria-label="right" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M10 12l10 0"&gt;&lt;/path&gt;&lt;path d="M6 18l14 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="justify" aria-label="justify" class="inline-flex size-8 items-center justify-center rounded-md transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;&lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M4 6l16 0"&gt;&lt;/path&gt;&lt;path d="M4 12l16 0"&gt;&lt;/path&gt;&lt;path d="M4 18l16 0"&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Weight&lt;/span&gt;
+        &lt;ToggleGroup data-tg="weight" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="light" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Light&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="regular" data-pressed="true" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-50"&gt;Regular&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="medium" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Medium&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="semibold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Semibold&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class="flex items-center justify-between gap-4"&gt;
+        &lt;span class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400"&gt;Style&lt;/span&gt;
+        &lt;ToggleGroup type="multiple" data-tg="style" class="gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800"&gt;
+          &lt;button type="button" data-toggle-group-item data-value="bold" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Bold&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="italic" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Italic&lt;/button&gt;
+          &lt;button type="button" data-toggle-group-item data-value="underline" class="inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400"&gt;Underline&lt;/button&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;p data-tg-specimen class="mt-4 rounded-lg bg-slate-50 p-4 text-left text-sm font-normal leading-6 text-slate-900 transition-all dark:bg-slate-900 dark:text-slate-50"&gt;The quick brown fox jumps over the lazy dog.&lt;/p&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         

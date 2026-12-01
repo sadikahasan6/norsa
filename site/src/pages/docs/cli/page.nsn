@@ -43,8 +43,14 @@ ns dev</code></pre>
 ./norsa-server --port 8080</code></pre>
 
 <h3 class="mt-8 text-lg font-semibold">Build a static site</h3>
-<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --static
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    On a terminal the build asks for the base path the site will be served from, because hosts such as Codeberg Pages put a repository under <code class="font-mono">/repo-name</code>. Answer with that path, or pass it as <code class="font-mono">--base</code>; press enter for <code class="font-mono">/</code> when the site lives at the domain root.
+</p>
+<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --static --base /norsa
 ns serve --static</code></pre>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Every root-absolute link, script, form action and stylesheet <code class="font-mono">url()</code> is restated under the base, and the answer is kept in <code class="font-mono">dist-static/.norsa-base</code>. <code class="font-mono">ns serve --static</code> reads it, so the preview answers at the same <code class="font-mono">/norsa/…</code> urls the host will.
+</p>
 
 <h3 class="mt-8 text-lg font-semibold">Add a database</h3>
 <pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init db
@@ -61,6 +67,7 @@ ns db:studio</code></pre>
             <tr><td class="px-4 py-3 font-mono font-medium">--host &lt;host&gt;</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">dev, serve</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Host to bind. Defaults to <code class="font-mono">127.0.0.1</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">--binary</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">build</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Emit a standalone executable instead of only the bundle.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">--static</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">build, serve</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Build to, or serve from, <code class="font-mono">dist-static/</code>.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">--base &lt;path&gt;</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">build, serve</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Sub-path the site is served from, like <code class="font-mono">/norsa</code>. Asked for when building <code class="font-mono">--static</code> on a terminal; a static build remembers it for <code class="font-mono">ns serve</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">--help</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">all</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Print usage for the CLI or a subcommand.</td></tr>
         </tbody>
     </table>

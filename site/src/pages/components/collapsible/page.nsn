@@ -29,23 +29,41 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Collapsible.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><Collapsible open="true">
-  <div class="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
-    <div class="text-sm font-medium">3 items</div>
-    <div class="mt-2 text-sm text-slate-600 dark:text-slate-400">Item one, item two, and item three are visible.</div>
-  </div>
-</Collapsible></div>
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+  <Collapsible>
+    <button type="button" data-collapsible-trigger class="flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800">
+      <span>@@peduarte starred 3 repositories</span>
+      <span data-collapsible-chevron class="inline-flex size-4 shrink-0 items-center justify-center text-slate-500 transition-transform duration-200 dark:text-slate-400">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6l6 -6"></path></svg>
+      </span>
+    </button>
+    <div data-collapsible-content class="mt-2 flex flex-col gap-2">
+      <div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800">@radix-ui/primitives</div>
+      <div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800">@radix-ui/colors</div>
+      <div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800">@stitches/react</div>
+    </div>
+  </Collapsible>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Collapsible open="true"&gt;
-  &lt;div class="rounded-lg border border-slate-200 p-4 dark:border-slate-800"&gt;
-    &lt;div class="text-sm font-medium"&gt;3 items&lt;/div&gt;
-    &lt;div class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Item one, item two, and item three are visible.&lt;/div&gt;
-  &lt;/div&gt;
-&lt;/Collapsible&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;Collapsible&gt;
+    &lt;button type="button" data-collapsible-trigger class="flex w-full items-center justify-between gap-2 rounded-md border border-slate-200 px-4 py-2.5 text-sm font-medium transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"&gt;
+      &lt;span&gt;@@peduarte starred 3 repositories&lt;/span&gt;
+      &lt;span data-collapsible-chevron class="inline-flex size-4 shrink-0 items-center justify-center text-slate-500 transition-transform duration-200 dark:text-slate-400"&gt;
+        &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M6 9l6 6l6 -6"&gt;&lt;/path&gt;&lt;/svg&gt;
+      &lt;/span&gt;
+    &lt;/button&gt;
+    &lt;div data-collapsible-content class="mt-2 flex flex-col gap-2"&gt;
+      &lt;div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800"&gt;@radix-ui/primitives&lt;/div&gt;
+      &lt;div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800"&gt;@radix-ui/colors&lt;/div&gt;
+      &lt;div class="rounded-md border border-slate-200 px-4 py-2 text-sm dark:border-slate-800"&gt;@stitches/react&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/Collapsible&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -61,18 +79,26 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Collapsible.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">The root owns the state. Mark the control with <code class="font-mono">data-collapsible-trigger</code> and the panel with <code class="font-mono">data-collapsible-content</code>; the trigger toggles the panel, sets <code class="font-mono">aria-expanded</code> and <code class="font-mono">data-state</code>, and an optional <code class="font-mono">data-collapsible-chevron</code> rotates while open. Pass <code class="font-mono">open="true"</code> to start expanded.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Collapsible open="true"&gt;
-  &lt;div class="rounded-lg border border-slate-200 p-4 dark:border-slate-800"&gt;
-    &lt;div class="text-sm font-medium"&gt;3 items&lt;/div&gt;
-    &lt;div class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Item one, item two, and item three are visible.&lt;/div&gt;
-  &lt;/div&gt;
-&lt;/Collapsible&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;Collapsible&gt;
+    &lt;button type="button" data-collapsible-trigger class="flex w-full items-center justify-between gap-2 rounded-md border px-4 py-2.5 text-sm font-medium"&gt;
+      &lt;span&gt;@peduarte starred 3 repositories&lt;/span&gt;
+      &lt;span data-collapsible-chevron class="inline-flex size-4 shrink-0 items-center justify-center"&gt;
+        &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"&gt;&lt;path d="M6 9l6 6l6 -6"&gt;&lt;/path&gt;&lt;/svg&gt;
+      &lt;/span&gt;
+    &lt;/button&gt;
+    &lt;div data-collapsible-content class="mt-2 flex flex-col gap-2"&gt;
+      &lt;div class="rounded-md border px-4 py-2 text-sm"&gt;@radix-ui/primitives&lt;/div&gt;
+      &lt;div class="rounded-md border px-4 py-2 text-sm"&gt;@radix-ui/colors&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/Collapsible&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         

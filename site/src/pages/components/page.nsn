@@ -22,7 +22,6 @@
         <h2 id="all-components" class="scroll-mt-24 text-2xl font-semibold tracking-tight">All Components</h2>
         <nav class="mt-4 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
 <a href="/components/accordion" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Accordion</a>
-<a href="/components/accordion-item" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AccordionItem</a>
 <a href="/components/alert" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Alert</a>
 <a href="/components/alert-description" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDescription</a>
 <a href="/components/alert-dialog" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">AlertDialog</a>
@@ -34,12 +33,8 @@
 <a href="/components/button" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Button</a>
 <a href="/components/button-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ButtonGroup</a>
 <a href="/components/calendar" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Calendar</a>
+<a href="/components/date-picker" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">DatePicker</a>
 <a href="/components/card" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Card</a>
-<a href="/components/card-content" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardContent</a>
-<a href="/components/card-description" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardDescription</a>
-<a href="/components/card-footer" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardFooter</a>
-<a href="/components/card-header" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardHeader</a>
-<a href="/components/card-title" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">CardTitle</a>
 <a href="/components/carousel" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Carousel</a>
 <a href="/components/chart" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Chart</a>
 <a href="/components/checkbox" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Checkbox</a>
@@ -78,9 +73,7 @@
 <a href="/components/spinner" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Spinner</a>
 <a href="/components/switch" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Switch</a>
 <a href="/components/table" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Table</a>
-<a href="/components/tabs-content" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsContent</a>
-<a href="/components/tabs-list" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsList</a>
-<a href="/components/tabs-trigger" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">TabsTrigger</a>
+<a href="/components/tabs" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Tabs</a>
 <a href="/components/textarea" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Textarea</a>
 <a href="/components/toggle" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">Toggle</a>
 <a href="/components/toggle-group" class="text-sm text-slate-600 transition-colors hover:text-slate-900 hover:underline underline-offset-4 dark:text-slate-400 dark:hover:text-white">ToggleGroup</a>

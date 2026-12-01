@@ -133,6 +133,13 @@ pub const BuildOptions = struct {
     /// Destination for the build. `ns build` uses `dist/`; `ns build --static`
     /// uses `dist-static/` so both outputs can coexist.
     output_dir: []const u8 = "dist",
+    /// Base URL a static build is served from, like `/norsa` for
+    /// sadikahasan6.codeberg.org/norsa/. Every root-absolute URL the
+    /// documents and the stylesheet carry is restated under it, so styles
+    /// and the other pages keep working once the `dist-static/` contents
+    /// are uploaded to that path. `/` (the default) leaves root-absolute
+    /// URLs untouched.
+    base: []const u8 = "/",
 };
 
 pub const BuildReport = struct {
@@ -211,10 +218,15 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         errdefer allocator.free(document);
         const path = try distPathAlloc(allocator, output_dir, target);
         defer allocator.free(path);
-        try writeDistFile(io, path, document);
+        // The served bytes are the base-restated form. The unrewritten copy
+        // stays in `documents`, so the `public/` narrowing below still
+        // matches references exactly as the project wrote them.
+        const served = try staticBaseRewrittenAlloc(allocator, document, options);
+        defer allocator.free(served);
+        try writeDistFile(io, path, served);
         try documents.append(allocator, document);
         report.routes += 1;
-        report.html_bytes += document.len;
+        report.html_bytes += served.len;
     }
 
     // The 404 document `ns serve` falls back to for anything not built.
@@ -230,7 +242,9 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     defer allocator.free(not_found);
     const not_found_path = try std.fmt.allocPrint(allocator, "{s}/404.html", .{output_dir});
     defer allocator.free(not_found_path);
-    try writeDistFile(io, not_found_path, not_found);
+    const not_found_served = try staticBaseRewrittenAlloc(allocator, not_found, options);
+    defer allocator.free(not_found_served);
+    try writeDistFile(io, not_found_path, not_found_served);
     try documents.append(allocator, try allocator.dupe(u8, not_found));
 
     const generated = try stylesheet(io, allocator);
@@ -239,8 +253,10 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     defer allocator.free(css);
     const css_path = try std.fmt.allocPrint(allocator, "{s}/_norsa.css", .{output_dir});
     defer allocator.free(css_path);
-    try writeDistFile(io, css_path, css);
-    report.css_bytes = css.len;
+    const css_served = try staticBaseRewrittenAlloc(allocator, css, options);
+    defer allocator.free(css_served);
+    try writeDistFile(io, css_path, css_served);
+    report.css_bytes = css_served.len;
 
     var public = cwd.openDir(io, "public", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return report,
@@ -261,6 +277,14 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         defer allocator.free(path);
         try writeDistFile(io, path, contents);
         report.assets += 1;
+    }
+
+    // Tells `ns serve --static` which base this build was made for, so the
+    // local preview serves it the same way the host will.
+    if (options.static_site) {
+        const marker_path = try std.fmt.allocPrint(allocator, "{s}/.norsa-base", .{output_dir});
+        defer allocator.free(marker_path);
+        try writeDistFile(io, marker_path, options.base);
     }
 
     return report;
@@ -351,6 +375,89 @@ fn references(contents: []const u8, url: []const u8) bool {
         }
     }
     return false;
+}
+
+// --- Static site base path ------------------------------------------------
+
+/// True when the base is the site root: documents keep their root-absolute
+/// URLs and nothing below applies.
+fn baseIsRoot(base: []const u8) bool {
+    return std.mem.eql(u8, base, "/");
+}
+
+/// The static-site form of `contents` when the build has a `/name` base:
+/// every root-absolute URL is restated under the base. Root builds and the
+/// server bundle get `contents` unchanged.
+fn staticBaseRewrittenAlloc(allocator: std.mem.Allocator, contents: []const u8, options: BuildOptions) ![]u8 {
+    if (!options.static_site or baseIsRoot(options.base)) return allocator.dupe(u8, contents);
+    return rewriteBaseAlloc(allocator, contents, options.base);
+}
+
+/// Prefixes every root-absolute URL in `contents` with `base` (say `/norsa`):
+/// the `href`, `src` and `action` attributes and CSS `url()` values. A
+/// document's other references — `#fragment`, `?query`, protocol-relative
+/// `//cdn…` URLs, form actions written `?/name` — are left as they were,
+/// and a base of `/` changes nothing.
+fn rewriteBaseAlloc(allocator: std.mem.Allocator, contents: []const u8, base: []const u8) ![]u8 {
+    if (baseIsRoot(base)) return allocator.dupe(u8, contents);
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var cursor: usize = 0;
+    while (cursor < contents.len) {
+        const prefix = attributePrefixLengthAt(contents, cursor) orelse cssUrlPrefixLengthAt(contents, cursor);
+        if (prefix == null) {
+            try out.append(allocator, contents[cursor]);
+            cursor += 1;
+            continue;
+        }
+        // The prefix (`href=`, `src=`, `action=`, `url(`) is emitted byte for
+        // byte; what follows decides whether the value is restated.
+        try out.appendSlice(allocator, contents[cursor .. cursor + prefix.?]);
+        cursor += prefix.?;
+        // The value may open with a quote; either way the bytes at `cursor`
+        // start the value itself.
+        if (cursor < contents.len and (contents[cursor] == '"' or contents[cursor] == '\'')) {
+            try out.append(allocator, contents[cursor]);
+            cursor += 1;
+        }
+        // A root-absolute value starts with `/` and is not protocol-relative:
+        // the base takes the place of the leading `/`, which stays in place as
+        // the separator (`/docs` under `/norsa` is `/norsa/docs`).
+        if (cursor + 1 < contents.len and contents[cursor] == '/' and contents[cursor + 1] != '/') {
+            try out.appendSlice(allocator, base);
+        }
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+/// Length of the attribute prefix (`href=`, `src=`, `action=`) starting at
+/// `at`, case-insensitive like HTML attribute names, and only when the byte
+/// before it could open a tag or separate attributes. Null otherwise.
+fn attributePrefixLengthAt(contents: []const u8, at: usize) ?usize {
+    const prefixes = [_][]const u8{ "href=", "src=", "action=" };
+    for (prefixes) |prefix| {
+        if (at + prefix.len > contents.len) continue;
+        if (!std.ascii.eqlIgnoreCase(contents[at .. at + prefix.len], prefix)) continue;
+        if (at == 0) return prefix.len;
+        switch (contents[at - 1]) {
+            ' ', '\t', '\n', '\r', '<', '/' => return prefix.len,
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// Length of the CSS `url(` prefix starting at `at` (case-insensitive), only
+/// when the byte before it could separate declarations. Null otherwise.
+fn cssUrlPrefixLengthAt(contents: []const u8, at: usize) ?usize {
+    if (at + 4 > contents.len) return null;
+    if (!std.ascii.eqlIgnoreCase(contents[at .. at + 4], "url(")) return null;
+    if (at == 0) return 4;
+    switch (contents[at - 1]) {
+        ' ', '\t', '\n', '\r', '(', ':', ';', '}', ',' => return 4,
+        else => {},
+    }
+    return null;
 }
 
 // --- Graceful shutdown ----------------------------------------------------
@@ -554,6 +661,10 @@ pub const ServeOptions = struct {
     /// read-only data on a public page) should opt out with
     /// `QUERY_ALLOW_ANONYMOUS=1`.
     allow_anonymous_queries: bool = false,
+    /// Serve the bundle from a base URL like `/norsa`, matching a static
+    /// build made with `ns build --static --base /norsa` (recorded in
+    /// `dist-static/.norsa-base`). `/` (default) serves at the root.
+    base: []const u8 = "/",
 };
 
 /// `ns serve`: load `dist/` into memory once and answer static requests from
@@ -582,14 +693,24 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     defer walker.deinit();
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
+        // The base marker records how `ns build --static` was made; it is
+        // build metadata for `ns serve`, not something a visitor downloads.
+        if (std.mem.eql(u8, entry.path, ".norsa-base")) continue;
 
-        const url = try std.fmt.allocPrint(bundle_allocator, "/{s}", .{entry.path});
         const asset = Asset{
             .body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024)),
             .content_type = contentType(entry.path),
             .cache_control = if (isHtml(entry.path)) "no-cache" else "public, max-age=86400",
             .status = if (std.mem.eql(u8, entry.path, "404.html")) .not_found else .ok,
         };
+        // The base restates `/path` as `<base>/path`, matching how a static
+        // build rewrote its documents. The bare form is kept too, so the
+        // preview also answers at the root and `ns serve` keeps working for
+        // server bundles either way.
+        const url = try std.fmt.allocPrint(bundle_allocator, "/{s}", .{entry.path});
+        if (!baseIsRoot(options.base)) {
+            try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}{s}", .{ options.base, url }), asset);
+        }
         try bundle.put(bundle_allocator, url, asset);
 
         // `/about/index.html` also answers `/about` and `/about/`, so the
@@ -598,10 +719,18 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
             const directory = std.fs.path.dirname(entry.path) orelse "";
             if (directory.len == 0) {
                 try bundle.put(bundle_allocator, "/", asset);
+                if (!baseIsRoot(options.base)) {
+                    try bundle.put(bundle_allocator, options.base, asset);
+                    try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}/", .{options.base}), asset);
+                }
             } else {
                 const bare = try std.fmt.allocPrint(bundle_allocator, "/{s}", .{directory});
                 try bundle.put(bundle_allocator, bare, asset);
                 try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}/", .{bare}), asset);
+                if (!baseIsRoot(options.base)) {
+                    try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}{s}", .{ options.base, bare }), asset);
+                    try bundle.put(bundle_allocator, try std.fmt.allocPrint(bundle_allocator, "{s}{s}/", .{ options.base, bare }), asset);
+                }
             }
         }
     }
@@ -654,15 +783,18 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
 
     // An IPv6 literal needs brackets in a URL, so the address stays usable
     // when copied out of the terminal.
+    // A base build serves under its sub-path, so the printed address is
+    // the one a browser can be pointed at.
+    const url_suffix = if (baseIsRoot(options.base)) "" else options.base;
     if (std.mem.indexOfScalar(u8, host, ':') != null) {
         std.debug.print(
-            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://[{s}]:{d}/ (Ctrl+C to stop)\n",
-            .{ options.dist_dir, host, port },
+            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://[{s}]:{d}{s}/ (Ctrl+C to stop)\n",
+            .{ options.dist_dir, host, port, url_suffix },
         );
     } else {
         std.debug.print(
-            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://{s}:{d}/ (Ctrl+C to stop)\n",
-            .{ options.dist_dir, host, port },
+            "\x1b[32mProduction\x1b[0m: serving {s}/ at http://{s}:{d}{s}/ (Ctrl+C to stop)\n",
+            .{ options.dist_dir, host, port, url_suffix },
         );
     }
 
@@ -1078,6 +1210,37 @@ test "the development source map is stripped from a production document" {
     const stripped = try stripSourceMapAlloc(allocator, document);
     defer allocator.free(stripped);
     try std.testing.expectEqualStrings("<head></head><body></body>", stripped);
+}
+
+test "the static base restates root-absolute urls and keeps the rest" {
+    const allocator = std.testing.allocator;
+    const contents =
+        "<a href=\"/docs\">Docs</a><img src=\"/favicon.svg\"><form action=\"/save\"></form>" ++
+        "<a href='/about'>About</a><a href=\"#top\">Top</a><a href=\"//cdn.example/x\">Cdn</a>" ++
+        "<a href=\"?/act\">Act</a><a href=/unquoted>Unquoted</a>";
+    const html = try rewriteBaseAlloc(allocator, contents, "/norsa");
+    defer allocator.free(html);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href=\"/norsa/docs\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "src=\"/norsa/favicon.svg\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "action=\"/norsa/save\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href='/norsa/about'") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href=\"#top\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href=\"//cdn.example/x\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href=\"?/act\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, html, "href=/norsa/unquoted") != null);
+    // The separator `/` is still there: `/docs` under `/norsa` is not
+    // `/norsadocs`.
+    try std.testing.expect(std.mem.indexOf(u8, html, "/norsadocs") == null);
+    // The stylesheet and the server bundle root stay untouched.
+    const css = try rewriteBaseAlloc(allocator,
+        "a{background-image:url(/img.png);list-style:url('/i.svg')}",
+        "/norsa");
+    defer allocator.free(css);
+    try std.testing.expect(std.mem.indexOf(u8, css, "url(/norsa/img.png)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, css, "url('/norsa/i.svg')") != null);
+    const untouched = try rewriteBaseAlloc(allocator, "<a href=\"/docs\">", "/");
+    defer allocator.free(untouched);
+    try std.testing.expectEqualStrings("<a href=\"/docs\">", untouched);
 }
 
 test "dynamic cache keys on the full target and owns its copy" {

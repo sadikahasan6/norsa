@@ -1,7 +1,107 @@
 <norsa:script>
 	const baseline = "w-full divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800";
+	type type = default("single");
+
+	// Every `[data-accordion-item]` is a section: its `[data-accordion-header]`
+	// toggles the `[data-accordion-panel]` below it. With the default `single`
+	// type, opening one section closes the others.
+	onMount(() => {
+		const roots = document.querySelectorAll("[data-accordion]");
+
+		for (let r = 0; r < roots.length; r += 1) {
+			const root = roots[r];
+			if (root.dataset.accordionRootReady === "true") continue;
+			root.dataset.accordionRootReady = "true";
+
+			const single = (root.getAttribute("data-type") || "single") !== "multiple";
+			const items = root.querySelectorAll("[data-accordion-item]");
+			const setOpenAll = [];
+
+			for (let a = 0; a < items.length; a += 1) {
+				const item = items[a];
+				if (item.dataset.accordionReady === "true") continue;
+				item.dataset.accordionReady = "true";
+
+				const header = item.querySelector("[data-accordion-header]");
+				const panel = item.querySelector("[data-accordion-panel]");
+				if (!header || !panel) continue;
+
+				panel.style.overflow = "hidden";
+				panel.style.height = "0px";
+				panel.style.opacity = "0";
+				panel.style.transition = "height 200ms ease, opacity 150ms ease";
+
+				const chevron = document.createElement("span");
+				chevron.setAttribute("data-accordion-chevron", "");
+				chevron.className =
+					"ml-2 inline-flex size-4 shrink-0 items-center justify-center text-slate-500 transition-transform duration-200 dark:text-slate-400";
+				chevron.innerHTML =
+					'<svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6l6 -6"></path></svg>';
+				header.appendChild(chevron);
+
+				const settle = () => {
+					if (panel.dataset.accordionOpen === "true") panel.style.height = "auto";
+					panel.removeEventListener("transitionend", settle);
+				};
+
+				const setOpen = (next, animate) => {
+					const opening = next === true || next === "true";
+					panel.dataset.accordionOpen = opening ? "true" : "false";
+					item.dataset.open = opening ? "true" : "false";
+					header.setAttribute("aria-expanded", opening ? "true" : "false");
+					chevron.style.transform = opening ? "rotate(180deg)" : "rotate(0deg)";
+
+					if (opening && single) {
+						for (let o = 0; o < setOpenAll.length; o += 1) {
+							if (setOpenAll[o].item !== item) setOpenAll[o].setOpen(false, animate);
+						}
+					}
+
+					if (!animate) {
+						panel.style.height = opening ? "auto" : "0px";
+						panel.style.opacity = opening ? "1" : "0";
+						return;
+					}
+
+					if (opening) {
+						panel.style.height = `${panel.scrollHeight}px`;
+						panel.style.opacity = "1";
+					} else {
+						panel.style.height = `${panel.scrollHeight}px`;
+						panel.style.opacity = "1";
+						requestAnimationFrame(() => {
+							panel.style.height = "0px";
+							panel.style.opacity = "0";
+						});
+					}
+					panel.addEventListener("transitionend", settle);
+				};
+
+				header.setAttribute("role", "button");
+				header.tabIndex = 0;
+				header.style.cursor = "pointer";
+				header.style.display = "flex";
+				header.style.alignItems = "center";
+				header.style.justifyContent = "space-between";
+
+				setOpenAll.push({ item: item, setOpen: setOpen });
+
+				const startOpen = item.getAttribute("data-open") === "true";
+				setOpen(startOpen, false);
+
+				header.addEventListener("click", () => {
+					setOpen(panel.dataset.accordionOpen !== "true", true);
+				});
+				header.addEventListener("keydown", (event) => {
+					if (event.key !== "Enter" && event.key !== " ") return;
+					event.preventDefault();
+					setOpen(panel.dataset.accordionOpen !== "true", true);
+				});
+			}
+		}
+	});
 </norsa:script>
 
-<div class="w-full divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+<div data-accordion data-type="{type}" class="w-full divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
 	<slot />
 </div>

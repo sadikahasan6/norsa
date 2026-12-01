@@ -22,7 +22,9 @@
 			input.addEventListener("input", () => {
 				const query = input.value.toLowerCase();
 				for (let i = 0; i < items.length; i += 1) {
-					items[i].hidden = items[i].textContent.toLowerCase().indexOf(query) === -1;
+					const visible = items[i].textContent.toLowerCase().indexOf(query) !== -1;
+					// Inline display: a `flex` class on the item beats `[hidden]`.
+					items[i].style.display = visible ? "" : "none";
 				}
 			});
 		}

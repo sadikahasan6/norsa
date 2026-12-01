@@ -10,6 +10,19 @@
 			if (group.dataset.otpReady === "true") continue;
 			group.dataset.otpReady = "true";
 
+			// `length` is the documented source of the slots: used without
+			// hand-written inputs, `<InputOTP length="4" />` still renders four
+			// boxes instead of an empty row.
+			const wanted = Number(length) || 0;
+			if (wanted > 0 && !group.querySelector("input")) {
+				for (let s = 0; s < wanted; s += 1) {
+					const box = document.createElement("input");
+					box.setAttribute("maxlength", "1");
+					box.className = "size-9 rounded-md border border-slate-200 text-center text-sm transition-colors focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 dark:border-slate-800";
+					group.appendChild(box);
+				}
+			}
+
 			const inputs = group.querySelectorAll("input");
 			for (let i = 0; i < inputs.length; i += 1) {
 				const input = inputs[i];

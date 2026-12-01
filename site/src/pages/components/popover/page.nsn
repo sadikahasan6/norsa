@@ -29,19 +29,45 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Popover.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><Popover open="true">
-  <div class="text-sm font-medium">Dimensions</div>
-  <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Set the dimensions for the layer.</p>
-</Popover></div>
+            <div data-panel="preview" class="flex min-h-[18rem] items-start justify-start bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+  <Popover>
+    <button type="button" data-popover-trigger class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900">Open popover</button>
+    <div data-popover-content class="absolute left-0 top-full z-50 mt-2 w-72 scale-95 rounded-md border border-slate-200 bg-white p-4 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
+      <div class="text-sm font-medium">Dimensions</div>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Set the dimensions for the layer.</p>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <label class="text-xs text-slate-500 dark:text-slate-400">Width
+          <input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="100%" />
+        </label>
+        <label class="text-xs text-slate-500 dark:text-slate-400">Height
+          <input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="25px" />
+        </label>
+      </div>
+    </div>
+  </Popover>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Popover open="true"&gt;
-  &lt;div class="text-sm font-medium"&gt;Dimensions&lt;/div&gt;
-  &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Set the dimensions for the layer.&lt;/p&gt;
-&lt;/Popover&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;Popover&gt;
+    &lt;button type="button" data-popover-trigger class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Open popover&lt;/button&gt;
+    &lt;div data-popover-content class="absolute left-0 top-full z-50 mt-2 w-72 scale-95 rounded-md border border-slate-200 bg-white p-4 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+      &lt;div class="text-sm font-medium"&gt;Dimensions&lt;/div&gt;
+      &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Set the dimensions for the layer.&lt;/p&gt;
+      &lt;div class="mt-3 grid grid-cols-2 gap-2"&gt;
+        &lt;label class="text-xs text-slate-500 dark:text-slate-400"&gt;Width
+          &lt;input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="100%" /&gt;
+        &lt;/label&gt;
+        &lt;label class="text-xs text-slate-500 dark:text-slate-400"&gt;Height
+          &lt;input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="25px" /&gt;
+        &lt;/label&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/Popover&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -57,16 +83,29 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Popover.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Click the element marked <code class="font-mono">data-popover-trigger</code> to open the panel marked <code class="font-mono">data-popover-content</code>. The trigger again, a click outside or Escape closes it, and the trigger carries <code class="font-mono">aria-expanded</code> and <code class="font-mono">data-state</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Popover open="true"&gt;
-  &lt;div class="text-sm font-medium"&gt;Dimensions&lt;/div&gt;
-  &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Set the dimensions for the layer.&lt;/p&gt;
-&lt;/Popover&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md"&gt;
+  &lt;Popover&gt;
+    &lt;button type="button" data-popover-trigger class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Open popover&lt;/button&gt;
+    &lt;div data-popover-content class="absolute left-0 top-full z-50 mt-2 w-72 scale-95 rounded-md border border-slate-200 bg-white p-4 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"&gt;
+      &lt;div class="text-sm font-medium"&gt;Dimensions&lt;/div&gt;
+      &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Set the dimensions for the layer.&lt;/p&gt;
+      &lt;div class="mt-3 grid grid-cols-2 gap-2"&gt;
+        &lt;label class="text-xs text-slate-500 dark:text-slate-400"&gt;Width
+          &lt;input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="100%" /&gt;
+        &lt;/label&gt;
+        &lt;label class="text-xs text-slate-500 dark:text-slate-400"&gt;Height
+          &lt;input class="mt-1 h-8 w-full rounded-md border border-slate-200 bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" value="25px" /&gt;
+        &lt;/label&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/Popover&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         

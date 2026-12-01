@@ -37,29 +37,17 @@
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
     <code class="font-mono">ns init</code> unpacks 64 components into <code class="font-mono">src/lib/shad-norsa/</code>. Use the file name as the tag; children pass through <code class="font-mono">&lt;slot /&gt;</code>.
 </p>
-<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;Card&gt;
-  &lt;CardHeader&gt;
-    &lt;CardTitle&gt;Deploy faster&lt;/CardTitle&gt;
-    &lt;CardDescription&gt;One binary, zero runtime.&lt;/CardDescription&gt;
-  &lt;/CardHeader&gt;
-  &lt;CardContent&gt;
-    &lt;Badge variant="secondary"&gt;New&lt;/Badge&gt;
-    &lt;Button href="/docs/production"&gt;Read more&lt;/Button&gt;
-  &lt;/CardContent&gt;
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;Card title="Deploy faster" description="One binary, zero runtime."&gt;
+  &lt;Badge variant="secondary"&gt;New&lt;/Badge&gt;
+  &lt;Button href="/docs/production"&gt;Read more&lt;/Button&gt;
 &lt;/Card&gt;</code></pre>
 
 <div class="mt-6">
-    <Card>
-        <CardHeader>
-            <CardTitle>Deploy faster</CardTitle>
-            <CardDescription>One binary, zero runtime.</CardDescription>
-        </CardHeader>
-        <CardContent>
-            <div class="flex items-center gap-3">
-                <Badge variant="secondary">New</Badge>
-                <Button href="/docs/production" variant="outline" size="sm">Read more</Button>
-            </div>
-        </CardContent>
+    <Card title="Deploy faster" description="One binary, zero runtime.">
+        <div class="flex items-center gap-3">
+            <Badge variant="secondary">New</Badge>
+            <Button href="/docs/production" variant="outline" size="sm">Read more</Button>
+        </div>
     </Card>
 </div>
 

@@ -1497,7 +1497,104 @@ fn scanImports(source: []const u8) Imports {
     return result;
 }
 
+pub fn currentHash(io: std.Io, allocator: std.mem.Allocator) !u64 {
+    const css = try generate(io, allocator);
+    defer allocator.free(css);
+    return std.hash.Wyhash.hash(0, css);
+}
+
+// ───────────────────────────── stylesheet cache ─────────────────────────────
+
+/// The stylesheet is requested many times a second while a project is open in
+/// a browser: the hot reload poll fingerprints it and every `/_norsa.css`
+/// request serves it. Regenerating walks every markup file under `src/` —
+/// thousands of files with the bundled icon library — so the output is cached
+/// behind a cheap identity check: the metadata (size, mtime) of every input
+/// the output depends on, folded into one order-independent hash. A stat-only
+/// walk answers "unchanged" in milliseconds where a rescan would read and
+/// parse every file again, which is what made utility class edits feel like
+/// they needed a page reload.
+var cache_mutex: std.Io.Mutex = .init;
+var cache_filled = false;
+var cached_identity: u64 = 0;
+var cached_output: []u8 = "";
+
+/// Hashes the metadata of every input `generateUncached` reads: `src/layout.css`
+/// and every markup file under `src/`. Per-file hashes are folded with XOR so
+/// the result does not depend on readdir order; any added, removed, renamed or
+/// edited file changes the fold.
+fn sourceIdentity(io: std.Io, allocator: std.mem.Allocator) !u64 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var folded: u64 = 0;
+    try foldFileIdentity(io, "src/layout.css", &folded);
+
+    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => {
+            folded ^= std.hash.Wyhash.hash(0, "no src dir");
+            return folded;
+        },
+        else => return err,
+    };
+    defer src_dir.close(io);
+
+    var walker = try src_dir.walk(arena);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or !isMarkupFile(entry.basename)) continue;
+        const path = try std.fmt.allocPrint(arena, "src/{s}", .{entry.path});
+        try foldFileIdentity(io, path, &folded);
+    }
+    return folded;
+}
+
+/// Folds one file's identity into `folded`: a present file hashes its path,
+/// size and mtime; a missing file hashes its path behind a marker, so the
+/// cache notices a file appearing or disappearing too.
+fn foldFileIdentity(io: std.Io, path: []const u8, folded: *u64) !void {
+    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => {
+            var hasher = std.hash.Wyhash.init(0);
+            hasher.update("missing:");
+            hasher.update(path);
+            folded.* ^= hasher.final();
+            return;
+        },
+        else => return err,
+    };
+    var hasher = std.hash.Wyhash.init(0);
+    hasher.update("present:");
+    hasher.update(path);
+    hasher.update(std.mem.asBytes(&stat.size));
+    hasher.update(std.mem.asBytes(&stat.mtime.nanoseconds));
+    folded.* ^= hasher.final();
+}
+
 pub fn generate(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
+    cache_mutex.lockUncancelable(io);
+    defer cache_mutex.unlock(io);
+
+    const identity = try sourceIdentity(io, allocator);
+    if (cache_filled and identity == cached_identity) {
+        return allocator.dupe(u8, cached_output);
+    }
+
+    const output = try generateUncached(io, allocator);
+    errdefer allocator.free(output);
+    // The cache outlives any single request, so it owns its copy with the page
+    // allocator every server thread shares, and hands out dupes per call.
+    const owned = try std.heap.page_allocator.dupe(u8, output);
+    allocator.free(output);
+    if (cache_filled) std.heap.page_allocator.free(cached_output);
+    cached_output = owned;
+    cached_identity = identity;
+    cache_filled = true;
+    return allocator.dupe(u8, cached_output);
+}
+
+fn generateUncached(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
     const stylesheet = std.Io.Dir.cwd().readFileAlloc(io, "src/layout.css", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,

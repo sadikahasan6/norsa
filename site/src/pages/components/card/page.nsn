@@ -30,18 +30,11 @@
                 <span class="font-mono text-xs text-slate-400">Card.nsn</span>
             </div>
             <div data-panel="preview" class="flex min-h-[20rem] items-center justify-center bg-white p-8 dark:bg-slate-900"><div class="max-w-sm">
-  <Card>
-    <CardHeader>
-      <CardTitle>Create project</CardTitle>
-      <CardDescription>Deploy your new project in one click.</CardDescription>
-    </CardHeader>
-    <CardContent>
+  <Card title="Create project" description="Deploy your new project in one click." footer="You can rename the project later.">
+    <div class="flex flex-col gap-3">
       <Input placeholder="Name of your project" />
-    </CardContent>
-    <CardFooter class="justify-between">
-      <Button variant="outline">Cancel</Button>
-      <Button>Deploy</Button>
-    </CardFooter>
+      <div class="flex justify-end gap-2"><Button variant="outline" size="sm">Cancel</Button><Button size="sm">Deploy</Button></div>
+    </div>
   </Card>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
@@ -49,21 +42,19 @@
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="max-w-sm"&gt;
-  &lt;Card&gt;
-    &lt;CardHeader&gt;
-      &lt;CardTitle&gt;Create project&lt;/CardTitle&gt;
-      &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
-    &lt;/CardHeader&gt;
-    &lt;CardContent&gt;
-      &lt;Input placeholder="Name of your project" /&gt;
-    &lt;/CardContent&gt;
-    &lt;CardFooter class="justify-between"&gt;
-      &lt;Button variant="outline"&gt;Cancel&lt;/Button&gt;
-      &lt;Button&gt;Deploy&lt;/Button&gt;
-    &lt;/CardFooter&gt;
-  &lt;/Card&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card
+  title="Create project"
+  description="Deploy your new project in one click."
+  footer="You can rename the project later."
+&gt;
+  &lt;div class="flex flex-col gap-3"&gt;
+    &lt;Input placeholder="Name of your project" /&gt;
+    &lt;div class="flex justify-end gap-2"&gt;
+      &lt;Button variant="outline" size="sm"&gt;Cancel&lt;/Button&gt;
+      &lt;Button size="sm"&gt;Deploy&lt;/Button&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/Card&gt;</code></pre>
 </div></div>
         </div>
 
@@ -79,70 +70,38 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Card.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Card</code> is one component: <code class="font-mono">title</code> and <code class="font-mono">description</code> build the header, <code class="font-mono">footer</code> adds a bordered footer, and the children are the body.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="max-w-sm"&gt;
-  &lt;Card&gt;
-    &lt;CardHeader&gt;
-      &lt;CardTitle&gt;Create project&lt;/CardTitle&gt;
-      &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
-    &lt;/CardHeader&gt;
-    &lt;CardContent&gt;
-      &lt;Input placeholder="Name of your project" /&gt;
-    &lt;/CardContent&gt;
-    &lt;CardFooter class="justify-between"&gt;
-      &lt;Button variant="outline"&gt;Cancel&lt;/Button&gt;
-      &lt;Button&gt;Deploy&lt;/Button&gt;
-    &lt;/CardFooter&gt;
-  &lt;/Card&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card title="Create project" description="Deploy your new project in one click."&gt;
+  &lt;Input placeholder="Name of your project" /&gt;
+&lt;/Card&gt;</code></pre>
 </div>
 
-        <h2 id="composition" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Composition</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Use the following composition to build a <code class="font-mono">Card</code>:</p>
-<div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>Card
-├── CardHeader
-│   ├── CardTitle
-│   └── CardDescription
-├── CardContent
-└── CardFooter</code></pre>
-</div>
         <h2 id="examples" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Examples</h2>
 <h3 class="mt-8 text-lg font-semibold">Login</h3>
 <div class="mt-3 flex min-h-[20rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900"><div class="max-w-sm">
-  <Card>
-    <CardHeader>
-      <CardTitle>Login to your account</CardTitle>
-      <CardDescription>Enter your email below to login to your account.</CardDescription>
-    </CardHeader>
-    <CardContent>
-      <div class="space-y-4">
-        <div class="space-y-2">
-          <Label>Email</Label>
-          <Input type="email" placeholder="m@example.com" />
-        </div>
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <Label>Password</Label>
-            <a href="#" class="text-sm underline-offset-4 hover:underline">Forgot your password?</a>
-          </div>
-          <Input type="password" />
-        </div>
+  <Card title="Login to your account" description="Enter your email below to login to your account.">
+    <div class="flex flex-col gap-4">
+      <div class="flex flex-col gap-2">
+        <Label>Email</Label>
+        <Input type="email" placeholder="m@example.com" />
       </div>
-    </CardContent>
-    <CardFooter class="flex-col gap-2">
-      <Button class="w-full">Login</Button>
-      <Button variant="outline" class="w-full">Login with Google</Button>
-    </CardFooter>
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <Label>Password</Label>
+          <a href="#" class="text-sm underline-offset-4 hover:underline">Forgot your password?</a>
+        </div>
+        <Input type="password" />
+      </div>
+      <div class="flex flex-col gap-2">
+        <Button class="w-full">Login</Button>
+        <Button variant="outline" class="w-full">Login with Google</Button>
+      </div>
+    </div>
   </Card>
 </div></div>
 <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -150,41 +109,26 @@
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="max-w-sm"&gt;
-  &lt;Card&gt;
-    &lt;CardHeader&gt;
-      &lt;CardTitle&gt;Login to your account&lt;/CardTitle&gt;
-      &lt;CardDescription&gt;Enter your email below to login to your account.&lt;/CardDescription&gt;
-    &lt;/CardHeader&gt;
-    &lt;CardContent&gt;
-      &lt;div class="space-y-4"&gt;
-        &lt;div class="space-y-2"&gt;
-          &lt;Label&gt;Email&lt;/Label&gt;
-          &lt;Input type="email" placeholder="m@example.com" /&gt;
-        &lt;/div&gt;
-        &lt;div class="space-y-2"&gt;
-          &lt;div class="flex items-center justify-between"&gt;
-            &lt;Label&gt;Password&lt;/Label&gt;
-            &lt;a href="#" class="text-sm underline-offset-4 hover:underline"&gt;Forgot your password?&lt;/a&gt;
-          &lt;/div&gt;
-          &lt;Input type="password" /&gt;
-        &lt;/div&gt;
-      &lt;/div&gt;
-    &lt;/CardContent&gt;
-    &lt;CardFooter class="flex-col gap-2"&gt;
-      &lt;Button class="w-full"&gt;Login&lt;/Button&gt;
-      &lt;Button variant="outline" class="w-full"&gt;Login with Google&lt;/Button&gt;
-    &lt;/CardFooter&gt;
-  &lt;/Card&gt;
-&lt;/div&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card title="Login to your account" description="Enter your email below to login to your account."&gt;
+  &lt;div class="flex flex-col gap-4"&gt;
+    &lt;div class="flex flex-col gap-2"&gt;
+      &lt;Label&gt;Email&lt;/Label&gt;
+      &lt;Input type="email" placeholder="m@example.com" /&gt;
+    &lt;/div&gt;
+    &lt;div class="flex flex-col gap-2"&gt;
+      &lt;Label&gt;Password&lt;/Label&gt;
+      &lt;Input type="password" /&gt;
+    &lt;/div&gt;
+    &lt;Button class="w-full"&gt;Login&lt;/Button&gt;
+  &lt;/div&gt;
+&lt;/Card&gt;</code></pre>
 </div>
-        <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Card is composed of <a href="/components/card-header" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CardHeader</a>, <a href="/components/card-title" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CardTitle</a>, <a href="/components/card-description" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CardDescription</a>, <a href="/components/card-content" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CardContent</a>, and <a href="/components/card-footer" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CardFooter</a>.</p>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children render inside the body through <code class="font-mono">&lt;slot /&gt;</code>.</p><div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">title</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The card title. Its presence adds the header.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">description</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Supporting text under the title.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">footer</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text in a bordered footer at the bottom.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
-            <a href="/components/calendar" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Calendar</span></a>
-            <a href="/components/card-content" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">CardContent →</span></a>
+            <a href="/components/date-picker" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← DatePicker</span></a>
+            <a href="/components/carousel" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Carousel →</span></a>
         </div>
     </div>
 
@@ -195,7 +139,6 @@
                 <a href="#preview" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Preview</a>
                 <a href="#installation" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Installation</a>
                 <a href="#usage" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Usage</a>
-                <a href="#composition" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Composition</a>
                 <a href="#examples" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Examples</a>
                 <a href="#api" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">API Reference</a>
             </nav>

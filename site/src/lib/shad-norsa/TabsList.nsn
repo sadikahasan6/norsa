@@ -12,8 +12,20 @@
 
 			const triggers = list.querySelectorAll("[data-tabs-trigger]");
 			if (triggers.length === 0) continue;
-			const group = list.parentElement;
-			const panels = group ? group.querySelectorAll("[data-tabs-content]") : [];
+
+			// The panels may sit beside the list or one wrapper up (a toolbar
+			// around the list is common), so walk to the nearest ancestor that
+			// actually holds tab panels instead of only checking the parent.
+			let panels = [];
+			let group = list.parentElement;
+			while (group && group !== document.body) {
+				const found = group.querySelectorAll("[data-tabs-content]");
+				if (found.length > 0) {
+					panels = found;
+					break;
+				}
+				group = group.parentElement;
+			}
 
 			let active = 0;
 			for (let t = 0; t < triggers.length; t += 1) {
@@ -37,7 +49,8 @@
 					}
 				}
 				for (let p = 0; p < panels.length; p += 1) {
-					panels[p].hidden = p !== index;
+					// Inline display: a `flex`/`grid` class on the panel beats `[hidden]`.
+					panels[p].style.display = p === index ? "" : "none";
 				}
 			};
 

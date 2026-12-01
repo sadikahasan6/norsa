@@ -124,6 +124,10 @@ const ServeArgs = struct {
     host: ?[]const u8 = null,
     /// `ns serve --static`: serve the self-contained `dist-static/` build.
     static_site: bool = false,
+    /// `--base /norsa`: serve the bundle under a base path instead of the
+    /// root. Without the flag a static build uses the base it was made
+    /// with, from `dist-static/.norsa-base`.
+    base: ?[]const u8 = null,
 };
 
 fn parseServeArgs(args: []const []const u8) !ServeArgs {
@@ -163,9 +167,73 @@ fn parseServeArgs(args: []const []const u8) !ServeArgs {
             continue;
         }
 
+        if (std.mem.eql(u8, argument, "--base")) {
+            index += 1;
+            if (index >= args.len) return error.MissingBase;
+            if (parsed.base != null) return error.DuplicateBaseOption;
+            parsed.base = try baseArg(args[index]);
+            continue;
+        }
+        if (std.mem.startsWith(u8, argument, "--base=")) {
+            if (parsed.base != null) return error.DuplicateBaseOption;
+            parsed.base = try baseArg(argument[7..]);
+            continue;
+        }
+
         return error.UnknownServeOption;
     }
     return parsed;
+}
+
+/// Trims the quoting a shell or `.env` style value may carry; an empty base
+/// is refused so `--base` can never stand for "somewhere" by accident.
+fn baseArg(value: []const u8) ![]const u8 {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n\"'");
+    if (trimmed.len == 0) return error.MissingBase;
+    return trimmed;
+}
+
+/// One base path (leading `/`, no trailing `/`), trimmed of shell or `.env`
+/// style quoting. Null when the bytes do not form one.
+fn trimmedPathSlice(raw: []const u8) ?[]const u8 {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n\"'");
+    var end = trimmed.len;
+    while (end > 1 and trimmed[end - 1] == '/') end -= 1;
+    if (trimmed.len == 0 or trimmed[0] != "/"[0] or end == 0) return null;
+    return trimmed[0..end];
+}
+
+/// The base a static build was made for, from the `.norsa-base` line
+/// `ns build --static --base <path>` wrote beside its output. Null when the
+/// build carries no marker (older builds, root builds) or on a read error.
+fn readStaticBaseMarkerAlloc(io: std.Io, allocator: std.mem.Allocator, dist_dir: []const u8) ?[]u8 {
+    var dir = std.Io.Dir.cwd().openDir(io, dist_dir, .{}) catch return null;
+    defer dir.close(io);
+    const bytes = dir.readFileAlloc(io, ".norsa-base", allocator, .limited(256)) catch return null;
+    const trimmed = std.mem.trim(u8, bytes, " \t\r\n\"'");
+    if (trimmed.len == 0 or trimmed[0] != "/"[0]) return null;
+    if (trimmed.len == bytes.len) return bytes;
+    const out = allocator.dupe(u8, trimmed) catch {
+        allocator.free(bytes);
+        return null;
+    };
+    allocator.free(bytes);
+    return out;
+}
+
+/// The ask `ns build --static` opens on a terminal: it explains why the
+/// question exists and answers with the root when the line comes back empty.
+fn askStaticBasePath(io: std.Io, buf: []u8) ?[]const u8 {
+    while (true) {
+        std.debug.print(
+            "\x1b[2mCodeberg Pages serves a repo under /repo-name, so a static site deployed there needs its urls restated.\x1b[0m\n",
+            .{},
+        );
+        const answer = prompt.input(io, "Base path the site will be served from (e.g. /norsa)", "/", buf) catch return null;
+        const raw = answer orelse return null;
+        if (trimmedPathSlice(raw)) |chosen| return chosen;
+        std.debug.print("\x1b[31mBase paths start with / and end without one. Try again, or press enter for /\x1b[0m\n", .{});
+    }
 }
 
 /// Trims the quoting a shell or `.env` style value may carry and rejects an
@@ -493,6 +561,9 @@ fn printBuildHelp() !void {
             "  --no-minify   Keep the rendered HTML and CSS unminified\n" ++
             "  --binary      Also write a standalone production server (no Zig needed)\n" ++
             "  --static      Write a static site to dist-static/ (no server needed)\n" ++
+            "  --base <p>    Base path the static site is served from, like /norsa for\n" ++
+            "                codeberg.org/user/repo. Asked for when building --static on\n" ++
+            "                a terminal; / means the site root.\n" ++
             "  --help, -h    Show help for the build command\n",
         .{},
     );
@@ -501,7 +572,7 @@ fn printBuildHelp() !void {
 fn printServeHelp() !void {
     std.debug.print(
         "\x1b[32mServe the production bundle from dist/.\x1b[0m\n" ++
-            "Usage: ns serve [--port <port>] [--host <address>] [--static]\n" ++
+            "Usage: ns serve [--port <port>] [--host <address>] [--static] [--base <path>]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
             "      --host    IP address to listen on (overrides HOST in .env or the\n" ++
@@ -509,6 +580,10 @@ fn printServeHelp() !void {
             "                accept connections from outside this host, e.g. in a container.\n" ++
             "      --static  Serve dist-static/ without dynamic rendering. If only a\n" ++
             "                static build exists, plain `ns serve` uses it automatically.\n" ++
+            "      --base    Base path to mount a static build under, like /norsa. Refused\n" ++
+            "                for a server bundle, whose dynamic routes resolve at their\n" ++
+            "                own urls. A static build remembers the base it was made\n" ++
+            "                with, so this flag only overrides it.\n" ++
             "  --help, -h    Show help for the serve command\n" ++
             "\x1b[34mEnvironment:\x1b[0m\n" ++
             "  HOST=0.0.0.0          Address to bind, as an IP literal. Default 127.0.0.1.\n" ++
@@ -634,6 +709,7 @@ pub fn run(init: std.process.Init) !void {
         var minify_output = true;
         var standalone_binary = false;
         var static_site = false;
+        var base_arg: ?[]const u8 = null;
         while (args_it.next()) |argument| {
             if (std.mem.eql(u8, argument, "--no-minify")) {
                 minify_output = false;
@@ -647,15 +723,56 @@ pub fn run(init: std.process.Init) !void {
                 static_site = true;
                 continue;
             }
+            if (std.mem.eql(u8, argument, "--base")) {
+                if (base_arg != null) {
+                    std.debug.print("\x1b[31mSpecify the base path only once.\x1b[0m\n", .{});
+                    std.process.exit(2);
+                }
+                const value = args_it.next() orelse {
+                    std.debug.print("\x1b[31mMissing base path value. Usage: ns build --static --base /sub-path\x1b[0m\n", .{});
+                    std.process.exit(2);
+                };
+                base_arg = value;
+                continue;
+            }
+            if (std.mem.startsWith(u8, argument, "--base=")) {
+                if (base_arg != null) {
+                    std.debug.print("\x1b[31mSpecify the base path only once.\x1b[0m\n", .{});
+                    std.process.exit(2);
+                }
+                base_arg = argument[7..];
+                continue;
+            }
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printBuildHelp();
-            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary] [--static]\n", .{argument});
+            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary] [--static] [--base /sub-path]\n", .{argument});
             std.process.exit(2);
         }
         if (standalone_binary and static_site) {
             std.debug.print("\x1b[31m--binary cannot be combined with --static: a static site needs no server.\x1b[0m\n", .{});
             std.process.exit(2);
         }
-        try buildBundle(init, minify_output, static_site);
+
+        // The base a static build serves from: the flag wins, a terminal
+        // gets asked (Codeberg Pages hosts repos under /repo-name), and a
+        // piped build keeps the root so scripts stay reload-free.
+        var static_path: []const u8 = "/";
+        if (static_site) {
+            if (base_arg) |raw| {
+                if (trimmedPathSlice(raw)) |chosen| {
+                    static_path = chosen;
+                } else {
+                    std.debug.print("\x1b[31mInvalid --base value '{s}': base paths start with /, like /norsa, or are exactly /\x1b[0m\n", .{raw});
+                    std.process.exit(2);
+                }
+            } else if (prompt.isInteractive(init.io)) {
+                var base_buf: [512]u8 = undefined;
+                if (askStaticBasePath(init.io, &base_buf)) |chosen| static_path = chosen;
+            }
+        } else if (base_arg != null) {
+            std.debug.print("\x1b[31m--base only applies to --static: a server bundle is served at its own urls.\x1b[0m\n", .{});
+            std.process.exit(2);
+        }
+        try buildBundle(init, minify_output, static_site, static_path);
         if (standalone_binary) try writeStandaloneBinary(init.io);
         return;
     }
@@ -677,7 +794,7 @@ pub fn run(init: std.process.Init) !void {
             }
             std.process.exit(2);
         };
-        return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site);
+        return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
     }
     if (std.mem.eql(u8, first_arg, "db:studio")) {
         var studio_args: std.ArrayList([]const u8) = .empty;
@@ -1602,13 +1719,15 @@ fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
 
 /// `ns build`: render the project into `dist/` and report what was written.
 /// `--static` writes the same documents, all public files and no server-only
-/// routes into `dist-static/`.
-fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool) !void {
+/// routes into `dist-static/`; `static_path` is the base URL that build
+/// serves from and is recorded beside the output.
+fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool, static_path: []const u8) !void {
     const output_dir = if (static_site) "dist-static" else "dist";
     const report = production.build(init.io, std.heap.page_allocator, .{
         .minify_output = minify_output,
         .static_site = static_site,
         .output_dir = output_dir,
+        .base = static_path,
     }) catch |err| switch (err) {
         error.NoPages => {
             std.debug.print("\x1b[31mNo src/pages directory to build. Run ns build from a project root.\x1b[0m\n", .{});
@@ -1627,6 +1746,12 @@ fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool) !
         "Built \x1b[32m{d}\x1b[0m route(s) and \x1b[32m{d}\x1b[0m asset(s) into \x1b[34m{s}/\x1b[0m — {d} B html, {d} B css{s}{s}\n",
         .{ report.routes, report.assets, output_dir, report.html_bytes, report.css_bytes, if (minify_output) " (minified)" else "", if (static_site) " (static site)" else "" },
     );
+    if (static_site and !std.mem.eql(u8, static_path, "/")) {
+        std.debug.print(
+            "\x1b[36mBase path\x1b[0m {s}\x1b[36m — upload the dist-static contents there; \x1b[34mns serve --static\x1b[0m\x1b[36m preview serves the same way\n",
+            .{static_path},
+        );
+    }
     if (static_site and report.dynamic_routes > 0) {
         std.debug.print(
             "\x1b[33m{d}\x1b[0m dynamic/protected route(s) skipped: a static site has no server to resolve them\n",
@@ -1670,7 +1795,7 @@ fn writeStandaloneBinary(io: std.Io) !void {
 
 /// `ns serve`: answer static requests from `dist/` and dynamic ones from the
 /// project sources, with the database the same `.env` configures for `ns dev`.
-fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, static_site: bool) !void {
+fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, static_site: bool, cli_base: ?[]const u8) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
@@ -1685,6 +1810,29 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
         dist_dir = "dist-static";
         dynamic = false;
         std.debug.print("Serving the static build in \x1b[34mdist-static/\x1b[0m.\n", .{});
+    }
+
+    // The base the preview is mounted under: `--base` wins, a static build
+    // keeps the one it was made with (written beside its output), and a
+    // server bundle is served at the root. This is what makes `ns serve
+    // --static` reproduce the host: same urls, same stylesheet, same pages.
+    var base: []const u8 = "/";
+    if (cli_base) |raw| {
+        base = trimmedPathSlice(raw) orelse "/";
+    } else if (!dynamic) {
+        if (readStaticBaseMarkerAlloc(io, allocator, dist_dir)) |recorded| base = recorded;
+    }
+    // A dynamic bundle resolves routes, form actions and `/_norsa/query` from
+    // the request target itself, so only its pre-built files could answer
+    // under a base. Rather than serve half a site, say so and let the caller
+    // build the static site instead.
+    if (dynamic and !std.mem.eql(u8, base, "/")) {
+        std.debug.print(
+            "\x1b[31m--base only applies to a static build\x1b[0m: {s}/ renders dynamic routes, form actions and /_norsa/query at its own urls.\n" ++
+                "Build the site with \x1b[34mns build --static --base {s}\x1b[0m and serve it with \x1b[34mns serve --static\x1b[0m.\n",
+            .{ dist_dir, base },
+        );
+        std.process.exit(1);
     }
     const configured_db = try resolveDbSettings(init, io, allocator);
     const settings = configured_db orelse defaultDbSettings();
@@ -1716,6 +1864,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     production.serve(io, allocator, host, port, .{
         .dist_dir = dist_dir,
         .dynamic = dynamic,
+        .base = base,
         .trust_proxy_proto = trust_proxy_proto,
         .allow_anonymous_queries = allow_anonymous_queries,
     }) catch |err| switch (err) {
@@ -1994,7 +2143,8 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         const body = resolved_page.body.?;
         // The same hash `fingerprint` reports for this path, so the tag in the
         // head and the endpoint agree about what is being displayed.
-        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body));
+        const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
+        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
         defer allocator.free(response_body);
         try request.respond(response_body, .{
             .status = resolved_page.status,
@@ -2024,7 +2174,8 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
     diagnostic.reportOnce(report);
     const body = try diagnostic.errorPageAlloc(io, allocator, report);
     defer allocator.free(body);
-    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body));
+    const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
+    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
     defer allocator.free(response_body);
     try request.respond(response_body, .{
         .status = .internal_server_error,
@@ -2041,6 +2192,9 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 /// a css-only edit refreshes the `/_norsa.css` link, while a markup or script
 /// edit re-renders the page through `window.Norsa.refresh()`. Neither path
 /// reloads the document, so scroll position and open state survive a save.
+/// The poll starts from the stylesheet hash the document was rendered with
+/// (`meta[data-norsa-css]`), so a css change made while the tab was closed
+/// or in the background is applied on the first poll, not on the next edit.
 /// `data-norsa-runtime` keeps navigation swaps from executing it again, and
 /// the `__norsaReload` guard makes a duplicated script a no-op.
 ///
@@ -2069,6 +2223,11 @@ const hot_reload_client =
     \\window.__norsaReload = true;
     \\let cssHash;
     \\let actedOn;
+    \\// The poll starts from the hash the document was rendered with: a
+    \\// stylesheet change made while the tab was closed or in the background
+    \\// is picked up on the first poll instead of needing a reload.
+    \\const seededMeta = document.querySelector('meta[data-norsa-page]');
+    \\if (seededMeta && seededMeta.hasAttribute('data-norsa-css')) cssHash = seededMeta.getAttribute('data-norsa-css');
     \\// Overlay for errors that happen in the browser: created on demand,
     \\// replaced by a later error, and removed with the body on a swap.
     \\
@@ -2379,7 +2538,7 @@ const hot_reload_client =
     \\}
     \\}
     \\} catch (err) {}
-    \\setTimeout(check, 700);
+    \\setTimeout(check, 300);
     \\}
     \\check();
     \\}
@@ -2388,14 +2547,22 @@ const hot_reload_client =
 
 /// Places `hot_reload_client` in the head of `document`, tagged with the hash
 /// `page_hash` of the markup it was rendered from, falling back to the end of
-/// the document when it has no head to hold them.
-fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64) ![]u8 {
+/// the document when it has no head to hold them. `css_hash` seeds the poll's
+/// stylesheet baseline through `meta[data-norsa-css]`, so a css change made
+/// while the tab was away is fetched on the first poll instead of surviving
+/// until the next css edit.
+fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64) ![]u8 {
     const notice = if (db_notice.len > 0)
         try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{db_notice})
     else
         "";
     defer if (notice.len > 0) allocator.free(notice);
-    const head = try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}{s}", .{ page_hash, notice, hot_reload_client });
+    const head = if (css_hash) |hash|
+        // The css hash rides in the same tag the poll already reads, so a
+        // document always advertises the stylesheet it was rendered with.
+        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\" data-norsa-css=\"{x}\">{s}{s}", .{ page_hash, hash, notice, hot_reload_client })
+    else
+        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}{s}", .{ page_hash, notice, hot_reload_client });
     defer allocator.free(head);
     if (std.mem.indexOf(u8, document, "</head>")) |index| {
         return std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ document[0..index], head, document[index..] });
@@ -2406,7 +2573,7 @@ fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, 
 test "hot reload client is placed in the head and stays idempotent" {
     const allocator = std.testing.allocator;
     const markup = "<html><head></head><body></body></html>";
-    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup));
+    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), null);
     defer allocator.free(document);
 
     const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"reload\">") orelse return error.TestUnexpectedResult;
@@ -2426,8 +2593,15 @@ test "hot reload client is placed in the head and stays idempotent" {
     try std.testing.expect(std.mem.indexOf(u8, document, expected) != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "meta[data-norsa-page]") != null);
 
+    // With a css hash the tag carries it, so the poll starts from the
+    // stylesheet this document was rendered with.
+    const seeded = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), 0xabcdef);
+    defer allocator.free(seeded);
+    try std.testing.expect(std.mem.indexOf(u8, seeded, "data-norsa-css=\"abcdef\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "data-norsa-css") != null);
+
     // without a head the script still reaches the document
-    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0);
+    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0, null);
     defer allocator.free(tail);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
@@ -2462,13 +2636,13 @@ test "the database notice is injected only when the project configures one" {
 
     // No DB_* setting: the client carries no database data at all.
     db_notice = "";
-    const quiet = try withHotReloadClientAlloc(allocator, markup, 1);
+    const quiet = try withHotReloadClientAlloc(allocator, markup, 1, null);
     defer allocator.free(quiet);
     try std.testing.expect(std.mem.indexOf(u8, quiet, "<script>window.__norsaDb = ") == null);
 
     // Configured: the notice rides ahead of the client, in the head.
     db_notice = "{\"ok\":false,\"error\":\"ConnectionRefused\"}";
-    const loud = try withHotReloadClientAlloc(allocator, markup, 1);
+    const loud = try withHotReloadClientAlloc(allocator, markup, 1, null);
     defer allocator.free(loud);
     const notice = std.mem.indexOf(u8, loud, "<script>window.__norsaDb = {") orelse return error.TestUnexpectedResult;
     const head_end = std.mem.indexOf(u8, loud, "</head>") orelse return error.TestUnexpectedResult;

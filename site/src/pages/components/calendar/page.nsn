@@ -73,7 +73,7 @@
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/button-group" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← ButtonGroup</span></a>
-            <a href="/components/card" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Card →</span></a>
+            <a href="/components/date-picker" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">DatePicker →</span></a>
         </div>
     </div>
 

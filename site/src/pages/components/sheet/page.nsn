@@ -29,25 +29,63 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Sheet.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="relative flex min-h-[18rem] justify-end overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-900">
-  <div class="w-3/4 max-w-sm border-l border-slate-200 bg-white p-6 shadow-lg dark:border-slate-800 dark:bg-slate-950">
-    <h2 class="text-lg font-semibold">Edit profile</h2>
-    <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Make changes to your profile here.</p>
-    <div class="mt-4 space-y-3"><Input placeholder="Name" /><Input placeholder="Username" /></div>
-    <div class="mt-4"><Button size="sm">Save changes</Button></div>
-  </div>
+            <div data-panel="preview" class="flex min-h-[14rem] items-start justify-center bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md py-8 text-center">
+  <button type="button" onclick={() => window.norsaSheet(true)} class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900">Open sheet</button>
+  <Sheet>
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-semibold">Edit profile</h2>
+        <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Make changes to your profile here.</p>
+      </div>
+      <button type="button" data-sheet-close aria-label="Close" class="inline-flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6l-12 12"></path><path d="M6 6l12 12"></path></svg>
+      </button>
+    </div>
+    <div class="mt-4 space-y-3">
+      <label class="block text-sm font-medium">Name
+        <input placeholder="Sadie Adler" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" />
+      </label>
+      <label class="block text-sm font-medium">Username
+        <input placeholder="@sadie" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" />
+      </label>
+    </div>
+    <div class="mt-6 flex justify-end gap-2">
+      <button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900">Cancel</button>
+      <button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-slate-50 transition-colors hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-200">Save changes</button>
+    </div>
+  </Sheet>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Sheet open="true"&gt;
-  &lt;h2&gt;Edit profile&lt;/h2&gt;
-  &lt;p&gt;Make changes to your profile here.&lt;/p&gt;
-  &lt;Input placeholder="Name" /&gt;
-  &lt;Button size="sm"&gt;Save changes&lt;/Button&gt;
-&lt;/Sheet&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md py-8 text-center"&gt;
+  &lt;button type="button" onclick=&#123;() =&gt; window.norsaSheet(true)&#125; class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Open sheet&lt;/button&gt;
+  &lt;Sheet&gt;
+    &lt;div class="flex items-start justify-between gap-4"&gt;
+      &lt;div&gt;
+        &lt;h2 class="text-lg font-semibold"&gt;Edit profile&lt;/h2&gt;
+        &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Make changes to your profile here.&lt;/p&gt;
+      &lt;/div&gt;
+      &lt;button type="button" data-sheet-close aria-label="Close" class="inline-flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"&gt;
+        &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M18 6l-12 12"&gt;&lt;/path&gt;&lt;path d="M6 6l12 12"&gt;&lt;/path&gt;&lt;/svg&gt;
+      &lt;/button&gt;
+    &lt;/div&gt;
+    &lt;div class="mt-4 space-y-3"&gt;
+      &lt;label class="block text-sm font-medium"&gt;Name
+        &lt;input placeholder="Sadie Adler" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" /&gt;
+      &lt;/label&gt;
+      &lt;label class="block text-sm font-medium"&gt;Username
+        &lt;input placeholder="@sadie" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" /&gt;
+      &lt;/label&gt;
+    &lt;/div&gt;
+    &lt;div class="mt-6 flex justify-end gap-2"&gt;
+      &lt;button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Cancel&lt;/button&gt;
+      &lt;button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-slate-50 transition-colors hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-200"&gt;Save changes&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/Sheet&gt;
+&lt;/div&gt;</code></pre>
 </div></div>
         </div>
 
@@ -63,24 +101,44 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Sheet.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">A right-side panel over a fading overlay. Call <code class="font-mono">window.norsaSheet(true)</code> to open it; Escape, an overlay click or any <code class="font-mono">data-sheet-close</code> element closes it. Pass <code class="font-mono">side="left"</code> to slide in from the other edge.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Sheet open="true"&gt;
-  &lt;h2&gt;Edit profile&lt;/h2&gt;
-  &lt;p&gt;Make changes to your profile here.&lt;/p&gt;
-  &lt;Input placeholder="Name" /&gt;
-  &lt;Button size="sm"&gt;Save changes&lt;/Button&gt;
-&lt;/Sheet&gt;</code></pre>
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-md py-8 text-center"&gt;
+  &lt;button type="button" onclick=&#123;() =&gt; window.norsaSheet(true)&#125; class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Open sheet&lt;/button&gt;
+  &lt;Sheet&gt;
+    &lt;div class="flex items-start justify-between gap-4"&gt;
+      &lt;div&gt;
+        &lt;h2 class="text-lg font-semibold"&gt;Edit profile&lt;/h2&gt;
+        &lt;p class="mt-1 text-sm text-slate-600 dark:text-slate-400"&gt;Make changes to your profile here.&lt;/p&gt;
+      &lt;/div&gt;
+      &lt;button type="button" data-sheet-close aria-label="Close" class="inline-flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"&gt;
+        &lt;svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"&gt;&lt;path d="M18 6l-12 12"&gt;&lt;/path&gt;&lt;path d="M6 6l12 12"&gt;&lt;/path&gt;&lt;/svg&gt;
+      &lt;/button&gt;
+    &lt;/div&gt;
+    &lt;div class="mt-4 space-y-3"&gt;
+      &lt;label class="block text-sm font-medium"&gt;Name
+        &lt;input placeholder="Sadie Adler" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" /&gt;
+      &lt;/label&gt;
+      &lt;label class="block text-sm font-medium"&gt;Username
+        &lt;input placeholder="@sadie" class="mt-1 h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 text-sm outline-none focus:ring-2 focus:ring-slate-400 dark:border-slate-800" /&gt;
+      &lt;/label&gt;
+    &lt;/div&gt;
+    &lt;div class="mt-6 flex justify-end gap-2"&gt;
+      &lt;button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900"&gt;Cancel&lt;/button&gt;
+      &lt;button type="button" data-sheet-close class="inline-flex h-9 items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-slate-50 transition-colors hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-200"&gt;Save changes&lt;/button&gt;
+    &lt;/div&gt;
+  &lt;/Sheet&gt;
+&lt;/div&gt;</code></pre>
 </div>
 
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the sheet is visible.</td></tr></tbody></table></div>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the sheet is visible.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">side</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"right"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Edge the panel slides in from.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/separator" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Separator</span></a>

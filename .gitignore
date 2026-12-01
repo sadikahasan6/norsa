@@ -2,6 +2,7 @@
 zig-out
 zig-out-release
 dist
+dist-static
 bench
 .freebuff
 

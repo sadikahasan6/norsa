@@ -75,7 +75,7 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children are fused into one control: the inner corners square off, the borders overlap and the focused button rises above its neighbours. Any children work, but the component is made for <code class="font-mono">&lt;Button /&gt;</code>.</p>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/button" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Button</span></a>

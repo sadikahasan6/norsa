@@ -42,7 +42,7 @@ ns init auth     # add /auth and /protected demo pages (requires db)
 ns dev           # start the development server
 ns build          # build the production bundle into dist/
 ns build --binary # dist/ plus a standalone production server
-ns build --static # self-contained static site in dist-static/
+ns build --static # self-contained static site in dist-static/ (asks for a base)
 ns serve          # serve the production bundle
 ns db:studio      # browse the configured database
 ```
@@ -60,8 +60,33 @@ ns build --static
 ns serve --static          # preview the generated site locally
 ```
 
-Upload `dist-static/` to any static host. Plain `ns serve` still serves `dist/`;
-if only `dist-static/` exists, it automatically serves that folder instead.
+### Serving from a sub-path
+
+A static host that serves the project under a sub-path — Codeberg Pages
+publishes a repository at `sadikahasan6.codeberg.org/norsa` — cannot use a
+build made for the domain root: `/_norsa.css` and `/docs` would resolve above
+the repository. Tell the build where the site lives and it restates every
+root-absolute URL under that base:
+
+```sh
+ns build --static --base /norsa
+ns serve --static          # answers at /norsa/... exactly like the host
+```
+
+Run on a terminal, `ns build --static` asks for the base path instead; press
+enter for `/` when the site really is at the domain root. A piped or scripted
+build never waits and keeps `/`, so pass `--base` there. The answer is recorded
+in `dist-static/.norsa-base`, which `ns serve --static` reads to mount the
+preview at the same path. Upload the *contents* of `dist-static/` into that
+path on the host; `.norsa-base` is build metadata and is not served.
+
+`--base` belongs to static builds only. A server bundle resolves dynamic
+routes, form actions and `/_norsa/query` against the request target itself, so
+`ns serve --base /norsa` refuses rather than mount half a site; build with
+`ns build --static --base /norsa` and preview with `ns serve --static`.
+
+Plain `ns serve` still serves `dist/`; if only `dist-static/` exists, it
+automatically serves that folder instead.
 
 Show the installed Norsa version with:
 

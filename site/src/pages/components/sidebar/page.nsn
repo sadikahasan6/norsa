@@ -29,14 +29,16 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Sidebar.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="max-h-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="flex h-80 w-full max-w-sm overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
   <Sidebar>
-    <div class="p-4 text-sm font-semibold">Acme Inc</div>
-    <div class="space-y-1 px-2 text-sm">
-      <div class="rounded-md bg-slate-100 px-3 py-2 dark:bg-slate-800">Dashboard</div>
-      <div class="px-3 py-2 text-slate-600 dark:text-slate-400">Settings</div>
-      <div class="px-3 py-2 text-slate-600 dark:text-slate-400">Billing</div>
-    </div>
+    <div class="border-b border-slate-200 p-4 text-sm font-semibold dark:border-slate-800">Acme Inc</div>
+    <nav class="flex flex-1 flex-col gap-1 p-2 text-sm">
+      <button type="button" data-sidebar-item data-sidebar-active class="rounded-md px-3 py-2">Dashboard</button>
+      <button type="button" data-sidebar-item class="rounded-md px-3 py-2">Settings</button>
+      <button type="button" data-sidebar-item class="rounded-md px-3 py-2">Billing</button>
+      <button type="button" data-sidebar-item class="rounded-md px-3 py-2">Team</button>
+    </nav>
+    <div class="mt-auto border-t border-slate-200 p-3 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">v0.5</div>
   </Sidebar>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
@@ -44,14 +46,14 @@
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="max-h-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"&gt;
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="flex h-80 w-full max-w-sm overflow-hidden rounded-xl border"&gt;
   &lt;Sidebar&gt;
-    &lt;div class="p-4 text-sm font-semibold"&gt;Acme Inc&lt;/div&gt;
-    &lt;div class="space-y-1 px-2 text-sm"&gt;
-      &lt;div class="rounded-md bg-slate-100 px-3 py-2 dark:bg-slate-800"&gt;Dashboard&lt;/div&gt;
-      &lt;div class="px-3 py-2 text-slate-600 dark:text-slate-400"&gt;Settings&lt;/div&gt;
-      &lt;div class="px-3 py-2 text-slate-600 dark:text-slate-400"&gt;Billing&lt;/div&gt;
-    &lt;/div&gt;
+    &lt;div class="border-b p-4 text-sm font-semibold"&gt;Acme Inc&lt;/div&gt;
+    &lt;nav class="flex flex-1 flex-col gap-1 p-2 text-sm"&gt;
+      &lt;button type="button" data-sidebar-item data-sidebar-active class="rounded-md px-3 py-2"&gt;Dashboard&lt;/button&gt;
+      &lt;button type="button" data-sidebar-item class="rounded-md px-3 py-2"&gt;Settings&lt;/button&gt;
+      &lt;button type="button" data-sidebar-item class="rounded-md px-3 py-2"&gt;Billing&lt;/button&gt;
+    &lt;/nav&gt;
   &lt;/Sidebar&gt;
 &lt;/div&gt;</code></pre>
 </div></div>
@@ -69,20 +71,20 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Sidebar.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">The sidebar fills its container height and scrolls on its own. Mark clickable children with <code class="font-mono">data-sidebar-item</code> and one of them with <code class="font-mono">data-sidebar-active</code>: clicks move the current item, set <code class="font-mono">aria-current=\"page\"</code> and swap its background, while the others keep their hover state.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="max-h-80 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"&gt;
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="flex h-80 w-full max-w-sm overflow-hidden rounded-xl border"&gt;
   &lt;Sidebar&gt;
-    &lt;div class="p-4 text-sm font-semibold"&gt;Acme Inc&lt;/div&gt;
-    &lt;div class="space-y-1 px-2 text-sm"&gt;
-      &lt;div class="rounded-md bg-slate-100 px-3 py-2 dark:bg-slate-800"&gt;Dashboard&lt;/div&gt;
-      &lt;div class="px-3 py-2 text-slate-600 dark:text-slate-400"&gt;Settings&lt;/div&gt;
-      &lt;div class="px-3 py-2 text-slate-600 dark:text-slate-400"&gt;Billing&lt;/div&gt;
-    &lt;/div&gt;
+    &lt;div class="border-b p-4 text-sm font-semibold"&gt;Acme Inc&lt;/div&gt;
+    &lt;nav class="flex flex-1 flex-col gap-1 p-2 text-sm"&gt;
+      &lt;button type="button" data-sidebar-item data-sidebar-active class="rounded-md px-3 py-2"&gt;Dashboard&lt;/button&gt;
+      &lt;button type="button" data-sidebar-item class="rounded-md px-3 py-2"&gt;Settings&lt;/button&gt;
+      &lt;button type="button" data-sidebar-item class="rounded-md px-3 py-2"&gt;Billing&lt;/button&gt;
+    &lt;/nav&gt;
   &lt;/Sidebar&gt;
 &lt;/div&gt;</code></pre>
 </div>

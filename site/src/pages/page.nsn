@@ -128,13 +128,8 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
   <span class="text-sky-700 dark:text-sky-300">let</span> name = <span class="text-emerald-700 dark:text-emerald-300">"world"</span>;
 <span class="text-violet-600 dark:text-violet-300">&lt;/norsa:script&gt;</span>
 
-<span class="text-violet-600 dark:text-violet-300">&lt;Card&gt;</span>
-  <span class="text-violet-600 dark:text-violet-300">&lt;CardHeader&gt;</span>
-    <span class="text-violet-600 dark:text-violet-300">&lt;CardTitle&gt;</span>Hello, &#123;name&#125;<span class="text-violet-600 dark:text-violet-300">&lt;/CardTitle&gt;</span>
-  <span class="text-violet-600 dark:text-violet-300">&lt;/CardHeader&gt;</span>
-  <span class="text-violet-600 dark:text-violet-300">&lt;CardContent&gt;</span>
-    <span class="text-violet-600 dark:text-violet-300">&lt;Button</span> variant=<span class="text-emerald-700 dark:text-emerald-300">"outline"</span><span class="text-violet-600 dark:text-violet-300">&gt;</span>Ship it<span class="text-violet-600 dark:text-violet-300">&lt;/Button&gt;</span>
-  <span class="text-violet-600 dark:text-violet-300">&lt;/CardContent&gt;</span>
+<span class="text-violet-600 dark:text-violet-300">&lt;Card</span> title=<span class="text-emerald-700 dark:text-emerald-300">"Hello, &#123;name&#125;"</span><span class="text-violet-600 dark:text-violet-300">&gt;</span>
+  <span class="text-violet-600 dark:text-violet-300">&lt;Button</span> variant=<span class="text-emerald-700 dark:text-emerald-300">"outline"</span><span class="text-violet-600 dark:text-violet-300">&gt;</span>Ship it<span class="text-violet-600 dark:text-violet-300">&lt;/Button&gt;</span>
 <span class="text-violet-600 dark:text-violet-300">&lt;/Card&gt;</span></code></pre>
             </div>
         </div>

@@ -29,16 +29,30 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">Slider.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="w-64">
-  <Slider name="volume" min="0" max="100" value="50" />
+            <div data-panel="preview" class="flex min-h-[16rem] items-start justify-center bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-sm space-y-10">
+  <div>
+    <div class="mb-3 flex items-center justify-between text-sm"><span class="font-medium">Volume</span><span class="text-slate-500 dark:text-slate-400">50</span></div>
+    <Slider name="volume" value="50" />
+  </div>
+  <div>
+    <div class="mb-3 flex items-center justify-between text-sm"><span class="font-medium">Price range</span><span class="text-slate-500 dark:text-slate-400">$200 &ndash; $800</span></div>
+    <Slider name="price" min="0" max="1000" step="10" value="200" value2="800" />
+  </div>
 </div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-64"&gt;
-  &lt;Slider name="volume" min="0" max="100" value="50" /&gt;
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-sm space-y-10"&gt;
+  &lt;div&gt;
+    &lt;div class="mb-3 flex items-center justify-between text-sm"&gt;&lt;span class="font-medium"&gt;Volume&lt;/span&gt;&lt;span class="text-slate-500 dark:text-slate-400"&gt;50&lt;/span&gt;&lt;/div&gt;
+    &lt;Slider name="volume" value="50" /&gt;
+  &lt;/div&gt;
+  &lt;div&gt;
+    &lt;div class="mb-3 flex items-center justify-between text-sm"&gt;&lt;span class="font-medium"&gt;Price range&lt;/span&gt;&lt;span class="text-slate-500 dark:text-slate-400"&gt;$200 &amp;ndash; $800&lt;/span&gt;&lt;/div&gt;
+    &lt;Slider name="price" min="0" max="1000" step="10" value="200" value2="800" /&gt;
+  &lt;/div&gt;
 &lt;/div&gt;</code></pre>
 </div></div>
         </div>
@@ -55,21 +69,28 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Slider.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">A horizontal track with one thumb, or two when <code class="font-mono">value2</code> is set. Drag a thumb or click the track; arrow keys move the focused thumb by <code class="font-mono">step</code>, and Home and End jump to the ends. The root emits <code class="font-mono">slide</code> with the current values.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
   </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-64"&gt;
-  &lt;Slider name="volume" min="0" max="100" value="50" /&gt;
+  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;div class="w-full max-w-sm space-y-10"&gt;
+  &lt;div&gt;
+    &lt;div class="mb-3 flex items-center justify-between text-sm"&gt;&lt;span class="font-medium"&gt;Volume&lt;/span&gt;&lt;span class="text-slate-500 dark:text-slate-400"&gt;50&lt;/span&gt;&lt;/div&gt;
+    &lt;Slider name="volume" value="50" /&gt;
+  &lt;/div&gt;
+  &lt;div&gt;
+    &lt;div class="mb-3 flex items-center justify-between text-sm"&gt;&lt;span class="font-medium"&gt;Price range&lt;/span&gt;&lt;span class="text-slate-500 dark:text-slate-400"&gt;$200 &amp;ndash; $800&lt;/span&gt;&lt;/div&gt;
+    &lt;Slider name="price" min="0" max="1000" step="10" value="200" value2="800" /&gt;
+  &lt;/div&gt;
 &lt;/div&gt;</code></pre>
 </div>
 
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">name</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The form field name.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">min</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"0"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The minimum value.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">max</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"100"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The maximum value.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"50"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The current value.</td></tr></tbody></table></div>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">name</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The form field name.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">min</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"0"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The minimum value.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">max</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"100"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The maximum value.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"50"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The current value.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value2</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Second thumb; set it for a range slider.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">step</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"1"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Amount the thumb moves per step.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/skeleton" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Skeleton</span></a>

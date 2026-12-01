@@ -29,14 +29,7 @@
                 </div>
                 <span class="font-mono text-xs text-slate-400">InputOTP.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><InputOTP length="6">
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-  <input class="size-9 rounded-md border border-slate-200 text-center text-sm dark:border-slate-800" maxlength="1" />
-</InputOTP></div>
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><InputOTP length="6" /></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -84,7 +77,7 @@
         
         
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">length</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"6"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The number of character slots.</td></tr></tbody></table></div>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">length</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"6"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The number of character slots created when none are passed as children.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/input-group" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← InputGroup</span></a>

@@ -1,6 +1,6 @@
 <norsa:head>
-    <title>TabsContent — shad-norsa — Norsa</title>
-    <meta name="description" content="The content panel for a tab." />
+    <title>Tabs — shad-norsa — Norsa</title>
+    <meta name="description" content="Layered sections of content shown one at a time." />
 </norsa:head>
 
 <nav class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
@@ -8,13 +8,13 @@
     <span class="text-slate-300 dark:text-slate-700">/</span>
     <a href="/components" class="transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
     <span class="text-slate-300 dark:text-slate-700">/</span>
-    <span class="text-slate-900 dark:text-white">TabsContent</span>
+    <span class="text-slate-900 dark:text-white">Tabs</span>
 </nav>
 
 <div class="mt-6 flex flex-wrap items-start justify-between gap-4">
     <div class="min-w-0">
-        <h1 class="text-4xl font-bold tracking-tight">TabsContent</h1>
-        <p class="mt-3 text-lg leading-7 text-slate-600 dark:text-slate-400">The content panel for a tab.</p>
+        <h1 class="text-4xl font-bold tracking-tight">Tabs</h1>
+        <p class="mt-3 text-lg leading-7 text-slate-600 dark:text-slate-400">Layered sections of content shown one at a time.</p>
     </div>
     <button type="button" data-copy-page class="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">Copy Page</button>
 </div>
@@ -27,18 +27,26 @@
                     <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
                     <button type="button" data-view="code" class="preview-tab">Code</button>
                 </div>
-                <span class="font-mono text-xs text-slate-400">TabsContent.nsn</span>
+                <span class="font-mono text-xs text-slate-400">Tabs.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><TabsList>
-  <TabsTrigger active="true">Account</TabsTrigger>
-  <TabsTrigger>Password</TabsTrigger>
-</TabsList>
-<TabsContent>
-  <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Make changes to your account here.</p>
-</TabsContent>
-<TabsContent>
-  <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">Change your password here.</p>
-</TabsContent></div>
+            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900"><div class="w-full max-w-md">
+  <TabsList>
+    <TabsTrigger active="true">Account</TabsTrigger>
+    <TabsTrigger>Password</TabsTrigger>
+  </TabsList>
+  <TabsContent>
+    <div class="rounded-md border border-slate-200 p-4 dark:border-slate-800">
+      <div class="text-sm font-medium">Account</div>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Make changes to your account here.</p>
+    </div>
+  </TabsContent>
+  <TabsContent>
+    <div class="rounded-md border border-slate-200 p-4 dark:border-slate-800">
+      <div class="text-sm font-medium">Password</div>
+      <p class="mt-1 text-sm text-slate-600 dark:text-slate-400">Change your password here.</p>
+    </div>
+  </TabsContent>
+</div></div>
             <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -49,17 +57,23 @@
   &lt;TabsTrigger&gt;Password&lt;/TabsTrigger&gt;
 &lt;/TabsList&gt;
 &lt;TabsContent&gt;
-  &lt;p class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Make changes to your account here.&lt;/p&gt;
+  &lt;div class="rounded-md border p-4"&gt;
+    &lt;div class="text-sm font-medium"&gt;Account&lt;/div&gt;
+    &lt;p class="mt-1 text-sm text-slate-600"&gt;Make changes to your account here.&lt;/p&gt;
+  &lt;/div&gt;
 &lt;/TabsContent&gt;
 &lt;TabsContent&gt;
-  &lt;p class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Change your password here.&lt;/p&gt;
+  &lt;div class="rounded-md border p-4"&gt;
+    &lt;div class="text-sm font-medium"&gt;Password&lt;/div&gt;
+    &lt;p class="mt-1 text-sm text-slate-600"&gt;Change your password here.&lt;/p&gt;
+  &lt;/div&gt;
 &lt;/TabsContent&gt;</code></pre>
 </div></div>
         </div>
 
         <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 64 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/TabsContent.nsn</code>.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Tabs is built from three files: <code class="font-mono">TabsList.nsn</code>, <code class="font-mono">TabsTrigger.nsn</code> and <code class="font-mono">TabsContent.nsn</code>.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">shell</span>
@@ -69,7 +83,7 @@
 </div>
 
         <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">TabsContent.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Put a <code class="font-mono">TabsList</code> of <code class="font-mono">TabsTrigger</code> buttons and their <code class="font-mono">TabsContent</code> panels in one container. The list finds the panels beside it, treats the trigger marked <code class="font-mono">active="true"</code> as current, and moves the selection on click or with the arrow keys, <code class="font-mono">Home</code> and <code class="font-mono">End</code>. Only the matching panel stays visible; the rest are hidden.</p>
         <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
   <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
@@ -80,21 +94,25 @@
   &lt;TabsTrigger&gt;Password&lt;/TabsTrigger&gt;
 &lt;/TabsList&gt;
 &lt;TabsContent&gt;
-  &lt;p class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Make changes to your account here.&lt;/p&gt;
+  &lt;div class="rounded-md border p-4"&gt;
+    &lt;div class="text-sm font-medium"&gt;Account&lt;/div&gt;
+    &lt;p class="mt-1 text-sm text-slate-600"&gt;Make changes to your account here.&lt;/p&gt;
+  &lt;/div&gt;
 &lt;/TabsContent&gt;
 &lt;TabsContent&gt;
-  &lt;p class="mt-2 text-sm text-slate-600 dark:text-slate-400"&gt;Change your password here.&lt;/p&gt;
+  &lt;div class="rounded-md border p-4"&gt;
+    &lt;div class="text-sm font-medium"&gt;Password&lt;/div&gt;
+    &lt;p class="mt-1 text-sm text-slate-600"&gt;Change your password here.&lt;/p&gt;
+  &lt;/div&gt;
 &lt;/TabsContent&gt;</code></pre>
 </div>
 
-        
-        
         <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Component</th><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">TabsTrigger</td><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">active</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether this tab starts selected.</td></tr><tr><td class="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">TabsList</td><td class="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Holds the triggers; owns the selection.</td></tr><tr><td class="px-4 py-3 font-mono text-slate-600 dark:text-slate-400">TabsContent</td><td class="px-4 py-3 font-mono text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">One panel, matched to its trigger by order.</td></tr></tbody></table></div>
 
         <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
             <a href="/components/table" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Table</span></a>
-            <a href="/components/tabs-list" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">TabsList →</span></a>
+            <a href="/components/textarea" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Textarea →</span></a>
         </div>
     </div>
 
@@ -105,8 +123,6 @@
                 <a href="#preview" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Preview</a>
                 <a href="#installation" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Installation</a>
                 <a href="#usage" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Usage</a>
-                
-                
                 <a href="#api" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">API Reference</a>
             </nav>
         </div>
