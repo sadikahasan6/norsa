@@ -1,0 +1,8 @@
+<norsa:script>
+	type id = default("");
+	type title = default("");
+
+	const baseline = "mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800";
+</norsa:script>
+
+<h2 id="{id}" class="{baseline}">{title}</h2>

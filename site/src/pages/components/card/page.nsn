@@ -3,34 +3,25 @@
     <meta name="description" content="Displays a card with header, content, and footer." />
 </norsa:head>
 
-<nav class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
-    <a href="/docs" class="transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
-    <span class="text-slate-300 dark:text-slate-700">/</span>
-    <a href="/components" class="transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
-    <span class="text-slate-300 dark:text-slate-700">/</span>
-    <span class="text-slate-900 dark:text-white">Card</span>
-</nav>
-
-<div class="mt-6 flex flex-wrap items-start justify-between gap-4">
-    <div class="min-w-0">
-        <h1 class="text-4xl font-bold tracking-tight">Card</h1>
-        <p class="mt-3 text-lg leading-7 text-slate-600 dark:text-slate-400">Displays a card with header, content, and footer.</p>
-    </div>
-    <button type="button" data-copy-page class="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">Copy Page</button>
-</div>
+<DocsPageHeader title="Card" description="Displays a card with header, content, and footer." />
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <div id="preview" data-preview-root class="mt-2 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
-                </div>
-                <span class="font-mono text-xs text-slate-400">Card.nsn</span>
-            </div>
-            <div data-panel="preview" class="flex min-h-80 items-center justify-center bg-white p-8 dark:bg-slate-900">
-  <Card class="w-full max-w-sm">
+        <ComponentPreview name="Card.nsn" panel="flex min-h-80 items-center justify-center" code="&lt;Card class=&quot;w-full max-w-sm&quot;&gt;
+  &lt;CardHeader&gt;
+    &lt;CardTitle&gt;Create project&lt;/CardTitle&gt;
+    &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
+  &lt;/CardHeader&gt;
+  &lt;CardContent&gt;
+    &lt;Label for=&quot;project-name&quot;&gt;Name&lt;/Label&gt;
+    &lt;Input id=&quot;project-name&quot; placeholder=&quot;My project&quot; /&gt;
+  &lt;/CardContent&gt;
+  &lt;CardFooter class=&quot;justify-end gap-2&quot;&gt;
+    &lt;Button variant=&quot;outline&quot; size=&quot;sm&quot;&gt;Cancel&lt;/Button&gt;
+    &lt;Button size=&quot;sm&quot;&gt;Deploy&lt;/Button&gt;
+  &lt;/CardFooter&gt;
+&lt;/Card&gt;">
+<Card class="w-full max-w-sm">
     <CardHeader>
       <CardTitle>Create project</CardTitle>
       <CardDescription>Deploy your new project in one click.</CardDescription>
@@ -46,53 +37,20 @@
       <Button size="sm">Deploy</Button>
     </CardFooter>
   </Card>
-</div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card class="w-full max-w-sm"&gt;
-  &lt;CardHeader&gt;
-    &lt;CardTitle&gt;Create project&lt;/CardTitle&gt;
-    &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
-  &lt;/CardHeader&gt;
-  &lt;CardContent&gt;
-    &lt;Label for="project-name"&gt;Name&lt;/Label&gt;
-    &lt;Input id="project-name" placeholder="My project" /&gt;
-  &lt;/CardContent&gt;
-  &lt;CardFooter class="justify-end gap-2"&gt;
-    &lt;Button variant="outline" size="sm"&gt;Cancel&lt;/Button&gt;
-    &lt;Button size="sm"&gt;Deploy&lt;/Button&gt;
-  &lt;/CardFooter&gt;
-&lt;/Card&gt;</code></pre>
-</div></div>
-        </div>
+</ComponentPreview>
 
-        <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
+        <DocsHeading id="installation" title="Installation" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 56 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Card/Card.nsn</code>.</p>
-        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">shell</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>ns init</code></pre>
-</div>
+        <DocsCodeBlock lang="shell" code="ns init" />
 
-        <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
+        <DocsHeading id="usage" title="Usage" />
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono">CardHeader</code>, <code class="font-mono">CardTitle</code>, <code class="font-mono">CardDescription</code>, <code class="font-mono">CardContent</code>, and <code class="font-mono">CardFooter</code> for an explicit shadcn-style composition. The convenience <code class="font-mono">Card</code> props remain available for smaller cards.</p>
-        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card title="Create project" description="Deploy your new project in one click."&gt;
-  &lt;Input placeholder="Name of your project" /&gt;
-&lt;/Card&gt;</code></pre>
-</div>
+        <DocsCodeBlock lang="norsa" code="&lt;Card title=&quot;Create project&quot; description=&quot;Deploy your new project in one click.&quot;&gt;
+  &lt;Input placeholder=&quot;Name of your project&quot; /&gt;
+&lt;/Card&gt;" />
 
-        <h2 id="examples" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Examples</h2>
+        <DocsHeading id="examples" title="Examples" />
 <h3 class="mt-8 text-lg font-semibold">Login</h3>
 <div class="mt-3 flex min-h-[20rem] items-center justify-center rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900"><div class="max-w-sm">
   <Card title="Login to your account" description="Enter your email below to login to your account.">
@@ -115,44 +73,32 @@
     </div>
   </Card>
 </div></div>
-<div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;Card title="Login to your account" description="Enter your email below to login to your account."&gt;
-  &lt;div class="flex flex-col gap-4"&gt;
-    &lt;div class="flex flex-col gap-2"&gt;
+<DocsCodeBlock lang="norsa" code="&lt;Card title=&quot;Login to your account&quot; description=&quot;Enter your email below to login to your account.&quot;&gt;
+  &lt;div class=&quot;flex flex-col gap-4&quot;&gt;
+    &lt;div class=&quot;flex flex-col gap-2&quot;&gt;
       &lt;Label&gt;Email&lt;/Label&gt;
-      &lt;Input type="email" placeholder="m@example.com" /&gt;
+      &lt;Input type=&quot;email&quot; placeholder=&quot;m@example.com&quot; /&gt;
     &lt;/div&gt;
-    &lt;div class="flex flex-col gap-2"&gt;
+    &lt;div class=&quot;flex flex-col gap-2&quot;&gt;
       &lt;Label&gt;Password&lt;/Label&gt;
-      &lt;Input type="password" /&gt;
+      &lt;Input type=&quot;password&quot; /&gt;
     &lt;/div&gt;
-    &lt;Button class="w-full"&gt;Login&lt;/Button&gt;
+    &lt;Button class=&quot;w-full&quot;&gt;Login&lt;/Button&gt;
   &lt;/div&gt;
-&lt;/Card&gt;</code></pre>
-</div>
-<h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children render inside the body through <code class="font-mono">&lt;slot /&gt;</code>.</p><div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">title</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The card title. Its presence adds the header.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">description</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Supporting text under the title.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">footer</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text in a bordered footer at the bottom.</td></tr></tbody></table></div>
+&lt;/Card&gt;" />
+<DocsHeading id="api" title="API Reference" />
+<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children render inside the body through <code class="font-mono">&lt;slot /&gt;</code>.</p><DocsApiTable>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">title</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The card title. Its presence adds the header.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">description</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Supporting text under the title.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">footer</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text in a bordered footer at the bottom.</td></tr>
+</DocsApiTable>
 
-        <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
-            <a href="/components/date-picker" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← DatePicker</span></a>
-            <a href="/components/carousel" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Carousel →</span></a>
-        </div>
+        <DocsPager prevHref="/components/date-picker" prevLabel="DatePicker" nextHref="/components/carousel" nextLabel="Carousel" />
     </div>
 
-    <aside class="hidden xl:block">
-        <div class="sticky top-24">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">On This Page</div>
-            <nav class="mt-3 space-y-2 text-sm">
-                <a href="#preview" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Preview</a>
-                <a href="#installation" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Installation</a>
-                <a href="#usage" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Usage</a>
-                <a href="#examples" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Examples</a>
-                <a href="#api" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">API Reference</a>
-            </nav>
-        </div>
-    </aside>
+    <DocsToc>
+		<DocsTocLink href="#preview" label="Preview" />
+		<DocsTocLink href="#installation" label="Installation" />
+		<DocsTocLink href="#usage" label="Usage" />
+		<DocsTocLink href="#examples" label="Examples" />
+		<DocsTocLink href="#api" label="API Reference" />
+</DocsToc>
 </div>

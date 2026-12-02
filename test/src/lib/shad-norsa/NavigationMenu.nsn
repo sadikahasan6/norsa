@@ -1,7 +1,0 @@
-<norsa:script>
-	const baseline = "relative z-10 flex max-w-max flex-1 items-center justify-center";
-</norsa:script>
-
-<nav class="relative z-10 flex max-w-max flex-1 items-center justify-center">
-	<slot />
-</nav>

@@ -1,5 +1,4 @@
 <norsa:script>
-	const baseline = "w-full";
 	type value = default("50");
 	type value2 = default("");
 	type min = default("0");

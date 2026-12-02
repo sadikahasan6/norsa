@@ -1,0 +1,4 @@
+<button type="button" data-menubar-sub-trigger class="flex justify-between w-full cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-none select-none transition-colors hover:bg-slate-100 focus:bg-slate-100 data-[state=open]:bg-slate-100 dark:hover:bg-slate-800 dark:focus:bg-slate-800 dark:data-[state=open]:bg-slate-800">
+	<slot />
+	<svg class="ml-auto size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"></path></svg>
+</button>

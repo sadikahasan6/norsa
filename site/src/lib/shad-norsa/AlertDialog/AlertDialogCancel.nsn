@@ -1,0 +1,3 @@
+<Button variant="outline" size="sm">
+	<slot />
+</Button>

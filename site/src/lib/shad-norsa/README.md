@@ -9,9 +9,10 @@ follows Norsa's rules strictly:
   the tag name. A component with sub-components keeps its whole family in a
   folder of the same name — `Accordion/Accordion.nsn` next to `AccordionItem.nsn`,
   `AccordionTrigger.nsn` and `AccordionContent.nsn` — so the top level holds one
-  file per standalone component and one folder per compound one (55 components,
-  109 files). Compound families: Accordion, Alert, Card, Carousel, Menubar, NavigationMenu, Table, Tabs,
-ToggleGroup, Tooltip.
+  file per standalone component and one folder per compound one (56 components,
+  125 files). Compound families: Accordion, Alert, AlertDialog, Breadcrumb, Card,
+Carousel, Command, InputOTP, Menubar, NavigationMenu, Table, Tabs, ToggleGroup,
+Tooltip.
 - Props are declared with Norsa's `type name = default("default")` syntax and
   referenced as `{name}` in markup.
 - Styling uses Tailwind utility classes with `dark:` variants, mirroring the
@@ -44,15 +45,17 @@ Use a component by its file name (Norsa discovers any `.nsn` under `src/`):
 
 ## Components
 
-55 components in 109 files: 43 single files at the top level and 12 folders
+56 components in 125 files: 42 single files at the top level and 14 folders
 for the compound families.
 
 ```
 Breadcrumb/             Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator
 Accordion/           Accordion, AccordionContent, AccordionItem, AccordionTrigger
 Alert/               Alert, AlertDescription, AlertTitle
+AlertDialog/         AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
 Card/                Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle
 Carousel/            Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
+Command/             Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut
 InputOTP/             InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator
 Menubar/             Menubar, MenubarCheckboxItem, MenubarContent, MenubarGroup, MenubarItem, MenubarLabel, MenubarMenu, MenubarRadioGroup, MenubarRadioItem, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger
 NavigationMenu/       NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuIndicator, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger
@@ -64,11 +67,11 @@ Tooltip/             Tooltip, TooltipContent, TooltipTrigger
 
 Single-file components:
 
-AlertDialog, AspectRatio, Avatar, Badge, Button, ButtonGroup,
-Calendar, Chart, Checkbox, Collapsible, Command, ContextMenu, DatePicker,
+AspectRatio, Avatar, Badge, Button, ButtonGroup,
+Calendar, Chart, Checkbox, Collapsible, ContextMenu, DatePicker,
 Dialog, Drawer, DropdownMenu, Empty, Field, Form, HoverCard, Input,
 InputGroup, Item, Kbd, Label, NativeSelect,
-Pagination, Popover, Progress, RadioGroup, Resizable,
+Pagination, Popover, Progress, RadioGroup, RadioGroupItem, Resizable,
 ScrollArea, Select, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
 Spinner, Switch, Textarea, Toggle
 

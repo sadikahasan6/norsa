@@ -1,10 +1,11 @@
 <norsa:script>
-	const baseline = "transition-colors hover:text-slate-900 dark:hover:text-white";
+const baseline = "transition-colors hover:text-slate-900 dark:hover:text-white";
+
 	type href = default("");
 </norsa:script>
 
 {#if href}
-<a href="{href}" class="transition-colors hover:text-slate-900 dark:hover:text-white">
+<a href="{href}" class="{baseline}">
 	<slot />
 </a>
 {:else}

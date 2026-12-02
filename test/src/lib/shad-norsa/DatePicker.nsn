@@ -1,0 +1,261 @@
+<norsa:script>
+	const monthNames = [
+		"January", "February", "March", "April", "May", "June",
+		"July", "August", "September", "October", "November", "December",
+	];
+	const weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+	type value = default("");
+	type placeholder = default("Pick a date");
+
+	// The picker is self-contained: `value` seeds the month it opens on, the
+	// panel renders its own calendar, and picking a day updates the trigger,
+	// closes the panel and emits `datechange`. The grid is written directly to
+	// the DOM so month navigation and picking cannot drift from the markup.
+	let viewYear = 0;
+	let viewMonth = 0;
+	let selectedKey = "";
+
+	let pickerEl = null;
+	let triggerEl = null;
+	let panelEl = null;
+	let labelEl = null;
+	let monthEl = null;
+	let yearEl = null;
+	let gridEl = null;
+	let closeTimer = 0;
+
+	function pad(n) {
+		return String(n).padStart(2, "0");
+	}
+
+	function keyOf(date) {
+		return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+	}
+
+	function format(iso) {
+		const parts = String(iso || "").split("-").map(Number);
+		if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return "";
+		return `${monthNames[parts[1] - 1]} ${parts[2]}, ${parts[0]}`;
+	}
+
+	function cellClass(cell) {
+		const base =
+			"relative flex size-9 items-center justify-center rounded-md p-0 text-sm transition-colors";
+		const outside = cell.outside ? " text-slate-400 opacity-50" : "";
+		const today = cell.isToday && !cell.isSelected ? " ring-1 ring-slate-300 dark:ring-slate-700" : "";
+		const selected = cell.isSelected
+			? " bg-slate-900 text-slate-50 dark:bg-slate-50 dark:text-slate-900"
+			: " hover:bg-slate-100 dark:hover:bg-slate-800";
+		return base + outside + today + selected;
+	}
+
+	function render() {
+		const first = new Date(viewYear, viewMonth, 1);
+		const start = new Date(viewYear, viewMonth, 1 - first.getDay());
+		const today = new Date();
+		const cells = [];
+		for (let i = 0; i < 42; i += 1) {
+			const date = new Date(start);
+			date.setDate(start.getDate() + i);
+			const key = keyOf(date);
+			cells.push({
+				day: date.getDate(),
+				date: key,
+				outside: date.getMonth() !== viewMonth,
+				isToday: key === keyOf(today),
+				isSelected: key === selectedKey,
+			});
+		}
+		if (monthEl) monthEl.value = String(viewMonth);
+		if (yearEl) yearEl.value = String(viewYear);
+		if (gridEl) {
+			let html = "";
+			for (let w = 0; w < weekdays.length; w += 1) {
+				html += `<div class="mb-1 flex size-9 items-center justify-center text-xs font-normal text-slate-500 dark:text-slate-400">${weekdays[w]}</div>`;
+			}
+			for (let c = 0; c < cells.length; c += 1) {
+				const cell = cells[c];
+				html += `<button type="button" data-date="${cell.date}" aria-label="${cell.date}" aria-pressed="${cell.isSelected ? "true" : "false"}" class="${cellClass(cell)}">${cell.day}</button>`;
+			}
+			gridEl.innerHTML = html;
+		}
+	}
+
+	function step(delta) {
+		const moved = new Date(viewYear, viewMonth + delta, 1);
+		viewYear = moved.getFullYear();
+		viewMonth = moved.getMonth();
+		render();
+	}
+
+	function openPanel() {
+		if (!panelEl) return;
+		window.clearTimeout(closeTimer);
+		panelEl.classList.remove("hidden");
+		panelEl.getBoundingClientRect();
+		requestAnimationFrame(() => panelEl.classList.remove("opacity-0", "scale-95"));
+		if (triggerEl) triggerEl.setAttribute("aria-expanded", "true");
+	}
+
+	function closePanel() {
+		if (!panelEl) return;
+		panelEl.classList.add("opacity-0", "scale-95");
+		window.clearTimeout(closeTimer);
+		closeTimer = window.setTimeout(() => panelEl.classList.add("hidden"), 150);
+		if (triggerEl) triggerEl.setAttribute("aria-expanded", "false");
+	}
+
+	function togglePanel() {
+		if (panelEl && panelEl.classList.contains("hidden")) openPanel();
+		else closePanel();
+	}
+
+	function pick(key) {
+		const parts = key.split("-").map(Number);
+		viewYear = parts[0];
+		viewMonth = parts[1] - 1;
+		selectedKey = key;
+		render();
+		if (labelEl) {
+			labelEl.textContent = format(key);
+			labelEl.classList.remove("text-slate-500", "dark:text-slate-400");
+			labelEl.classList.add("text-slate-900", "dark:text-slate-50");
+		}
+		if (pickerEl) pickerEl.setAttribute("data-value", key);
+		closePanel();
+		if (triggerEl) {
+			triggerEl.dispatchEvent(new CustomEvent("datechange", { bubbles: true, detail: { value: key } }));
+		}
+	}
+
+	onMount(() => {
+		pickerEl = document.querySelector("[data-date-picker]");
+		if (!pickerEl || pickerEl.dataset.datePickerReady === "true") return;
+		// The router re-applies component scripts on navigation while keeping the
+		// nodes, so the wiring happens once.
+		pickerEl.dataset.datePickerReady = "true";
+
+		triggerEl = pickerEl.querySelector("[data-date-picker-trigger]");
+		panelEl = pickerEl.querySelector("[data-date-picker-panel]");
+		labelEl = pickerEl.querySelector("[data-date-picker-label]");
+		monthEl = pickerEl.querySelector("[data-date-picker-month]");
+		yearEl = pickerEl.querySelector("[data-date-picker-year]");
+		gridEl = pickerEl.querySelector("[data-date-picker-grid]");
+		if (!triggerEl || !panelEl || !labelEl || !monthEl || !yearEl || !gridEl) return;
+
+		panelEl.classList.add("hidden", "opacity-0", "scale-95");
+
+		let yearOptions = "";
+		for (let y = 1900; y <= 2100; y += 1) yearOptions += `<option value="${y}">${y}</option>`;
+		yearEl.innerHTML = yearOptions;
+
+		const start = String(pickerEl.getAttribute("data-value") || value || "");
+		const parts = start.split("-").map(Number);
+		const now = new Date();
+		if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+			viewYear = parts[0];
+			viewMonth = parts[1] - 1;
+			selectedKey = start;
+			labelEl.textContent = format(start);
+			labelEl.classList.remove("text-slate-500", "dark:text-slate-400");
+			labelEl.classList.add("text-slate-900", "dark:text-slate-50");
+		} else {
+			viewYear = now.getFullYear();
+			viewMonth = now.getMonth();
+			labelEl.textContent = placeholder;
+		}
+		render();
+
+		monthEl.addEventListener("change", () => {
+			viewMonth = Number(monthEl.value);
+			render();
+		});
+		yearEl.addEventListener("change", () => {
+			const nextYear = Number(yearEl.value);
+			if (nextYear >= 1900 && nextYear <= 2100) {
+				viewYear = nextYear;
+				render();
+			}
+		});
+
+		pickerEl.addEventListener("click", (event) => {
+			const target = event.target;
+			if (target.closest("[data-date-picker-prev]")) {
+				step(-1);
+				return;
+			}
+			if (target.closest("[data-date-picker-next]")) {
+				step(1);
+				return;
+			}
+			const day = target.closest("[data-date]");
+			if (day) {
+				pick(day.getAttribute("data-date"));
+				return;
+			}
+			if (target.closest("[data-date-picker-trigger]")) togglePanel();
+		});
+	});
+</norsa:script>
+
+<div data-date-picker data-value="{value}" class="relative inline-block">
+	<button
+		type="button"
+		data-date-picker-trigger
+		aria-expanded="false"
+		class="inline-flex h-9 w-55 items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 text-left text-sm shadow-xs transition-colors focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 dark:border-slate-800 dark:bg-slate-950"
+	>
+		<span data-date-picker-label class="truncate text-slate-500 dark:text-slate-400">{placeholder}</span>
+		<svg class="size-4 shrink-0 text-slate-500 dark:text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			<path d="M4 7a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-12z"></path>
+			<path d="M16 3v4"></path>
+			<path d="M8 3v4"></path>
+			<path d="M4 11h16"></path>
+			<path d="M11 15h1"></path>
+			<path d="M12 15v3"></path>
+		</svg>
+	</button>
+	<div
+		data-date-picker-panel
+		class="absolute left-0 top-full z-50 mt-2 hidden w-70 scale-95 rounded-md border border-slate-200 bg-white p-3 text-slate-900 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
+	>
+		<div class="flex w-full items-center justify-between gap-1 pb-3 pt-0.5">
+			<button
+				type="button"
+				data-date-picker-prev
+				aria-label="Previous month"
+				class="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-slate-100 dark:hover:bg-slate-800"
+			>
+				<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"></path></svg>
+			</button>
+			<div class="flex items-center gap-2">
+				<select
+					data-date-picker-month
+					aria-label="Month"
+					class="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-slate-800 dark:bg-slate-950"
+				>
+					<option value="0">January</option><option value="1">February</option><option value="2">March</option><option value="3">April</option>
+					<option value="4">May</option><option value="5">June</option><option value="6">July</option><option value="7">August</option>
+					<option value="8">September</option><option value="9">October</option><option value="10">November</option><option value="11">December</option>
+				</select>
+				<select
+					data-date-picker-year
+					aria-label="Year"
+					class="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-slate-800 dark:bg-slate-950"
+				>
+					<option value="2026">2026</option><option value="2027">2027</option><option value="2028">2028</option><option value="2029">2029</option><option value="2030">2030</option>
+				</select>
+			</div>
+			<button
+				type="button"
+				data-date-picker-next
+				aria-label="Next month"
+				class="inline-flex size-7 items-center justify-center rounded-md border-0 bg-transparent p-0 hover:bg-slate-100 dark:hover:bg-slate-800"
+			>
+				<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"></path></svg>
+			</button>
+		</div>
+		<div data-date-picker-grid class="grid grid-cols-7"></div>
+	</div>
+</div>

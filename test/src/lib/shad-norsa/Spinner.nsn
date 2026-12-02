@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline =
-		"size-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-900 dark:border-slate-800 dark:border-t-slate-50";
+			"size-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-900 dark:border-slate-800 dark:border-t-slate-50";
+
 </norsa:script>
 
-<div class="size-4 animate-spin rounded-full border-2 border-slate-200 border-t-slate-900 dark:border-slate-800 dark:border-t-slate-50" role="status" aria-label="Loading"></div>
+<div class="{baseline}" role="status" aria-label="Loading"></div>

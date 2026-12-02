@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline =
-		"inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+			"inline-flex items-center justify-center rounded-md text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+
 	const variants = {
 		default:
 			"bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-200",
@@ -10,7 +11,7 @@
 			"bg-slate-100 text-slate-900 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-50 dark:hover:bg-slate-800/80",
 		ghost: "text-slate-900 hover:bg-slate-100 dark:text-slate-50 dark:hover:bg-slate-800",
 		destructive:
-			"bg-red-500/10 text-red-600 hover:bg-red-500/20 focus-visible:ring-red-500/30 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30",
+			"bg-red-500/10 text-red-700 hover:bg-red-500/20 focus-visible:ring-red-500/30 dark:bg-red-500/20 dark:text-red-400 dark:hover:bg-red-500/30",
 		link: "text-slate-900 underline-offset-4 hover:underline dark:text-slate-50",
 	};
 	const sizes = {
@@ -26,14 +27,16 @@
 
 	type variant = variants.default("default");
 	type size = sizes.default("default");
+	type href = default("");
+	type onclick = default("() => {}");
 </norsa:script>
 
 {#if href}
-<a href="{href}" class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer {variant} {size}">
+<a href="{href}" class="{baseline} {variant} {size}" onclick="{onclick}">
 	<slot />
 </a>
 {:else}
-<button class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer {variant} {size}">
+<button class="{baseline} {variant} {size}" onclick="{onclick}">
 	<slot />
 </button>
 {/if}

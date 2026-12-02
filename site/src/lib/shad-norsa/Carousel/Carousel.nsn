@@ -1,5 +1,6 @@
 <norsa:script>
-	const baseline = "relative w-full";
+const baseline = "relative w-full";
+
 	type timer = default("false");
 
 	const parseTimer = (raw) => {
@@ -156,7 +157,7 @@
 	});
 </norsa:script>
 
-<div data-carousel data-timer="{timer}" class="relative w-full">
+<div data-carousel data-timer="{timer}" class="{baseline}">
 	<div data-carousel-track tabindex="0" class="flex w-full snap-x snap-mandatory overflow-x-auto rounded-xl outline-none [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-slate-400/40">
 		<slot />
 	</div>

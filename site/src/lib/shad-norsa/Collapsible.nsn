@@ -1,5 +1,6 @@
 <norsa:script>
-	const baseline = "";
+const baseline = "";
+
 	type open = default("false");
 
 	// The root owns the state; the children opt in by attribute:
@@ -85,4 +86,4 @@
 	});
 </norsa:script>
 
-<div data-collapsible data-open="{open}" class=""><slot /></div>
+<div data-collapsible data-open="{open}" class="{baseline}"><slot /></div>

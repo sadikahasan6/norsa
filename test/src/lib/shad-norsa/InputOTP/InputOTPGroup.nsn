@@ -1,0 +1,6 @@
+<norsa:script>
+</norsa:script>
+
+<div data-input-otp-group class="contents">
+	<slot />
+</div>

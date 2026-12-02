@@ -1,0 +1,7 @@
+<norsa:script>
+	const baseline = "max-h-[300px] overflow-x-hidden overflow-y-auto";
+</norsa:script>
+
+<div data-command-list role="listbox" class="{baseline}">
+	<slot />
+</div>

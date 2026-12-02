@@ -1,7 +1,8 @@
 <norsa:script>
-	const baseline = "text-sm leading-relaxed";
+const baseline = "text-sm leading-relaxed";
+
 </norsa:script>
 
-<div class="text-sm leading-relaxed">
+<div class="{baseline}">
 	<slot />
 </div>

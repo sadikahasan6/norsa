@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline =
-		"inline-flex items-center justify-center rounded-md text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+			"inline-flex items-center justify-center rounded-md text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer";
+
 	const variants = {
 		default:
 			"bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-50 dark:text-slate-900 dark:hover:bg-slate-200",
@@ -27,14 +28,15 @@
 	type variant = variants.default("default");
 	type size = sizes.default("default");
 	type href = default("");
+	type onclick = default("() => {}");
 </norsa:script>
 
 {#if href}
-<a href="{href}" class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer {variant} {size}">
+<a href="{href}" class="{baseline} {variant} {size}" onclick="{onclick}">
 	<slot />
 </a>
 {:else}
-<button class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50 cursor-pointer {variant} {size}">
+<button class="{baseline} {variant} {size}" onclick="{onclick}">
 	<slot />
 </button>
 {/if}

@@ -1,5 +1,6 @@
 <norsa:script>
-	const baseline = "flex h-9 items-center gap-1 rounded-md border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-950";
+const baseline = "flex h-9 items-center gap-1 rounded-md border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-950";
+
 
 	onMount(() => {
 		const bars = document.querySelectorAll("[data-menubar]");
@@ -193,6 +194,6 @@
 	});
 </norsa:script>
 
-<div data-menubar class="flex h-9 items-center gap-1 rounded-md border border-slate-200 bg-white p-1 dark:border-slate-800 dark:bg-slate-950" role="menubar">
+<div data-menubar class="{baseline}" role="menubar">
 	<slot />
 </div>

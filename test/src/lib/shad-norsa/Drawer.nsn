@@ -1,11 +1,84 @@
 <norsa:script>
-	const baseline =
-		"fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950";
 	type open = default("false");
+
+	// A bottom sheet: it slides up from the edge, closes on Escape, the overlay
+	// or any `data-drawer-close` element, and opens from `window.norsaDrawer(true)`.
+	onMount(() => {
+		const drawers = document.querySelectorAll("[data-drawer]");
+
+		const setOpen = (drawer, next) => {
+			const overlay = drawer.querySelector("[data-drawer-overlay]");
+			const panel = drawer.querySelector("[data-drawer-panel]");
+
+			if (!next) {
+				if (drawer.style.display === "none") return;
+				if (overlay) {
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0");
+				}
+				if (panel) panel.classList.add("translate-y-full");
+				// Keep the sheet in the document while it slides back down.
+				setTimeout(() => {
+					drawer.style.display = "none";
+				}, 200);
+				return;
+			}
+
+			// Inline display: the `flex`/`fixed` classes beat the `[hidden]` attribute.
+			drawer.style.display = "block";
+			// Commit the closed position first, otherwise the sheet appears in place
+			// without sliding.
+			void drawer.offsetWidth;
+			requestAnimationFrame(() => {
+				if (overlay) {
+					overlay.classList.remove("opacity-0");
+					overlay.classList.add("opacity-100");
+				}
+				if (panel) panel.classList.remove("translate-y-full");
+			});
+		};
+
+		for (let d = 0; d < drawers.length; d += 1) {
+			const drawer = drawers[d];
+			if (drawer.dataset.drawerReady === "true") continue;
+			drawer.dataset.drawerReady = "true";
+
+			drawer.addEventListener("click", (event) => {
+				if (event.target.closest("[data-drawer-close]")) {
+					event.preventDefault();
+					setOpen(drawer, false);
+					return;
+				}
+				if (event.target.closest("[data-drawer-panel]")) return;
+				setOpen(drawer, false);
+			});
+
+			if (drawer.getAttribute("data-open") === "true") setOpen(drawer, true);
+			else setOpen(drawer, false);
+		}
+
+		window.norsaDrawer = (next) => {
+			const drawer = document.querySelector("[data-drawer]");
+			if (!drawer) return null;
+			setOpen(drawer, next === undefined ? drawer.style.display === "none" : next);
+			return drawer;
+		};
+
+				document.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape") return;
+			const drawer = document.querySelector("[data-drawer]");
+			if (drawer && drawer.style.display !== "none") setOpen(drawer, false);
+		});
+	});
 </norsa:script>
 
-{#if open}
-<div class="fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-	<slot />
+<div data-drawer data-open="{open}" style="display: none" class="fixed inset-0 z-50">
+	<div data-drawer-overlay class="absolute inset-0 bg-black/50 opacity-0 transition-opacity duration-200"></div>
+	<div
+		data-drawer-panel
+		class="absolute inset-x-0 bottom-0 max-h-[80vh] translate-y-full overflow-y-auto rounded-t-xl border-t border-slate-200 bg-white p-6 text-slate-900 shadow-lg transition-all duration-200 ease-out dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
+	>
+		<div class="mx-auto mb-4 h-1.5 w-12 rounded-full bg-slate-200 dark:bg-slate-700"></div>
+		<slot />
+	</div>
 </div>
-{/if}

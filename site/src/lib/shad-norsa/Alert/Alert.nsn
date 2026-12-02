@@ -1,6 +1,4 @@
 <norsa:script>
-	const baseline =
-		"relative w-full rounded-lg border px-4 py-3 text-sm dark:border-slate-800";
 	const variants = {
 		default: "border-slate-200 bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-50",
 		success:

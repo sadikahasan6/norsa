@@ -17,7 +17,7 @@
             </h1>
             <p class="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600 dark:text-slate-400">
                 Norsa is a file-based web framework for Zig. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
-                use 64 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
+                use 56 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
             </p>
             <div class="mt-9 flex flex-wrap items-center justify-center gap-3">
                 <Button href="/docs/installation" size="lg">Get started →</Button>
@@ -47,22 +47,10 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
 
     <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
-            <div>
-                <div class="text-3xl font-bold tracking-tight">64</div>
-                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">shad-norsa components</div>
-            </div>
-            <div>
-                <div class="text-3xl font-bold tracking-tight">6,287</div>
-                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">Tabler icons</div>
-            </div>
-            <div>
-                <div class="text-3xl font-bold tracking-tight">442 KiB</div>
-                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">standalone server</div>
-            </div>
-            <div>
-                <div class="text-3xl font-bold tracking-tight">0</div>
-                <div class="mt-1 text-xs uppercase tracking-widest text-slate-500">runtime dependencies</div>
-            </div>
+            <StatItem value="56" label="shad-norsa components" />
+            <StatItem value="6,288" label="Tabler icons" />
+            <StatItem value="442 KiB" label="standalone server" />
+            <StatItem value="0" label="runtime dependencies" />
         </div>
     </section>
 
@@ -76,36 +64,12 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
 
         <div class="mt-10 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">⚡</div>
-                <h3 class="mt-4 font-semibold">Native speed</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Compiled ahead of time, served from memory, with no interpreter or framework boot on every request.</p>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">◈</div>
-                <h3 class="mt-4 font-semibold">File-based routing</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">A page is a file. Dynamic <code class="font-mono text-xs">[slug]</code> folders and protected <code class="font-mono text-xs">+folder</code> routes come free.</p>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">◇</div>
-                <h3 class="mt-4 font-semibold">Components, no imports</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono text-xs">&lt;Card&gt;</code> or <code class="font-mono text-xs">&lt;IconBolt /&gt;</code> by tag name. Norsa discovers them under <code class="font-mono text-xs">src/lib</code>.</p>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">✦</div>
-                <h3 class="mt-4 font-semibold">Local scripts</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono text-xs">&lt;norsa:script&gt;</code> holds state, handlers, <code class="font-mono text-xs">onMount</code>, and <code class="font-mono text-xs">query()</code> — scoped to the page that needs them.</p>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">▤</div>
-                <h3 class="mt-4 font-semibold">Built-in data</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">SQLite and PostgreSQL behind one <code class="font-mono text-xs">query(sql, params)</code> API, plus cookie sessions and a database studio.</p>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-100 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">➜</div>
-                <h3 class="mt-4 font-semibold">Ship one file</h3>
-                <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono text-xs">ns build --binary</code> writes a standalone production server. No Zig, npm, or Python on the host.</p>
-            </div>
+            <FeatureCard tone="emerald" icon="⚡" title="Native speed">Compiled ahead of time, served from memory, with no interpreter or framework boot on every request.</FeatureCard>
+            <FeatureCard tone="sky" icon="◈" title="File-based routing">A page is a file. Dynamic <code class="font-mono text-xs">[slug]</code> folders and protected <code class="font-mono text-xs">+folder</code> routes come free.</FeatureCard>
+            <FeatureCard tone="violet" icon="◇" title="Components, no imports">Use <code class="font-mono text-xs">&lt;Card&gt;</code> or <code class="font-mono text-xs">&lt;IconBolt /&gt;</code> by tag name. Norsa discovers them under <code class="font-mono text-xs">src/lib</code>.</FeatureCard>
+            <FeatureCard tone="amber" icon="✦" title="Local scripts"><code class="font-mono text-xs">&lt;norsa:script&gt;</code> holds state, handlers, <code class="font-mono text-xs">onMount</code>, and <code class="font-mono text-xs">query()</code> — scoped to the page that needs them.</FeatureCard>
+            <FeatureCard tone="rose" icon="▤" title="Built-in data">SQLite and PostgreSQL behind one <code class="font-mono text-xs">query(sql, params)</code> API, plus cookie sessions and a database studio.</FeatureCard>
+            <FeatureCard tone="teal" icon="➜" title="Ship one file"><code class="font-mono text-xs">ns build --binary</code> writes a standalone production server. No Zig, npm, or Python on the host.</FeatureCard>
         </div>
     </section>
 
@@ -148,24 +112,9 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
 
         <div class="mt-10 grid gap-5 md:grid-cols-3">
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="text-sm text-slate-500">Static HTML</div>
-                <div class="mt-2 text-3xl font-bold">3,836 <span class="text-base font-medium text-slate-500">req/s</span></div>
-                <div class="mt-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">Norsa · fastest</div>
-                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="text-sm text-slate-500">Dynamic route</div>
-                <div class="mt-2 text-3xl font-bold">3,972 <span class="text-base font-medium text-slate-500">req/s</span></div>
-                <div class="mt-1 text-sm font-medium text-slate-600 dark:text-slate-400">Native Zig · fastest · Norsa 3,800</div>
-                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 rounded-full bg-emerald-500" style="width:96%"></div></div>
-            </div>
-            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-                <div class="text-sm text-slate-500">JSON query</div>
-                <div class="mt-2 text-3xl font-bold">4,066 <span class="text-base font-medium text-slate-500">req/s</span></div>
-                <div class="mt-1 text-sm font-medium text-emerald-600 dark:text-emerald-400">Norsa · fastest</div>
-                <div class="mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800"><div class="h-2 w-full rounded-full bg-emerald-500"></div></div>
-            </div>
+            <StatCard label="Static HTML" value="3,836" unit="req/s" note="Norsa · fastest" tone="emerald" width="100" />
+            <StatCard label="Dynamic route" value="3,972" unit="req/s" note="Native Zig · fastest · Norsa 3,800" tone="muted" width="96" />
+            <StatCard label="JSON query" value="4,066" unit="req/s" note="Norsa · fastest" tone="emerald" width="100" />
         </div>
     </section>
 

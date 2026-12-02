@@ -1,5 +1,4 @@
 <norsa:script>
-	const baseline = "inline-flex items-center";
 
 	// ButtonGroup fuses its children: the inner corners square off and the
 	// borders overlap so the row reads as one control.

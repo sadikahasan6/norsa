@@ -1,0 +1,5 @@
+<norsa:script>
+	const baseline = "-mx-1 h-px bg-slate-200 dark:bg-slate-800";
+</norsa:script>
+
+<div data-command-separator role="separator" class="{baseline}"></div>

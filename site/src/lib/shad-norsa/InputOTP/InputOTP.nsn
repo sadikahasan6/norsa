@@ -1,5 +1,6 @@
 <norsa:script>
-	const baseline = "flex gap-2";
+const baseline = "flex gap-2";
+
 	type length = default("6");
 
 	onMount(() => {
@@ -68,6 +69,6 @@
 	});
 </norsa:script>
 
-<div data-input-otp class="flex gap-2" data-length="{length}">
+<div data-input-otp class="{baseline}" data-length="{length}">
 	<slot />
 </div>

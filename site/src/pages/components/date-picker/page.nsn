@@ -7,67 +7,33 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <div id="preview" data-preview-root class="mt-2 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
-                </div>
-                <span class="font-mono text-xs text-slate-400">DatePicker.nsn</span>
-            </div>
-            <div data-panel="preview" class="flex min-h-[22rem] items-start justify-center bg-white p-8 dark:bg-slate-900"><DatePicker value="2026-11-27" /></div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;DatePicker value="2026-11-27" /&gt;</code></pre>
-</div></div>
-        </div>
+        <ComponentPreview name="DatePicker.nsn" panel="flex min-h-110 items-start justify-center" code="&lt;DatePicker value=&quot;2026-11-27&quot; /&gt;">
+<DatePicker value="2026-11-27" />
+</ComponentPreview>
 
-        <h2 id="installation" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Installation</h2>
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
+        <DocsHeading id="installation" title="Installation" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 56 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/DatePicker.nsn</code>.</p>
-        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">shell</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>ns init</code></pre>
-</div>
+        <DocsCodeBlock lang="shell" code="ns init" />
 
-        <h2 id="usage" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Usage</h2>
+        <DocsHeading id="usage" title="Usage" />
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">The picker is self-contained: pass <code class="font-mono">value</code> and it seeds the month, renders its own calendar in the panel and shows the date on the trigger. Picking a day updates the label and <code class="font-mono">data-value</code>, closes the panel and emits a <code class="font-mono">datechange</code> event on the trigger. Escape, an outside click or a second click on the trigger closes it without choosing.</p>
-        <div data-code class="overflow-hidden mt-4 rounded-xl border border-slate-200 dark:border-slate-800">
-  <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
-    <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
-    <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
-  </div>
-  <pre class="overflow-x-auto bg-slate-50 p-4 font-mono text-xs leading-6 dark:bg-slate-950"><code>&lt;DatePicker value="2026-11-27" /&gt;</code></pre>
-</div>
+        <DocsCodeBlock lang="norsa" code="&lt;DatePicker value=&quot;2026-11-27&quot; /&gt;" />
 
         
         
-        <h2 id="api" class="mt-12 scroll-mt-24 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">API Reference</h2>
-<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800"><table class="min-w-[36rem] w-full text-left text-sm"><thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Prop</th><th class="px-4 py-3">Type</th><th class="px-4 py-3">Default</th><th class="px-4 py-3">Description</th></tr></thead><tbody class="divide-y divide-slate-200 dark:divide-slate-800"><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The date shown in the trigger, as YYYY-MM-DD.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">placeholder</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"Pick a date"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text shown before a date is chosen.</td></tr></tbody></table></div>
+        <DocsHeading id="api" title="API Reference" />
+<DocsApiTable>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The date shown in the trigger, as YYYY-MM-DD.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">placeholder</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"Pick a date"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text shown before a date is chosen.</td></tr>
+</DocsApiTable>
 
-        <div class="mt-14 flex items-center justify-between gap-4 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
-            <a href="/components/calendar" class="group flex flex-1 flex-col items-start gap-1 text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Previous</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">← Calendar</span></a>
-            <a href="/components/card" class="group flex flex-1 flex-col items-end gap-1 text-right text-slate-500 dark:text-slate-400"><span class="text-xs uppercase tracking-wider">Next</span><span class="font-medium text-slate-900 group-hover:underline dark:text-white">Card →</span></a>
-        </div>
+        <DocsPager prevHref="/components/calendar" prevLabel="Calendar" nextHref="/components/card" nextLabel="Card" />
     </div>
 
-    <aside class="hidden xl:block">
-        <div class="sticky top-24">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">On This Page</div>
-            <nav class="mt-3 space-y-2 text-sm">
-                <a href="#preview" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Preview</a>
-                <a href="#installation" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Installation</a>
-                <a href="#usage" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">Usage</a>
-                
-                
-                <a href="#api" class="block text-slate-500 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">API Reference</a>
-            </nav>
-        </div>
-    </aside>
+    <DocsToc>
+		<DocsTocLink href="#preview" label="Preview" />
+		<DocsTocLink href="#installation" label="Installation" />
+		<DocsTocLink href="#usage" label="Usage" />
+		<DocsTocLink href="#api" label="API Reference" />
+</DocsToc>
 </div>

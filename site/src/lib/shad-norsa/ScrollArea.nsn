@@ -1,7 +1,8 @@
 <norsa:script>
-	const baseline = "relative overflow-auto";
+const baseline = "relative overflow-auto";
+
 </norsa:script>
 
-<div class="relative overflow-auto">
+<div class="{baseline}">
 	<slot />
 </div>

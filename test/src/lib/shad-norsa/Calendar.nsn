@@ -95,8 +95,10 @@
 			type="button"
 			aria-label="Previous month"
 			onclick={previous}
-			class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 text-sm hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
-		>‹</button>
+			class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
+		>
+			<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"></path></svg>
+		</button>
 		<div class="flex items-center gap-2">
 			<div class="text-sm font-medium" data-calendar-caption>{caption}</div>
 			<button
@@ -109,8 +111,10 @@
 			type="button"
 			aria-label="Next month"
 			onclick={next}
-			class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 text-sm hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
-		>›</button>
+			class="inline-flex size-8 items-center justify-center rounded-md border border-slate-200 bg-transparent p-0 hover:bg-slate-100 dark:border-slate-800 dark:hover:bg-slate-800"
+		>
+			<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6l-6 6"></path></svg>
+		</button>
 	</div>
 	<div class="grid grid-cols-7">
 		<div class="mb-1 flex size-9 items-center justify-center text-xs font-normal text-slate-500 dark:text-slate-400">Su</div>

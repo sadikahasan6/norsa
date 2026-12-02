@@ -1,0 +1,97 @@
+<norsa:script>
+	type id = default("");
+
+	// A command palette dialog. `window.norsaCommandDialog("id")` toggles it; with
+	// no id it targets the first dialog on the page. Escape, the overlay, or
+	// choosing an item closes it. The panel wraps its children in <Command>, so
+	// CommandInput / CommandList can be nested directly.
+	onMount(() => {
+		const setOpen = (dialog, next, animate) => {
+			const overlay = dialog.querySelector("[data-command-dialog-overlay]");
+			const panel = dialog.querySelector("[data-command-dialog-panel]");
+			// Inline display: the `flex` class beats the `[hidden]` attribute.
+			dialog.style.display = next ? "flex" : "none";
+			dialog.setAttribute("aria-hidden", next ? "false" : "true");
+
+			const paint = () => {
+				if (overlay) {
+					overlay.classList.toggle("opacity-0", !next);
+					overlay.classList.toggle("opacity-100", next);
+				}
+				if (panel) {
+					panel.classList.toggle("opacity-0", !next);
+					panel.classList.toggle("scale-95", !next);
+				}
+			};
+
+			if (!next) {
+				const active = dialog.norsaReturnFocus;
+				if (active && typeof active.focus === "function") active.focus();
+			}
+
+			if (!animate) {
+				paint();
+				return;
+			}
+
+			// Commit the starting state so the transition has something to move from.
+			void dialog.offsetWidth;
+			requestAnimationFrame(paint);
+
+			const input = dialog.querySelector("[data-command-input]");
+			if (next && input) requestAnimationFrame(() => input.focus());
+		};
+
+		const dialogs = document.querySelectorAll("[data-command-dialog]");
+		for (let d = 0; d < dialogs.length; d += 1) {
+			const dialog = dialogs[d];
+			if (dialog.dataset.commandDialogReady === "true") continue;
+			dialog.dataset.commandDialogReady = "true";
+			dialog.norsaSetOpen = (next, animate) => setOpen(dialog, next, animate);
+			setOpen(dialog, false, false);
+
+			dialog.addEventListener("click", (event) => {
+				if (event.target.closest("[data-command-dialog-panel]") && !event.target.closest("[data-command-item]")) return;
+				setOpen(dialog, false, true);
+			});
+
+			document.addEventListener("keydown", (event) => {
+				if (event.key !== "Escape" || dialog.style.display === "none") return;
+				event.preventDefault();
+				setOpen(dialog, false, true);
+			});
+		}
+
+		window.norsaCommandDialog = (id, next) => {
+			const selector = id ? '[data-command-dialog-id="' + id + '"]' : "[data-command-dialog]";
+			const dialog = document.querySelector(selector);
+			if (!dialog || !dialog.norsaSetOpen) return null;
+			const open = dialog.style.display !== "none";
+			dialog.norsaReturnFocus = document.activeElement;
+			dialog.norsaSetOpen(next === undefined ? !open : next, true);
+			return dialog;
+		};
+	});
+</norsa:script>
+
+<div
+	data-command-dialog
+	data-command-dialog-id="{id}"
+	role="dialog"
+	aria-modal="true"
+	aria-label="Command palette"
+	aria-hidden="true"
+	style="display: none"
+	class="fixed inset-0 z-50 flex items-center justify-center p-4"
+>
+	<div
+		data-command-dialog-overlay
+		class="absolute inset-0 bg-black/50 backdrop-blur-sm opacity-0 transition-opacity duration-150"
+	></div>
+	<div
+		data-command-dialog-panel
+		class="relative w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg opacity-0 scale-95 transition-all duration-150 dark:border-slate-800 dark:bg-slate-950"
+	>
+		<Command><slot /></Command>
+	</div>
+</div>

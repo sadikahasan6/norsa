@@ -1,0 +1,5 @@
+<div data-accordion-panel class="px-4 pb-0 pt-0 text-sm leading-6 text-slate-600 dark:text-slate-400">
+	<div class="pb-2">
+        <slot />
+    </div>
+</div>

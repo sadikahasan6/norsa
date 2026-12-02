@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline =
-		"relative flex size-8 shrink-0 overflow-hidden rounded-full";
+			"relative flex size-8 shrink-0 overflow-hidden rounded-full";
+
 	type src = default("");
 	type alt = default("");
 	type fallback = default("");
@@ -29,7 +30,7 @@
 	});
 </norsa:script>
 
-<span data-avatar class="relative flex size-8 shrink-0 overflow-hidden rounded-full items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">
+<span data-avatar class="{baseline} items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">
 	{#if src}
 	<img src="{src}" alt="{alt}" class="aspect-square size-full" />
 	<span data-avatar-fallback class="hidden absolute inset-0 flex items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">{fallback}</span>

@@ -1,0 +1,3 @@
+<Button variant="destructive" size="sm">
+	<slot />
+</Button>

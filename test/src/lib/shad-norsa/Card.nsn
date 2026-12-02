@@ -1,8 +1,0 @@
-<norsa:script>
-	const baseline =
-		"rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50";
-</norsa:script>
-
-<div class="rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xs dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50">
-	<slot />
-</div>

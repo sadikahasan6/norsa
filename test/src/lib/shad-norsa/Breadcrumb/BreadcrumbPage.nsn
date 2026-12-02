@@ -1,0 +1,6 @@
+<norsa:script>
+</norsa:script>
+
+<span aria-current="page" class="font-medium text-slate-900 dark:text-white">
+	<slot />
+</span>

@@ -1,7 +1,8 @@
 <norsa:script>
-	const baseline = "flex flex-col items-center justify-center gap-2 py-10 text-center";
+const baseline = "flex flex-col items-center justify-center gap-2 py-10 text-center";
+
 </norsa:script>
 
-<div class="flex flex-col items-center justify-center gap-2 py-10 text-center">
+<div class="{baseline}">
 	<slot />
 </div>

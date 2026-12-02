@@ -1,8 +1,0 @@
-<norsa:script>
-	const baseline = "flex gap-2";
-	type length = default("6");
-</norsa:script>
-
-<div class="flex gap-2" data-length="{length}">
-	<slot />
-</div>

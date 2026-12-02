@@ -1,0 +1,9 @@
+<norsa:script>
+	type value = default("");
+	type label = default("");
+</norsa:script>
+
+<div>
+	<div class="text-3xl font-bold tracking-tight">{value}</div>
+	<div class="mt-1 text-xs uppercase tracking-widest text-slate-500">{label}</div>
+</div>

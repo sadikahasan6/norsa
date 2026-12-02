@@ -183,7 +183,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // last recorded: the router names `src/index.html` before it hands the
     // document over for binding attribution, and a component tag that cannot
     // be found has to be reported at the page that wrote it.
-    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id);
+    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "");
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
     defer allocator.free(page_parts.body);
@@ -235,7 +235,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         defer allocator.free(extracted.script);
         defer allocator.free(extracted.blocks);
 
-        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id);
+        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id, &.{}, "");
         defer allocator.free(expanded_layout);
         const layout_parts = try extractHeadAlloc(allocator, expanded_layout);
         defer allocator.free(layout_parts.body);
@@ -926,11 +926,20 @@ const ComponentTemplate = struct {
 /// Expands every component tag in `source`, which came from `file` (empty
 /// when unknown: the caller's context is left alone then). Naming the file on
 /// the way in is what lets a failure inside this source name it back.
-fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize) anyerror![]u8 {
+fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize, scope_exports: []const []const u8, scope_instance: []const u8) anyerror![]u8 {
     diagnostic.setFile(file);
     if (depth > 64) return error.ComponentNestingTooDeep;
     var output: std.ArrayList(u8) = .empty;
     errdefer output.deinit(allocator);
+
+    // A component's own instance is declared before the instances nested in
+    // its template, because their props read it (`__n_component_3.code`).
+    // Descendants therefore collect their JavaScript here and this frame
+    // flushes it right after its own instance is emitted.
+    var pending_scripts: std.ArrayList(u8) = .empty;
+    defer pending_scripts.deinit(allocator);
+    var pending_segments: std.ArrayList(ScriptSeg) = .empty;
+    defer pending_segments.deinit(allocator);
 
     var cursor: usize = 0;
     while (cursor < source.len) {
@@ -967,7 +976,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         }
 
         const children_source = if (closing) |span| source[tag.end..span.start] else "";
-        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, component_scripts, component_segments, component_id);
+        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, &pending_scripts, &pending_segments, component_id, scope_exports, scope_instance);
         defer allocator.free(expanded_children);
 
         // `nsnsrc` chooses which file a component name refers to when several
@@ -978,6 +987,14 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         const location = componentLocation(parsed_attrs);
         const remaining_attrs = try withoutLocationAttrAlloc(allocator, tag.attrs, parsed_attrs);
         defer allocator.free(remaining_attrs);
+        // Attribute values written inside a component are evaluated in that
+        // component's scope, so `code="{code}"` on a nested tag reads the
+        // enclosing instance instead of an undefined page-level name.
+        const scoped_attrs = if (scope_instance.len > 0)
+            try rewriteComponentBindingsAlloc(allocator, remaining_attrs, scope_exports, scope_instance)
+        else
+            try allocator.dupe(u8, remaining_attrs);
+        defer allocator.free(scoped_attrs);
 
         const template = readComponentTemplateAlloc(io, allocator, tag.name, location) catch |err| {
             // A duplicate name is reported at the tag that is ambiguous.
@@ -1001,14 +1018,31 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         defer allocator.free(component.script);
         defer allocator.free(component.blocks);
         try validateMarkup(component.source, template.path);
-        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, component_scripts, component_segments, component_id);
+        // A component's own template may nest other components whose attribute
+        // values read this component's props (`<DocsCodeBlock code="{code}">`).
+        // Its instance name and exported names are known before the template is
+        // expanded, so nested tags can rewrite those values to this instance.
+        var template_exports: std.ArrayList([]const u8) = .empty;
+        var template_instance: []const u8 = "";
+        var own_id: usize = 0;
+        if (component.script.len > 0) {
+            component_id.* += 1;
+            own_id = component_id.*;
+            template_instance = try std.fmt.allocPrint(allocator, "__n_component_{d}", .{own_id});
+            var info_props: std.ArrayList(ComponentProp) = .empty;
+            var info_declarations: std.ArrayList(u8) = .empty;
+            var info_mutable: std.ArrayList([]const u8) = .empty;
+            try parseComponentScriptInto(allocator, component.script, &info_props, &info_declarations, &template_exports, &info_mutable);
+            for (info_props.items) |prop| try appendUniqueName(allocator, &template_exports, prop.name);
+        }
+        defer if (template_instance.len > 0) allocator.free(template_instance);
+        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, &pending_scripts, &pending_segments, component_id, template_exports.items, template_instance);
         defer allocator.free(expanded_template);
         var rendered = try replaceAllSlotsAlloc(allocator, expanded_template, expanded_children);
         defer allocator.free(rendered);
         var forwarded_attrs: ?[]u8 = null;
         if (component.script.len > 0) {
-            component_id.* += 1;
-            const prepared = try prepareComponentAlloc(allocator, rendered, component.script, remaining_attrs, component_id.*);
+            const prepared = try prepareComponentAlloc(allocator, rendered, component.script, scoped_attrs, own_id);
             allocator.free(rendered);
             rendered = prepared.markup;
             forwarded_attrs = prepared.forwarded_attrs;
@@ -1040,9 +1074,13 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             try component_scripts.appendSlice(allocator, prepared.javascript);
             try component_scripts.append(allocator, '\n');
             allocator.free(prepared.javascript);
+            try component_scripts.appendSlice(allocator, pending_scripts.items);
+            try component_segments.appendSlice(allocator, pending_segments.items);
+            pending_scripts.clearRetainingCapacity();
+            pending_segments.clearRetainingCapacity();
         }
-        if (remaining_attrs.len > 0) {
-            const attrs = forwarded_attrs orelse try allocator.dupe(u8, remaining_attrs);
+        if (scoped_attrs.len > 0) {
+            const attrs = forwarded_attrs orelse try allocator.dupe(u8, scoped_attrs);
             const merged = try mergeAttributesAlloc(allocator, rendered, attrs);
             allocator.free(rendered);
             rendered = merged;
@@ -1054,6 +1092,9 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
 
         cursor = if (closing) |span| span.end else tag.end;
     }
+
+    try component_scripts.appendSlice(allocator, pending_scripts.items);
+    try component_segments.appendSlice(allocator, pending_segments.items);
 
     return try output.toOwnedSlice(allocator);
 }
@@ -1075,6 +1116,30 @@ const PreparedComponent = struct {
     forwarded_attrs: []u8,
 };
 
+fn parseComponentScriptInto(
+    allocator: std.mem.Allocator,
+    component_script: []const u8,
+    props: *std.ArrayList(ComponentProp),
+    declarations: *std.ArrayList(u8),
+    exports: *std.ArrayList([]const u8),
+    mutable_exports: *std.ArrayList([]const u8),
+) !void {
+    var lines = std.mem.splitScalar(u8, component_script, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \t\r");
+        if (parseComponentProp(trimmed)) |prop| {
+            try props.append(allocator, prop);
+        } else {
+            try declarations.appendSlice(allocator, line);
+            try declarations.append(allocator, '\n');
+            if (declaredName(trimmed)) |name| {
+                try appendUniqueName(allocator, exports, name);
+                if (std.mem.startsWith(u8, trimmed, "let ")) try appendUniqueName(allocator, mutable_exports, name);
+            }
+        }
+    }
+}
+
 fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, component_script: []const u8, usage_attrs: []const u8, instance_id: usize) !PreparedComponent {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
@@ -1084,20 +1149,7 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     var declarations: std.ArrayList(u8) = .empty;
     var exports: std.ArrayList([]const u8) = .empty;
     var mutable_exports: std.ArrayList([]const u8) = .empty;
-    var lines = std.mem.splitScalar(u8, component_script, '\n');
-    while (lines.next()) |line| {
-        const trimmed = std.mem.trim(u8, line, " \t\r");
-        if (parseComponentProp(trimmed)) |prop| {
-            try props.append(a, prop);
-        } else {
-            try declarations.appendSlice(a, line);
-            try declarations.append(a, '\n');
-            if (declaredName(trimmed)) |name| {
-                try appendUniqueName(a, &exports, name);
-                if (std.mem.startsWith(u8, trimmed, "let ")) try appendUniqueName(a, &mutable_exports, name);
-            }
-        }
-    }
+    try parseComponentScriptInto(a, component_script, &props, &declarations, &exports, &mutable_exports);
 
     try collectConditionalProps(a, markup, &props, exports.items);
 
@@ -1509,8 +1561,17 @@ fn appendPropValue(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value:
 fn appendJsString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
     try out.append(allocator, '\'');
     for (value) |byte| {
-        if (byte == '\\' or byte == '\'') try out.append(allocator, '\\');
-        try out.append(allocator, byte);
+        switch (byte) {
+            '\\', '\'' => {
+                try out.append(allocator, '\\');
+                try out.append(allocator, byte);
+            },
+            // Attribute values may span lines (code samples are the usual case),
+            // and a raw newline inside a string literal is a syntax error.
+            '\n' => try out.appendSlice(allocator, "\\n"),
+            '\r' => try out.appendSlice(allocator, "\\r"),
+            else => try out.append(allocator, byte),
+        }
     }
     try out.append(allocator, '\'');
 }
@@ -2203,6 +2264,24 @@ test "component default() props bind arbitrary values" {
     try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let year = '2025';") != null);
     try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let month = '12';") != null);
     try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let selected = '27';") != null);
+}
+
+test "multi-line props are escaped into valid javascript" {
+    const allocator = std.testing.allocator;
+    const component_script = "type code = default('');";
+    const prepared = try prepareComponentAlloc(
+        allocator,
+        "<pre>{code}</pre>",
+        component_script,
+        "code=\"line one\nline two\"",
+        1,
+    );
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
+
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let code = 'line one\\nline two';") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "\n\n") == null);
 }
 
 test "literal default props fold closed overlay conditionals out of the markup" {

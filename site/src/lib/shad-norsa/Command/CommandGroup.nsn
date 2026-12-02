@@ -1,0 +1,13 @@
+<norsa:script>
+	const baseline = "overflow-hidden p-1 text-slate-900 dark:text-slate-50";
+	const headingBaseline = "px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400";
+
+	type heading = default("");
+</norsa:script>
+
+<div data-command-group role="presentation" class="{baseline}">
+	{#if heading}
+	<div data-command-group-heading class="{headingBaseline}">{heading}</div>
+	{/if}
+	<slot />
+</div>

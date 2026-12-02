@@ -1,5 +1,4 @@
 <norsa:script>
-	const baseline = "inline-flex items-center gap-0";
 	type type = default("single");
 		type orientation = default("horizontal");
 

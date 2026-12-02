@@ -1,0 +1,93 @@
+<norsa:script>
+	const baseline =
+		"flex h-full w-full flex-col overflow-hidden rounded-md bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-50";
+
+	// Typing filters the items (inline `display`, because a `flex` class beats
+	// `[hidden]`); groups, separators and the empty state follow the results.
+	onMount(() => {
+		const roots = document.querySelectorAll("[data-command]");
+
+		for (let r = 0; r < roots.length; r += 1) {
+			const root = roots[r];
+			if (root.dataset.commandReady === "true") continue;
+			root.dataset.commandReady = "true";
+
+			const input = root.querySelector("[data-command-input]");
+			const list = root.querySelector("[data-command-list]");
+			if (!input || !list) continue;
+
+			const empty = root.querySelector("[data-command-empty]");
+			const items = Array.from(root.querySelectorAll("[data-command-item]"));
+			const groups = Array.from(root.querySelectorAll("[data-command-group]"));
+
+			// Inline styles: the runtime re-renders `class` on a flush, so a disabled
+			// look toggled through classList would not survive.
+			for (let i = 0; i < items.length; i += 1) {
+				if (items[i].getAttribute("data-disabled") !== "true") continue;
+				items[i].style.opacity = "0.5";
+				items[i].style.pointerEvents = "none";
+				items[i].setAttribute("aria-disabled", "true");
+				if (items[i].tagName === "BUTTON") items[i].disabled = true;
+			}
+
+			const matches = (item, query) => {
+				if (query === "") return true;
+				const value = (item.getAttribute("data-value") || item.textContent || "").toLowerCase();
+				const keywords = (item.getAttribute("data-keywords") || "").toLowerCase();
+				return value.indexOf(query) !== -1 || keywords.indexOf(query) !== -1;
+			};
+
+			const refresh = () => {
+				const query = input.value.trim().toLowerCase();
+				let shown = 0;
+
+				for (let i = 0; i < items.length; i += 1) {
+					const visible = matches(items[i], query);
+					items[i].style.display = visible ? "" : "none";
+					if (visible) shown += 1;
+				}
+
+				for (let g = 0; g < groups.length; g += 1) {
+					const groupItems = groups[g].querySelectorAll("[data-command-item]");
+					let visibleGroup = false;
+					for (let i = 0; i < groupItems.length; i += 1) {
+						if (groupItems[i].style.display !== "none") {
+							visibleGroup = true;
+							break;
+						}
+					}
+					groups[g].style.display = visibleGroup ? "" : "none";
+				}
+
+				// A separator only draws between two visible groups.
+				const children = Array.from(list.children);
+				let seenVisible = false;
+				for (let c = 0; c < children.length; c += 1) {
+					const child = children[c];
+					if (child.hasAttribute("data-command-separator")) {
+						let nextVisible = false;
+						for (let n = c + 1; n < children.length; n += 1) {
+							if (children[n].hasAttribute("data-command-separator")) continue;
+							if (children[n].style.display !== "none") {
+								nextVisible = true;
+								break;
+							}
+						}
+						child.style.display = seenVisible && nextVisible ? "" : "none";
+					} else if (child.style.display !== "none") {
+						seenVisible = true;
+					}
+				}
+
+				if (empty) empty.style.display = shown === 0 ? "" : "none";
+			};
+
+			input.addEventListener("input", refresh);
+			refresh();
+		}
+	});
+</norsa:script>
+
+<div data-command role="presentation" class="{baseline}">
+	<slot />
+</div>

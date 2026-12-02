@@ -1,6 +1,4 @@
 <norsa:script>
-	const baseline =
-		"fixed inset-x-0 bottom-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-xl border border-slate-200 bg-white text-slate-900 shadow-lg dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50";
 	type open = default("false");
 
 	// A bottom sheet: it slides up from the edge, closes on Escape, the overlay

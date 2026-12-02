@@ -1,0 +1,8 @@
+<norsa:script>
+const baseline = "inline-flex";
+
+</norsa:script>
+
+<span data-tooltip-trigger class="{baseline}">
+	<slot />
+</span>

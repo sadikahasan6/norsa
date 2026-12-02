@@ -1,0 +1,3 @@
+<li data-navigation-menu-item class="relative">
+	<slot />
+</li>

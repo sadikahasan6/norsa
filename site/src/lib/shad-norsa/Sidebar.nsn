@@ -1,6 +1,7 @@
 <norsa:script>
 	const baseline =
-		"flex h-full min-h-0 w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50";
+			"flex h-full min-h-0 w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50";
+
 
 	// Items marked `data-sidebar-item` behave like links: one is current at a
 	// time, picked by `data-sidebar-active` or by the last click.
@@ -42,7 +43,7 @@
 
 <aside
 	data-sidebar
-	class="flex h-full min-h-0 w-64 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-white text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50"
+	class="{baseline}"
 >
 	<slot />
 </aside>

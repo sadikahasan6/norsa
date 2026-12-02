@@ -1,0 +1,23 @@
+<norsa:script>
+	const notes = {
+		emerald: "text-emerald-600 dark:text-emerald-400",
+		muted: "text-slate-600 dark:text-slate-400",
+	};
+
+	type label = default("");
+	type value = default("");
+	type unit = default("req/s");
+	type note = default("");
+	type tone = notes.default("emerald");
+	type width = default("100");
+
+	const card = "rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900";
+	const track = "mt-4 h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800";
+</norsa:script>
+
+<div class="{card}">
+	<div class="text-sm text-slate-500">{label}</div>
+	<div class="mt-2 text-3xl font-bold">{value} <span class="text-base font-medium text-slate-500">{unit}</span></div>
+	<div class="mt-1 text-sm font-medium {tone}">{note}</div>
+	<div class="{track}"><div class="h-2 rounded-full bg-emerald-500" style="width:{width}%"></div></div>
+</div>
