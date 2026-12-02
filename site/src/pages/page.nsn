@@ -11,34 +11,38 @@
     .norsa-delay-2 { animation-delay: 0.2s; }
     .norsa-delay-3 { animation-delay: 0.35s; }
     .norsa-delay-4 { animation-delay: 0.5s; }
+    .norsa-reveal { opacity: 0; transform: translateY(28px); transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1); }
+    .norsa-reveal.is-visible { opacity: 1; transform: translateY(0); }
 </style>
+
+<norsa:script>
+    onMount(() => {
+        const items = document.querySelectorAll(".norsa-reveal");
+        if (!("IntersectionObserver" in window)) {
+            items.forEach((el) => el.classList.add("is-visible"));
+            return;
+        }
+        const io = new IntersectionObserver((entries) => {
+            for (const e of entries) {
+                if (e.isIntersecting) {
+                    e.target.classList.add("is-visible");
+                    io.unobserve(e.target);
+                }
+            }
+        }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+        items.forEach((el) => io.observe(el));
+    });
+</norsa:script>
 
 <div class="relative overflow-hidden">
     <div class="absolute left-1/2 top-[-12rem] h-[28rem] w-[46rem] -translate-x-1/2 rounded-full bg-gradient-to-br from-emerald-300 to-sky-400 opacity-20 blur-3xl dark:from-emerald-500 dark:to-sky-600 dark:opacity-10"></div>
 
     <section class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pt-28">
-        <div class="mx-auto max-w-3xl text-center">
-            <div class="norsa-fade-up norsa-delay-1 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                Zig 0.17.1 · v0.0.5 · zero runtime dependencies
-            </div>
-            <h1 class="norsa-fade-up norsa-delay-2 mt-8 text-5xl font-bold tracking-tight md:text-7xl">
-                Ship web apps at
-                <span class="bg-gradient-to-r from-emerald-500 to-sky-500 bg-clip-text text-transparent">native speed.</span>
-            </h1>
-            <p class="norsa-fade-up norsa-delay-3 mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600 dark:text-slate-400">
-                Norsa is a file-based web framework written in Zig, but your apps ship as standalone binaries — no Zig, npm or Python needed on the host. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
-                use 56 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
-            </p>
-            <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3">
-                <Button href="/docs/installation" size="lg">Get started →</Button>
-                <Button href="/components" variant="outline" size="lg">Explore components</Button>
-                <a href="/benchmarks" class="px-2 py-2 text-sm font-medium text-slate-600 underline-offset-4 hover:underline dark:text-slate-400">See the benchmarks</a>
-            </div>
-        </div>
+        <div class="grid items-center gap-12 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-14">
 
-        <div class="norsa-fade-in mx-auto mt-12 max-w-5xl">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="100%" height="100%" style="background: transparent;">
+            <div class="order-2 lg:order-1">
+                <div class="norsa-fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 860 420" width="100%" height="100%" style="background: transparent;">
   <defs>
     <linearGradient id="norsa-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#10b981" />
@@ -52,10 +56,9 @@
       <stop offset="0%" stop-color="#10b981" stop-opacity="0.24" />
       <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.12" />
     </linearGradient>
-    <linearGradient id="norsa-sign-grad" x1="12%" y1="22%" x2="88%" y2="75%">
-      <stop offset="0%" stop-color="#c8372d" />
-      <stop offset="48%" stop-color="#c2b4a3" />
-      <stop offset="100%" stop-color="#c7d8c6" />
+    <linearGradient id="norsa-sign-grad" x1="5.4575" y1="23.9342" x2="49.3688" y2="20.4815" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bf2d2b" />
+      <stop offset="100%" stop-color="#49a765" stop-opacity="0" />
     </linearGradient>
     <radialGradient id="ambient-glow" cx="55%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#10b981" stop-opacity="0.22" />
@@ -71,7 +74,7 @@
       <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
     </filter>
     <filter id="sign-glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="3" result="blur" />
+      <feGaussianBlur stdDeviation="1.6" result="blur" />
       <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
     </filter>
     <filter id="pulse-glow" x="-60%" y="-60%" width="220%" height="220%">
@@ -90,7 +93,7 @@
     .core-zone { fill: rgba(16, 185, 129, 0.08); stroke: #06b6d4; stroke-width: 1.5; stroke-dasharray: 6 4; animation: dashOrbit 14s linear infinite; }
     @keyframes dashOrbit { to { stroke-dashoffset: -100; } }
     @keyframes coreBreath { 0%,100% { opacity: 0.6; } 50% { opacity: 1; } }
-    @keyframes emblemFloat { 0%,100% { transform: translate(113px, 108px); } 50% { transform: translate(113px, 102px); } }
+    @keyframes emblemFloat { 0%,100% { transform: translate(0px, 3px); } 50% { transform: translate(0px, -3px); } }
     .glow-breath { animation: coreBreath 3.5s ease-in-out infinite; }
     .emblem-float { animation: emblemFloat 3.6s ease-in-out infinite; }
   </style>
@@ -108,16 +111,20 @@
     <line x1="134" y1="242" x2="134" y2="272" stroke="#06b6d4" stroke-width="2.5" stroke-linecap="round" opacity="0.85" />
     <polygon points="218,225 228,231 228,249 218,243" fill="#10b981" fill-opacity="0.35" stroke="#2dd4bf" stroke-width="1.2" />
   </g>
-  <g class="emblem-float" filter="url(#sign-glow)">
-    <g transform="scale(0.84)">
-      <polygon points="15,9 41,45 10,41" fill="url(#norsa-sign-grad)" />
-      <polygon points="9,46 45,51 7,68" fill="url(#norsa-sign-grad)" />
-      <polygon points="8,73 49,56 26,95" fill="url(#norsa-sign-grad)" />
-      <polygon points="30,100 54,62 78,113 48,109" fill="url(#norsa-sign-grad)" />
-      <polygon points="20,6 49,12 45,41" fill="url(#norsa-sign-grad)" />
-      <polygon points="54,14 73,23 50,47" fill="url(#norsa-sign-grad)" />
-      <polygon points="77,28 91,56 55,52" fill="url(#norsa-sign-grad)" />
-      <polygon points="93,62 87,108 59,58" fill="url(#norsa-sign-grad)" />
+  <g filter="url(#sign-glow)">
+    <g class="emblem-float">
+      <g transform="translate(127.3,175.3) scale(1.05) translate(-0.1381,-0.4143)">
+        <g fill="url(#norsa-sign-grad)">
+          <path d="m 6.653518,15.200868 11.3626,2.3868 L 8.3292674,4.2471805 Z" />
+          <path d="m 5.4575136,23.270558 1.0827119,-7.077288 12.3273175,2.642358 6.23185,8.519684 z" />
+          <path d="M 26.063164,28.747432 5.5948507,24.209173 11.956086,32.997517 32.103385,37.177062 Z" />
+          <path d="m 37.327221,44.309253 -4.240462,-5.943196 -20.303522,-4.141026 4.3967,5.904666 z" />
+          <path d="M 21.158859,6.0237469 19.415692,16.926646 9.7705474,3.5590567 Z" />
+          <path d="m 29.534859,7.8735692 -7.3581,-1.5924671 -1.839075,11.8476489 6.143328,8.577205 z" />
+          <path d="m 27.504475,28.059289 2.905038,-19.7262156 6.36127,8.7883916 -3.142616,19.313211 z" />
+          <path d="m 38.76853,43.621111 -4.323962,-5.888938 3.236785,-19.437465 4.229727,6.013166 z" />
+        </g>
+      </g>
     </g>
   </g>
   <g filter="url(#neon-glow)">
@@ -157,7 +164,30 @@
     <circle r="3.2" fill="#a7f3d0"><animateMotion dur="4s" repeatCount="indefinite" begin="0.5s"><mpath href="#core-loop" /></animateMotion></circle>
   </g>
 </svg>
+                </div>
+            </div>
+
+            <div class="order-1 text-center lg:order-2 lg:text-left">
+                <div class="norsa-fade-up norsa-delay-1 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                    Zig 0.17.1 · v0.0.5 · zero runtime dependencies
+                </div>
+                <h1 class="norsa-fade-up norsa-delay-2 mt-8 text-4xl font-bold tracking-tight sm:text-5xl xl:text-6xl">
+                    Ship web apps at
+                    <span class="bg-gradient-to-r from-emerald-500 to-sky-500 bg-clip-text text-transparent">native speed.</span>
+                </h1>
+                <p class="norsa-fade-up norsa-delay-3 mx-auto mt-6 max-w-xl text-base leading-8 text-slate-600 sm:text-lg dark:text-slate-400 lg:mx-0">
+                    Norsa is a file-based web framework written in Zig, but your apps ship as standalone binaries — no Zig, npm or Python needed on the host. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
+                    use 56 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
+                </p>
+                <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+                    <Button href="/docs/installation" size="lg">Get started →</Button>
+                    <Button href="/components" variant="outline" size="lg">Explore components</Button>
+                    <a href="/benchmarks" class="px-2 py-2 text-sm font-medium text-slate-600 underline-offset-4 hover:underline dark:text-slate-400">See the benchmarks</a>
+                </div>
+            </div>
         </div>
+
         <div class="norsa-fade-up norsa-delay-4 mx-auto mt-16 max-w-4xl">
             <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-2xl shadow-slate-300/40 dark:border-slate-800 dark:shadow-slate-950/60">
                 <div class="flex items-center gap-2 border-b border-slate-800 px-4 py-3">
@@ -177,7 +207,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
     </section>
 
-    <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
+    <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40 norsa-reveal">
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
             <StatItem value="56" label="shad-norsa components" />
             <StatItem value="6,288" label="Tabler icons" />
@@ -186,7 +216,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
     </section>
 
-    <section class="mx-auto max-w-6xl px-6 py-20">
+    <section class="mx-auto max-w-6xl px-6 py-20 norsa-reveal">
         <div class="max-w-2xl">
             <Badge variant="secondary">Why Norsa</Badge>
             <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Everything you need. Nothing you don't.</h2>
