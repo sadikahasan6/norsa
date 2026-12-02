@@ -35,7 +35,9 @@
         
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Children are fused into one control: the inner corners square off, the borders overlap and the focused button rises above its neighbours. Any children work, but the component is made for <code class="font-mono">&lt;Button /&gt;</code>.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 text-slate-600 dark:text-slate-400" colspan="4">Children are fused into one control: the inner corners square off, the borders overlap and the focused button rises above its neighbours. Any children work, but the component is made for <code class="font-mono">&lt;Button /&gt;</code>.</td></tr>
+</DocsApiTable>
 
         <DocsPager prevHref="/components/button" prevLabel="Button" nextHref="/components/calendar" nextLabel="Calendar" />
     </div>

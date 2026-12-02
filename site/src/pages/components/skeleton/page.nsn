@@ -41,7 +41,9 @@
         
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 text-slate-600 dark:text-slate-400" colspan="4">This component accepts children through <code class="font-mono">&lt;slot /&gt;</code> and has no props.</td></tr>
+</DocsApiTable>
 
         <DocsPager prevHref="/components/sidebar" prevLabel="Sidebar" nextHref="/components/slider" nextLabel="Slider" />
     </div>

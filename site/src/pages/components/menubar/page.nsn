@@ -122,7 +122,9 @@
 
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Compose <code class="font-mono">MenubarMenu</code>, <code class="font-mono">MenubarTrigger</code>, <code class="font-mono">MenubarContent</code>, <code class="font-mono">MenubarItem</code>, <code class="font-mono">MenubarGroup</code>, <code class="font-mono">MenubarLabel</code>, <code class="font-mono">MenubarSeparator</code>, <code class="font-mono">MenubarShortcut</code>, <code class="font-mono">MenubarSub</code>, <code class="font-mono">MenubarSubTrigger</code>, <code class="font-mono">MenubarSubContent</code>, <code class="font-mono">MenubarCheckboxItem</code>, <code class="font-mono">MenubarRadioGroup</code>, and <code class="font-mono">MenubarRadioItem</code>. <code class="font-mono">data-checked="true"</code> seeds an initially checked/selected item.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 text-slate-600 dark:text-slate-400" colspan="4">Compose <code class="font-mono">MenubarMenu</code>, <code class="font-mono">MenubarTrigger</code>, <code class="font-mono">MenubarContent</code>, <code class="font-mono">MenubarItem</code>, <code class="font-mono">MenubarGroup</code>, <code class="font-mono">MenubarLabel</code>, <code class="font-mono">MenubarSeparator</code>, <code class="font-mono">MenubarShortcut</code>, <code class="font-mono">MenubarSub</code>, <code class="font-mono">MenubarSubTrigger</code>, <code class="font-mono">MenubarSubContent</code>, <code class="font-mono">MenubarCheckboxItem</code>, <code class="font-mono">MenubarRadioGroup</code>, and <code class="font-mono">MenubarRadioItem</code>. <code class="font-mono">data-checked="true"</code> seeds an initially checked/selected item.</td></tr>
+</DocsApiTable>
 
         <DocsPager prevHref="/components/label" prevLabel="Label" nextHref="/components/native-select" nextLabel="NativeSelect" />
     </div>

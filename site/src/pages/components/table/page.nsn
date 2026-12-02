@@ -134,7 +134,9 @@
         
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">Table</code> wraps the table in a full-width layout. <code class="font-mono">TableHeader</code>, <code class="font-mono">TableBody</code>, <code class="font-mono">TableFooter</code>, <code class="font-mono">TableRow</code>, <code class="font-mono">TableHead</code>, <code class="font-mono">TableCell</code>, and <code class="font-mono">TableCaption</code> provide the semantic structure and reusable styles.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 text-slate-600 dark:text-slate-400" colspan="4"><code class="font-mono">Table</code> wraps the table in a full-width layout. <code class="font-mono">TableHeader</code>, <code class="font-mono">TableBody</code>, <code class="font-mono">TableFooter</code>, <code class="font-mono">TableRow</code>, <code class="font-mono">TableHead</code>, <code class="font-mono">TableCell</code>, and <code class="font-mono">TableCaption</code> provide the semantic structure and reusable styles.</td></tr>
+</DocsApiTable>
 <ul class="mt-2 space-y-2 pl-5 text-sm leading-6 text-slate-600 dark:text-slate-400">
   <li><code class="font-mono">TableHeader</code>: Defines the header section of the table.</li>
   <li><code class="font-mono">TableBody</code>: Contains the body content of the table.</li>

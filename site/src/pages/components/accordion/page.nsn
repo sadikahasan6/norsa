@@ -68,7 +68,14 @@
         
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Each item's header gains an accessible chevron and an animated panel. <code class="font-mono">data-open="true"</code> seeds an initially expanded item. <code class="font-mono">type="multiple"</code> allows several open sections; <code class="font-mono">collapsible="false"</code> prevents closing the final open section in single mode.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">type</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"single" | "multiple"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"single"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Single opens one section at a time; multiple allows several open.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">collapsible</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"true"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">In single mode, allow closing the last open section.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">data-open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Seed an initially expanded item (on AccordionItem).</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">AccordionItem</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">sub-component</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A single collapsible section.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">AccordionTrigger</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">sub-component</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The clickable header (button).</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">AccordionContent</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">sub-component</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The collapsible panel.</td></tr>
+</DocsApiTable>
 
         <DocsPager prevHref="" prevLabel="" nextHref="/components/alert" nextLabel="Alert" />
     </div>

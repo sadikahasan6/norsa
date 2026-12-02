@@ -107,8 +107,10 @@
         
         
         <DocsHeading id="api" title="API Reference" />
-<p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">This component has no props. Each child toast is an element with <code class="font-mono">data-sonner-toast</code>, an optional <code class="font-mono">data-duration</code> in milliseconds, and a <code class="font-mono">data-sonner-close</code> button; toasts slide in, close from that button and dismiss themselves when they have a duration.</p>
-<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400"><code class="font-mono">window.norsaToast(&#123; title, description, duration &#125;)</code> appends a toast to the region from a page script and returns its element.</p>
+<DocsApiTable>
+<tr><td class="px-4 py-3 text-slate-600 dark:text-slate-400" colspan="4">This component has no props. Each child toast is an element with <code class="font-mono">data-sonner-toast</code>, an optional <code class="font-mono">data-duration</code> in milliseconds, and a <code class="font-mono">data-sonner-close</code> button; toasts slide in, close from that button and dismiss themselves when they have a duration.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">window.norsaToast</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">function</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Appends a toast to the region from a page script and returns its element: <code class="font-mono">window.norsaToast(&#123; title, description, duration &#125;)</code>.</td></tr>
+</DocsApiTable>
 
         <DocsPager prevHref="/components/slider" prevLabel="Slider" nextHref="/components/spinner" nextLabel="Spinner" />
     </div>
