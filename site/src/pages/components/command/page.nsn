@@ -417,6 +417,10 @@
                             <CommandItem><IconBell class="size-4" /><span>Notifications</span></CommandItem>
                             <CommandItem><IconHelp class="size-4" /><span>Help &amp; Support</span></CommandItem>
                         </CommandGroup>
+                        <CommandSeparator />
+                        <CommandGroup heading="Tools">
+                            <CommandItem><IconCalculator class="size-4" /><span>Calculator</span><CommandShortcut>⌘K</CommandShortcut></CommandItem>
+                        </CommandGroup>
                     </CommandList>
                 </CommandDialog>
             </div>
@@ -458,6 +462,10 @@
       &lt;CommandItem&gt;&lt;span&gt;Settings&lt;/span&gt;&lt;CommandShortcut&gt;&#8984;S&lt;/CommandShortcut&gt;&lt;/CommandItem&gt;
       &lt;CommandItem&gt;&lt;span&gt;Notifications&lt;/span&gt;&lt;/CommandItem&gt;
       &lt;CommandItem&gt;&lt;span&gt;Help &amp;amp; Support&lt;/span&gt;&lt;/CommandItem&gt;
+    &lt;/CommandGroup&gt;
+    &lt;CommandSeparator /&gt;
+    &lt;CommandGroup heading="Tools"&gt;
+      &lt;CommandItem&gt;&lt;span&gt;Calculator&lt;/span&gt;&lt;CommandShortcut&gt;&#8984;K&lt;/CommandShortcut&gt;&lt;/CommandItem&gt;
     &lt;/CommandGroup&gt;
   &lt;/CommandList&gt;
 &lt;/CommandDialog&gt;</code></pre>
