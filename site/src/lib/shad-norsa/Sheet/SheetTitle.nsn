@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("text-lg font-semibold text-slate-900 dark:text-slate-50");
+</norsa:script>
+
+<h2 data-sheet-title class="{className}">
+	<slot />
+</h2>

@@ -280,6 +280,16 @@ tar -C /tmp/norsa-lib -czf asset/lib.tar.gz lib
 
 The next `zig build` embeds the updated archive.
 
+The preferred workflow is to edit components in `site/src/lib/shad-norsa/` (the
+single source of truth) and run:
+
+```sh
+zig build sync-lib
+```
+
+which propagates them to `test/src/lib/shad-norsa/` and repacks
+`asset/lib.tar.gz`.
+
 ## Tests
 
 ```sh

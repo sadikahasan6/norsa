@@ -3,21 +3,38 @@
     <meta name="description" content="Displays a menu to the user, triggered by a button." />
 </norsa:head>
 
-<DocsPageHeader title="DropdownMenu" description="Displays a menu to the user, triggered by a button." />
+<DocsPageHeader title="DropdownMenu" description="Displays a menu to the user, triggered by a button." section="Components" sectionHref="/components" />
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="DropdownMenu.nsn" panel="flex min-h-[18rem] items-start justify-start" code="&lt;div class=&quot;w-full max-w-md&quot;&gt;
+        <ComponentPreview name="DropdownMenu.nsn" panel="flex min-h-[24rem] items-start justify-start" code="&lt;div class=&quot;w-full max-w-md&quot;&gt;
   &lt;DropdownMenu&gt;
     &lt;button type=&quot;button&quot; data-dropdown-menu-trigger class=&quot;inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900&quot;&gt;
       Open menu
     &lt;/button&gt;
-    &lt;div data-dropdown-menu-content role=&quot;menu&quot; class=&quot;absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950&quot;&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Profile&lt;/button&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Billing&lt;/button&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Settings&lt;/button&gt;
-      &lt;div class=&quot;my-1 h-px bg-slate-200 dark:bg-slate-800&quot;&gt;&lt;/div&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800&quot;&gt;Log out&lt;/button&gt;
+    &lt;div data-dropdown-menu-content role=&quot;menu&quot; class=&quot;absolute left-0 top-full z-50 mt-2 min-w-[12rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950&quot;&gt;
+      &lt;div class=&quot;px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400&quot;&gt;My Account&lt;/div&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;
+        &lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2&quot;&gt;&lt;/path&gt;&lt;circle cx=&quot;12&quot; cy=&quot;7&quot; r=&quot;4&quot;&gt;&lt;/circle&gt;&lt;/svg&gt;
+        Profile
+        &lt;span class=&quot;ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400&quot;&gt;⇧⌘P&lt;/span&gt;
+      &lt;/button&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;
+        &lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;rect x=&quot;2&quot; y=&quot;5&quot; width=&quot;20&quot; height=&quot;14&quot; rx=&quot;2&quot;&gt;&lt;/rect&gt;&lt;path d=&quot;M2 10h20&quot;&gt;&lt;/path&gt;&lt;/svg&gt;
+        Billing
+        &lt;span class=&quot;ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400&quot;&gt;⌘B&lt;/span&gt;
+      &lt;/button&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;
+        &lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z&quot;&gt;&lt;/path&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;3&quot;&gt;&lt;/circle&gt;&lt;/svg&gt;
+        Settings
+        &lt;span class=&quot;ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400&quot;&gt;⌘S&lt;/span&gt;
+      &lt;/button&gt;
+      &lt;Separator className=&quot;-mx-1 my-1&quot; /&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800&quot;&gt;
+        &lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4&quot;&gt;&lt;/path&gt;&lt;polyline points=&quot;16 17 21 12 16 7&quot;&gt;&lt;/polyline&gt;&lt;line x1=&quot;21&quot; y1=&quot;12&quot; x2=&quot;9&quot; y2=&quot;12&quot;&gt;&lt;/line&gt;&lt;/svg&gt;
+        Log out
+        &lt;span class=&quot;ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400&quot;&gt;⇧⌘Q&lt;/span&gt;
+      &lt;/button&gt;
     &lt;/div&gt;
   &lt;/DropdownMenu&gt;
 &lt;/div&gt;">
@@ -26,12 +43,29 @@
     <button type="button" data-dropdown-menu-trigger class="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900">
       Open menu
     </button>
-    <div data-dropdown-menu-content role="menu" class="absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
-      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Profile</button>
-      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Billing</button>
-      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">Settings</button>
-      <div class="my-1 h-px bg-slate-200 dark:bg-slate-800"></div>
-      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800">Log out</button>
+    <div data-dropdown-menu-content role="menu" class="absolute left-0 top-full z-50 mt-2 min-w-[12rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950">
+      <div class="px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">My Account</div>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+        Profile
+        <span class="ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400">⇧⌘P</span>
+      </button>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><path d="M2 10h20"></path></svg>
+        Billing
+        <span class="ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400">⌘B</span>
+      </button>
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        Settings
+        <span class="ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400">⌘S</span>
+      </button>
+      <Separator className="-mx-1 my-1" />
+      <button type="button" role="menuitem" data-dropdown-item class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800">
+        <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+        Log out
+        <span class="ml-auto text-xs tracking-widest text-slate-500 dark:text-slate-400">⇧⌘Q</span>
+      </button>
     </div>
   </DropdownMenu>
 </div>
@@ -49,18 +83,16 @@
     &lt;button type=&quot;button&quot; data-dropdown-menu-trigger class=&quot;inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900&quot;&gt;
       Open menu
     &lt;/button&gt;
-    &lt;div data-dropdown-menu-content role=&quot;menu&quot; class=&quot;absolute left-0 top-full z-50 mt-2 min-w-[10rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950&quot;&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Profile&lt;/button&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Billing&lt;/button&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Settings&lt;/button&gt;
-      &lt;div class=&quot;my-1 h-px bg-slate-200 dark:bg-slate-800&quot;&gt;&lt;/div&gt;
-      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800&quot;&gt;Log out&lt;/button&gt;
+    &lt;div data-dropdown-menu-content role=&quot;menu&quot; class=&quot;absolute left-0 top-full z-50 mt-2 min-w-[12rem] scale-95 rounded-md border border-slate-200 bg-white p-1 opacity-0 shadow-md transition-all duration-150 dark:border-slate-800 dark:bg-slate-950&quot;&gt;
+      &lt;div class=&quot;px-2 py-1.5 text-xs font-medium text-slate-500 dark:text-slate-400&quot;&gt;My Account&lt;/div&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Profile&lt;/button&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800&quot;&gt;Billing&lt;/button&gt;
+      &lt;Separator className=&quot;-mx-1 my-1&quot; /&gt;
+      &lt;button type=&quot;button&quot; role=&quot;menuitem&quot; data-dropdown-item class=&quot;flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-red-600 transition-colors hover:bg-slate-100 dark:text-red-400 dark:hover:bg-slate-800&quot;&gt;Log out&lt;/button&gt;
     &lt;/div&gt;
   &lt;/DropdownMenu&gt;
 &lt;/div&gt;" />
 
-        
-        
         <DocsHeading id="api" title="API Reference" />
 <DocsApiTable>
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the menu is visible.</td></tr>

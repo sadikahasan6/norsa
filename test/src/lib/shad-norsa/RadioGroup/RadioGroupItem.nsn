@@ -1,0 +1,30 @@
+<norsa:script>
+	onMount(() => {
+		const items = document.querySelectorAll("[data-radio-item]");
+		for (let i = 0; i < items.length; i += 1) {
+			const root = items[i];
+			if (root.dataset.radioReady === "true") continue;
+			root.dataset.radioReady = "true";
+			const input = root.querySelector("input[type='radio']");
+			if (!input) continue;
+			const name = root.getAttribute("name") || "";
+			const value = root.getAttribute("value") || "";
+			const checked = root.getAttribute("checked");
+			if (name) input.name = name;
+			if (value) input.value = value;
+			input.checked = checked === "" || checked === "true" || checked === "checked" || checked === true;
+		}
+	});
+</norsa:script>
+
+<span data-radio-item class="relative inline-flex shrink-0">
+	<input type="radio" class="peer sr-only" />
+	<span
+		class="relative flex h-4 w-4 items-center justify-center rounded-full border border-zinc-900 text-zinc-900 shadow-xs transition-colors
+		       peer-focus-visible:ring-2 peer-focus-visible:ring-zinc-950 peer-focus-visible:ring-offset-2
+		       peer-disabled:cursor-not-allowed peer-disabled:opacity-50
+		       dark:border-zinc-50 dark:text-zinc-50 dark:peer-focus-visible:ring-zinc-300
+		       after:content-[''] after:h-2 after:w-2 after:rounded-full after:bg-current after:scale-0 after:transition-transform
+		       peer-checked:after:scale-100"
+	></span>
+</span>

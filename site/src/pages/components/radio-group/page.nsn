@@ -9,7 +9,7 @@
     <div class="min-w-0">
         <ComponentPreview name="RadioGroup.nsn" code="&lt;RadioGroup&gt;
   &lt;Label class=&quot;flex items-center gap-2&quot;&gt;
-    &lt;RadioGroupItem name=&quot;plan&quot; value=&quot;default&quot; checked /&gt;
+    &lt;RadioGroupItem name=&quot;plan&quot; value=&quot;default&quot; checked=&quot;true&quot; /&gt;
     Default
   &lt;/Label&gt;
   &lt;Label class=&quot;flex items-center gap-2&quot;&gt;
@@ -23,7 +23,7 @@
 &lt;/RadioGroup&gt;">
 <RadioGroup>
   <Label class="flex items-center gap-2">
-    <RadioGroupItem name="plan" value="default" checked />
+    <RadioGroupItem name="plan" value="default" checked="true" />
     Default
   </Label>
   <Label class="flex items-center gap-2">
@@ -39,14 +39,14 @@
 
         <DocsHeading id="installation" title="Installation" />
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 56 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/RadioGroup.nsn</code>; the item is its sibling <code class="font-mono">src/lib/shad-norsa/RadioGroupItem.nsn</code>.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/RadioGroup/RadioGroup.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/shad-norsa/RadioGroup/</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">RadioGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Pair <code class="font-mono">RadioGroupItem</code> with <code class="font-mono">Label</code> so the whole row is clickable.</p>
         <DocsCodeBlock lang="norsa" code="&lt;RadioGroup&gt;
   &lt;Label class=&quot;flex items-center gap-2&quot;&gt;
-    &lt;RadioGroupItem name=&quot;plan&quot; value=&quot;default&quot; checked /&gt;
+    &lt;RadioGroupItem name=&quot;plan&quot; value=&quot;default&quot; checked=&quot;true&quot; /&gt;
     Default
   &lt;/Label&gt;
   &lt;Label class=&quot;flex items-center gap-2&quot;&gt;
@@ -61,7 +61,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">name</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Shared form field name; items in one group use the same name.</td></tr>
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Value submitted for this radio item.</td></tr>
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">checked</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">attribute</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Marks the item selected on load.</td></tr>
-<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">disabled</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">attribute</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Dims the item and blocks selection.</td></tr>
+
 </DocsApiTable>
 
         <DocsPager prevHref="/components/progress" prevLabel="Progress" nextHref="/components/resizable" nextLabel="Resizable" />

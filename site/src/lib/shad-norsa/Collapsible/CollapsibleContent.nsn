@@ -1,0 +1,7 @@
+<norsa:script>
+type className = default("mt-2 flex flex-col gap-2");
+</norsa:script>
+
+<div data-collapsible-content class="{className}">
+	<slot />
+</div>

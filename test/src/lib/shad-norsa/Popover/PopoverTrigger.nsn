@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("");
+</norsa:script>
+
+<button type="button" data-popover-trigger class="{className}">
+	<slot />
+</button>

@@ -28,7 +28,7 @@
 
 <h2 class="mt-12 text-2xl font-semibold tracking-tight">Results</h2>
 <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-    Median across three trials of a five-second measurement phase, with a one-second warmup. Measured on an Intel Core i5-3230M (4 logical CPUs) with Zig 0.17.1, axum 0.8.9, SvelteKit 3.4.1, and Django 5.2.19. Higher requests/sec and lower latencies are better. Raw per-trial data is in <code class="font-mono">benchmarks/results.json</code>.
+    Median across three trials of a five-second measurement phase, with a one-second warmup. Measured on an HP EliteBook 8470p (Intel Core i5-3230M, 4 logical CPUs) running CachyOS, with Zig 0.17.1, axum 0.8.9, SvelteKit 3.4.1, and Django 5.2.19. Higher requests/sec and lower latencies are better. Raw per-trial data is in <code class="font-mono">benchmarks/results.json</code>.
 </p>
 
 <div class="mt-6 space-y-8" data-bench="tables">

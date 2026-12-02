@@ -6,6 +6,7 @@ const baseline = "shrink-0 bg-slate-200 dark:bg-slate-800";
 		horizontal: "h-px w-full",
 	};
 	type orientation = orientations.default("horizontal");
+	type className = default("");
 </norsa:script>
 
-<div class="{baseline} {orientation}"></div>
+<div class="{baseline} {orientation} {className}"></div>

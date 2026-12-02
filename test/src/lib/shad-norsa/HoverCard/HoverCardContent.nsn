@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("z-50 w-64 rounded-md border border-slate-200 bg-white p-4 text-slate-900 shadow-md opacity-0 scale-95 transition-all duration-150 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50");
+</norsa:script>
+
+<div data-hover-card-content class="absolute {className}">
+	<slot />
+</div>

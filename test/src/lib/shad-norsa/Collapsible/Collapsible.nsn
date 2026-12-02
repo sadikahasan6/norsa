@@ -1,0 +1,90 @@
+<norsa:script>
+const baseline = "";
+
+	type open = default("false");
+
+	// The root owns the state; the children opt in by attribute:
+	//   [data-collapsible-trigger]  the control
+	//   [data-collapsible-content]  the panel that expands and collapses
+	//   [data-collapsible-chevron]  optional icon that rotates while open
+	onMount(() => {
+		const roots = document.querySelectorAll("[data-collapsible]");
+
+		for (let r = 0; r < roots.length; r += 1) {
+			const root = roots[r];
+			if (root.dataset.collapsibleReady === "true") continue;
+			root.dataset.collapsibleReady = "true";
+
+			// Only direct children belong to this root; ignore nested collapsibles.
+			const content = Array.from(root.children).find((el) => el.hasAttribute && el.hasAttribute("data-collapsible-content"));
+			if (!content) continue;
+
+			const triggers = Array.from(root.querySelectorAll("[data-collapsible-trigger]")).filter((el) => el.closest("[data-collapsible]") === root);
+			const chevrons = Array.from(root.querySelectorAll("[data-collapsible-chevron]")).filter((el) => el.closest("[data-collapsible]") === root);
+
+			content.style.overflow = "hidden";
+			content.style.transition = "height 200ms ease-out, opacity 200ms ease-out";
+
+			let timer = 0;
+
+			const settle = () => {
+				if (root.dataset.open === "true") content.style.height = "auto";
+				content.removeEventListener("transitionend", settle);
+			};
+
+			const setOpen = (next, animate) => {
+				const opening = next === true || next === "true";
+				root.dataset.open = opening ? "true" : "false";
+
+				for (let t = 0; t < triggers.length; t += 1) {
+					triggers[t].setAttribute("aria-expanded", opening ? "true" : "false");
+					triggers[t].setAttribute("data-state", opening ? "open" : "closed");
+				}
+				for (let c = 0; c < chevrons.length; c += 1) {
+					chevrons[c].style.transform = opening ? "rotate(180deg)" : "rotate(0deg)";
+				}
+
+				window.clearTimeout(timer);
+
+				// Inline display: a `flex`/`grid` class on the panel beats `[hidden]`.
+				if (!animate) {
+					content.style.display = opening ? "" : "none";
+					content.style.height = opening ? "auto" : "0px";
+					content.style.opacity = opening ? "1" : "0";
+					return;
+				}
+
+				if (opening) {
+					content.style.display = "";
+					void content.offsetHeight;
+					content.style.height = `${content.scrollHeight}px`;
+					content.style.opacity = "1";
+					content.addEventListener("transitionend", settle);
+					return;
+				}
+
+				content.style.height = `${content.scrollHeight}px`;
+				content.style.opacity = "1";
+				void content.offsetHeight;
+				requestAnimationFrame(() => {
+					content.style.height = "0px";
+					content.style.opacity = "0";
+				});
+				timer = window.setTimeout(() => {
+					content.style.display = "none";
+				}, 220);
+			};
+
+			for (let t = 0; t < triggers.length; t += 1) {
+				triggers[t].addEventListener("click", () => {
+					if (triggers[t].hasAttribute("disabled")) return;
+					setOpen(root.dataset.open !== "true", true);
+				});
+			}
+
+			setOpen(open, false);
+		}
+	});
+</norsa:script>
+
+<div data-collapsible data-open="{open}" class="{baseline}"><slot /></div>

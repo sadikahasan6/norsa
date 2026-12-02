@@ -210,4 +210,11 @@ pub fn build(b: *std.Build) void {
     //
     // Lastly, the Zig build system is relatively simple and self-contained,
     // and reading its source code will allow you to master it.
+    // Sync shad-norsa components from the single source of truth (site/) to
+    // test/ and asset/lib.tar.gz. Run `zig build sync-lib` after editing
+    // components; zig build then embeds the refreshed archive.
+    const sync_lib_step = b.step("sync-lib", "Sync shad-norsa components from site/ to test/ and asset/lib.tar.gz");
+    const sync_cmd = b.addSystemCommand(&.{ "bash", "scripts/sync-lib.sh" });
+    sync_cmd.setCwd(b.path("."));
+    sync_lib_step.dependOn(&sync_cmd.step);
 }

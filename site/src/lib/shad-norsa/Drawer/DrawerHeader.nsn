@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("mb-4 grid gap-1.5");
+</norsa:script>
+
+<div data-drawer-header class="{className}">
+	<slot />
+</div>

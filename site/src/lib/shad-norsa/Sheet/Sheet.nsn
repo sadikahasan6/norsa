@@ -1,0 +1,99 @@
+<norsa:script>
+	type open = default("false");
+
+	// A side panel over a fading overlay. Triggers open it; Escape, an overlay
+	// click or any `data-sheet-close` element closes it. Side is set on SheetContent.
+	onMount(() => {
+		const sheets = document.querySelectorAll("[data-sheet]");
+
+		for (let s = 0; s < sheets.length; s += 1) {
+			const sheet = sheets[s];
+			if (sheet.dataset.sheetReady === "true") continue;
+			sheet.dataset.sheetReady = "true";
+
+			const triggers = sheet.querySelectorAll("[data-sheet-trigger]");
+			const content = sheet.querySelector("[data-sheet-content]");
+			if (!content) continue;
+
+			const overlay = document.createElement("div");
+			overlay.setAttribute("data-sheet-overlay", "");
+			overlay.className = "fixed inset-0 z-50 opacity-0 pointer-events-none transition-opacity duration-200";
+			const backdrop = document.createElement("div");
+			backdrop.setAttribute("data-sheet-backdrop", "");
+			backdrop.className = "absolute inset-0 bg-black/50";
+			overlay.appendChild(backdrop);
+			overlay.appendChild(content);
+			sheet.appendChild(overlay);
+
+			const side = () => (content.getAttribute("data-side") || "right");
+			const hidden = () => {
+				const sv = side();
+				if (sv === "left") return "-translate-x-full";
+				if (sv === "right") return "translate-x-full";
+				if (sv === "top") return "-translate-y-full";
+				return "translate-y-full";
+			};
+			const allHidden = () => ["-translate-x-full", "translate-x-full", "-translate-y-full", "translate-y-full"];
+
+			const mark = (next) => {
+				sheet.dataset.open = next ? "true" : "false";
+				content.setAttribute("data-state", next ? "open" : "closed");
+				for (let t = 0; t < triggers.length; t += 1) {
+					triggers[t].setAttribute("aria-expanded", next ? "true" : "false");
+					triggers[t].setAttribute("data-state", next ? "open" : "closed");
+				}
+			};
+
+			const show = () => {
+				overlay.classList.remove("opacity-0", "pointer-events-none");
+				overlay.classList.add("opacity-100");
+				backdrop.classList.remove("opacity-0");
+				backdrop.classList.add("opacity-100");
+				content.classList.remove(...allHidden());
+				mark(true);
+			};
+
+			const close = () => {
+				if (content.getAttribute("data-state") !== "open") return;
+				overlay.classList.remove("opacity-100");
+				overlay.classList.add("opacity-0", "pointer-events-none");
+				backdrop.classList.remove("opacity-100");
+				backdrop.classList.add("opacity-0");
+				content.classList.remove(...allHidden());
+				content.classList.add(hidden());
+				mark(false);
+			};
+
+			for (let t = 0; t < triggers.length; t += 1) {
+				triggers[t].addEventListener("click", (event) => {
+					event.stopPropagation();
+					show();
+				});
+			}
+
+			sheet.addEventListener("click", (event) => {
+				if (event.target.closest("[data-sheet-close]")) close();
+			});
+			backdrop.addEventListener("click", close);
+			document.addEventListener("keydown", (event) => {
+				if (event.key !== "Escape") return;
+				if (content.getAttribute("data-state") === "open") close();
+			});
+
+			sheet.show = show;
+			sheet.close = close;
+			if (open === "true" || open === true) {
+				content.classList.remove(...allHidden());
+				show();
+			} else {
+				content.classList.remove(...allHidden());
+				content.classList.add(hidden());
+				mark(false);
+			}
+		}
+	});
+</norsa:script>
+
+<div data-sheet data-open="{open}" class="contents" data-sheet-ready="false">
+	<slot />
+</div>

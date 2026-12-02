@@ -23,7 +23,7 @@
     &lt;/AccordionItem&gt;
   &lt;/Accordion&gt;
 &lt;/div&gt;">
-<div class="w-full max-w-sm">
+<div class="w-full max-w-md">
   <Accordion>
     <AccordionItem data-open="true">
       <AccordionTrigger>Is it accessible?</AccordionTrigger>

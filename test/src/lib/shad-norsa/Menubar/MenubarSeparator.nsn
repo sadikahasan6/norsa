@@ -1,1 +1,1 @@
-<div data-menubar-separator class="-mx-1 my-1 h-px bg-slate-200 dark:bg-slate-800"></div>
+<Separator data-menubar-separator orientation="horizontal" className="-mx-1 my-1" />

@@ -13,8 +13,10 @@
     &lt;CardDescription&gt;Deploy your new project in one click.&lt;/CardDescription&gt;
   &lt;/CardHeader&gt;
   &lt;CardContent&gt;
-    &lt;Label for=&quot;project-name&quot;&gt;Name&lt;/Label&gt;
-    &lt;Input id=&quot;project-name&quot; placeholder=&quot;My project&quot; /&gt;
+    &lt;div class=&quot;space-y-2&quot;&gt;
+      &lt;Label for=&quot;project-name&quot;&gt;Name&lt;/Label&gt;
+      &lt;Input id=&quot;project-name&quot; placeholder=&quot;My project&quot; /&gt;
+    &lt;/div&gt;
   &lt;/CardContent&gt;
   &lt;CardFooter class=&quot;justify-end gap-2&quot;&gt;
     &lt;Button variant=&quot;outline&quot; size=&quot;sm&quot;&gt;Cancel&lt;/Button&gt;

@@ -43,16 +43,34 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="ToggleGroup.nsn" panel="flex min-h-72 items-start justify-center" code="&lt;ToggleGroup&gt;
-  &lt;ToggleGroupItem value=&quot;left&quot; pressed=&quot;true&quot; size=&quot;icon&quot; aria-label=&quot;left&quot;&gt;Left icon&lt;/ToggleGroupItem&gt;
-  &lt;ToggleGroupItem value=&quot;center&quot; size=&quot;icon&quot; aria-label=&quot;center&quot;&gt;Center icon&lt;/ToggleGroupItem&gt;
-  &lt;ToggleGroupItem value=&quot;right&quot; size=&quot;icon&quot; aria-label=&quot;right&quot;&gt;Right icon&lt;/ToggleGroupItem&gt;
-&lt;/ToggleGroup&gt;
-
-&lt;ToggleGroup orientation=&quot;vertical&quot;&gt;
-  &lt;ToggleGroupItem value=&quot;top&quot;&gt;Top&lt;/ToggleGroupItem&gt;
-  &lt;ToggleGroupItem value=&quot;bottom&quot; pressed=&quot;true&quot;&gt;Bottom&lt;/ToggleGroupItem&gt;
-&lt;/ToggleGroup&gt;">
+        <ComponentPreview name="ToggleGroup.nsn" panel="flex min-h-72 items-start justify-center" code="&lt;div class=&quot;w-full max-w-md rounded-xl border border-slate-200 p-4 dark:border-slate-800&quot;&gt;
+    &lt;div class=&quot;space-y-3&quot;&gt;
+      &lt;div class=&quot;flex items-center justify-between gap-4&quot;&gt;
+        &lt;span class=&quot;text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400&quot;&gt;Align&lt;/span&gt;
+        &lt;ToggleGroup data-tg=&quot;align&quot; class=&quot;gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800&quot;&gt;
+          &lt;ToggleGroupItem value=&quot;left&quot; pressed=&quot;true&quot; size=&quot;icon&quot; aria-label=&quot;left&quot;&gt;&lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M4 6l16 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M4 12l10 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M4 18l14 0&quot;&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/ToggleGroupItem&gt;
+          &lt;ToggleGroupItem value=&quot;center&quot; size=&quot;icon&quot; aria-label=&quot;center&quot;&gt;&lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M4 6l16 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M7 12l10 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M5 18l14 0&quot;&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/ToggleGroupItem&gt;
+          &lt;ToggleGroupItem value=&quot;right&quot; size=&quot;icon&quot; aria-label=&quot;right&quot;&gt;&lt;svg class=&quot;size-4&quot; viewBox=&quot;0 0 24 24&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;2&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M4 6l16 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M10 12l10 0&quot;&gt;&lt;/path&gt;&lt;path d=&quot;M6 18l14 0&quot;&gt;&lt;/path&gt;&lt;/svg&gt;&lt;/ToggleGroupItem&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;flex items-center justify-between gap-4&quot;&gt;
+        &lt;span class=&quot;text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400&quot;&gt;Weight&lt;/span&gt;
+        &lt;ToggleGroup data-tg=&quot;weight&quot; class=&quot;gap-1 rounded-md border border-slate-200 p-1 dark:border-slate-800&quot;&gt;
+          &lt;ToggleGroupItem value=&quot;light&quot;&gt;Light&lt;/ToggleGroupItem&gt;
+          &lt;ToggleGroupItem value=&quot;regular&quot; pressed=&quot;true&quot;&gt;Regular&lt;/ToggleGroupItem&gt;
+          &lt;ToggleGroupItem value=&quot;medium&quot;&gt;Medium&lt;/ToggleGroupItem&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+      &lt;div class=&quot;flex items-center justify-between gap-4&quot;&gt;
+        &lt;span class=&quot;text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400&quot;&gt;Orientation&lt;/span&gt;
+        &lt;ToggleGroup orientation=&quot;vertical&quot; data-tg=&quot;orientation&quot; class=&quot;min-w-32 rounded-md border border-slate-200 p-1 dark:border-slate-800&quot;&gt;
+          &lt;ToggleGroupItem value=&quot;top&quot;&gt;Top&lt;/ToggleGroupItem&gt;
+          &lt;ToggleGroupItem value=&quot;bottom&quot; pressed=&quot;true&quot;&gt;Bottom&lt;/ToggleGroupItem&gt;
+        &lt;/ToggleGroup&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;p data-tg-specimen class=&quot;mt-4 rounded-lg bg-slate-50 p-4 text-left text-sm leading-6 text-slate-900 dark:bg-slate-900 dark:text-slate-50&quot;&gt;The quick brown fox jumps over the lazy dog.&lt;/p&gt;
+  &lt;/div&gt;">
 <div class="w-full max-w-md rounded-xl border border-slate-200 p-4 dark:border-slate-800">
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-4">

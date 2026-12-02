@@ -7,49 +7,40 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="Alert.nsn" code="&lt;Alert&gt;
-  &lt;AlertTitle&gt;Heads up&lt;/AlertTitle&gt;
-  &lt;AlertDescription&gt;You can add components to your app using the CLI.&lt;/AlertDescription&gt;
-&lt;/Alert&gt;
-
-&lt;Alert variant=&quot;success&quot;&gt;
-  &lt;AlertTitle&gt;Success&lt;/AlertTitle&gt;
-  &lt;AlertDescription&gt;Your changes have been saved.&lt;/AlertDescription&gt;
-&lt;/Alert&gt;
-
-&lt;Alert variant=&quot;caution&quot;&gt;
-  &lt;AlertTitle&gt;Caution&lt;/AlertTitle&gt;
-  &lt;AlertDescription&gt;This will change how your project builds.&lt;/AlertDescription&gt;
-&lt;/Alert&gt;
-
-&lt;Alert variant=&quot;destructive&quot;&gt;
-  &lt;AlertTitle&gt;Destructive&lt;/AlertTitle&gt;
-  &lt;AlertDescription&gt;This action cannot be undone.&lt;/AlertDescription&gt;
-&lt;/Alert&gt;">
+        <ComponentPreview name="Alert.nsn" code="&lt;div class=&quot;flex flex-col gap-3&quot;&gt;
+  &lt;Alert&gt;
+    &lt;AlertTitle&gt;Heads up&lt;/AlertTitle&gt;
+    &lt;AlertDescription&gt;You can add components to your app using the CLI.&lt;/AlertDescription&gt;
+  &lt;/Alert&gt;
+  &lt;Alert variant=&quot;success&quot;&gt;
+    &lt;AlertTitle&gt;Success&lt;/AlertTitle&gt;
+    &lt;AlertDescription&gt;Your changes have been saved.&lt;/AlertDescription&gt;
+  &lt;/Alert&gt;
+  &lt;Alert variant=&quot;caution&quot;&gt;
+    &lt;AlertTitle&gt;Caution&lt;/AlertTitle&gt;
+    &lt;AlertDescription&gt;This will change how your project builds.&lt;/AlertDescription&gt;
+  &lt;/Alert&gt;
+  &lt;Alert variant=&quot;destructive&quot;&gt;
+    &lt;AlertTitle&gt;Destructive&lt;/AlertTitle&gt;
+    &lt;AlertDescription&gt;This action cannot be undone.&lt;/AlertDescription&gt;
+  &lt;/Alert&gt;
+&lt;/div&gt;">
 <div class="flex flex-col gap-3">
   <Alert>
-    <div class="flex items-start gap-3">
-      <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0"></path><path d="M12 9h.01"></path><path d="M11 12h1v4h1"></path></svg>
-      <div><AlertTitle>Heads up</AlertTitle><AlertDescription>You can add components to your app using the CLI.</AlertDescription></div>
-    </div>
+    <AlertTitle>Heads up</AlertTitle>
+    <AlertDescription>You can add components to your app using the CLI.</AlertDescription>
   </Alert>
   <Alert variant="success">
-    <div class="flex items-start gap-3">
-      <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"></path><path d="M9 12l2 2l4 -4"></path></svg>
-      <div><AlertTitle>Success</AlertTitle><AlertDescription>Your changes have been saved.</AlertDescription></div>
-    </div>
+    <AlertTitle>Success</AlertTitle>
+    <AlertDescription>Your changes have been saved.</AlertDescription>
   </Alert>
   <Alert variant="caution">
-    <div class="flex items-start gap-3">
-      <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"></path><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"></path><path d="M12 16h.01"></path></svg>
-      <div><AlertTitle>Caution</AlertTitle><AlertDescription>This will change how your project builds.</AlertDescription></div>
-    </div>
+    <AlertTitle>Caution</AlertTitle>
+    <AlertDescription>This will change how your project builds.</AlertDescription>
   </Alert>
   <Alert variant="destructive">
-    <div class="flex items-start gap-3">
-      <svg class="mt-0.5 size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4"></path><path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0"></path><path d="M12 16h.01"></path></svg>
-      <div><AlertTitle>Destructive</AlertTitle><AlertDescription>This action cannot be undone.</AlertDescription></div>
-    </div>
+    <AlertTitle>Destructive</AlertTitle>
+    <AlertDescription>This action cannot be undone.</AlertDescription>
   </Alert>
 </div>
 </ComponentPreview>

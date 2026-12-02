@@ -10,8 +10,8 @@ follows Norsa's rules strictly:
   folder of the same name — `Accordion/Accordion.nsn` next to `AccordionItem.nsn`,
   `AccordionTrigger.nsn` and `AccordionContent.nsn` — so the top level holds one
   file per standalone component and one folder per compound one (56 components,
-  125 files). Compound families: Accordion, Alert, AlertDialog, Breadcrumb, Card,
-Carousel, Command, InputOTP, Menubar, NavigationMenu, Table, Tabs, ToggleGroup,
+  125 files). Compound families: Accordion, Alert, AlertDialog, Breadcrumb, Card, Carousel,
+Command, InputOTP, Menubar, NavigationMenu, Select, Table, Tabs, ToggleGroup,
 Tooltip.
 - Props are declared with Norsa's `type name = default("default")` syntax and
   referenced as `{name}` in markup.
@@ -72,7 +72,7 @@ Calendar, Chart, Checkbox, Collapsible, ContextMenu, DatePicker,
 Dialog, Drawer, DropdownMenu, Empty, Field, Form, HoverCard, Input,
 InputGroup, Item, Kbd, Label, NativeSelect,
 Pagination, Popover, Progress, RadioGroup, RadioGroupItem, Resizable,
-ScrollArea, Select, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
+ScrollArea, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
 Spinner, Switch, Textarea, Toggle
 
 ## Conventions

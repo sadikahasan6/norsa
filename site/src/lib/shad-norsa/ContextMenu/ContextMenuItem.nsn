@@ -1,0 +1,12 @@
+<norsa:script>
+	type className = default("flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-800");
+	type inset = default("false");
+</norsa:script>
+
+<button
+	type="button"
+	data-context-menu-item
+	class="{className}"
+>
+	<slot />
+</button>

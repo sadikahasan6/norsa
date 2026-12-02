@@ -1,0 +1,79 @@
+<norsa:script>
+	type open = default("false");
+
+	// A bottom sheet: slides up from the edge, closes on Escape, the overlay
+	// or any `data-drawer-close` element. Triggers open it.
+	onMount(() => {
+		const drawers = document.querySelectorAll("[data-drawer]");
+
+		for (let d = 0; d < drawers.length; d += 1) {
+			const drawer = drawers[d];
+			if (drawer.dataset.drawerReady === "true") continue;
+			drawer.dataset.drawerReady = "true";
+
+			const triggers = drawer.querySelectorAll("[data-drawer-trigger]");
+			const content = drawer.querySelector("[data-drawer-content]");
+			if (!content) continue;
+
+			const overlay = document.createElement("div");
+			overlay.setAttribute("data-drawer-overlay", "");
+			overlay.className = "fixed inset-0 z-50 opacity-0 pointer-events-none transition-opacity duration-200";
+			const backdrop = document.createElement("div");
+			backdrop.className = "absolute inset-0 bg-black/50";
+			overlay.appendChild(backdrop);
+			overlay.appendChild(content);
+			drawer.appendChild(overlay);
+
+			const setOpen = (next) => {
+				if (!next) {
+					if (overlay.classList.contains("pointer-events-none")) return;
+					overlay.classList.remove("opacity-100");
+					overlay.classList.add("opacity-0", "pointer-events-none");
+					backdrop.classList.remove("opacity-100");
+					backdrop.classList.add("opacity-0");
+					content.classList.add("translate-y-full");
+					return;
+				}
+
+				overlay.classList.remove("opacity-0", "pointer-events-none");
+				overlay.classList.add("opacity-100");
+				backdrop.classList.remove("opacity-0");
+				backdrop.classList.add("opacity-100");
+				content.classList.remove("translate-y-full");
+			};
+
+			for (let t = 0; t < triggers.length; t += 1) {
+				triggers[t].addEventListener("click", (event) => {
+					event.stopPropagation();
+					setOpen(true);
+				});
+			}
+
+			drawer.addEventListener("click", (event) => {
+				if (event.target.closest("[data-drawer-close]")) {
+					event.preventDefault();
+					setOpen(false);
+					return;
+				}
+				if (event.target.closest("[data-drawer-content]")) return;
+				setOpen(false);
+			});
+			backdrop.addEventListener("click", () => setOpen(false));
+
+			drawer.setOpen = (next) => setOpen(next === undefined ? overlay.classList.contains("pointer-events-none") : next);
+			if (drawer.getAttribute("data-open") === "true") setOpen(true);
+			else setOpen(false);
+		}
+
+		document.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape") return;
+			const drawer = document.querySelector("[data-drawer]");
+			const overlay = drawer && drawer.querySelector("[data-drawer-overlay]");
+			if (overlay && !overlay.classList.contains("pointer-events-none")) drawer.setOpen(false);
+		});
+	});
+</norsa:script>
+
+<div data-drawer data-open="{open}" class="contents" data-drawer-ready="false">
+	<slot />
+</div>

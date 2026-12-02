@@ -1,0 +1,63 @@
+<norsa:script>
+	type open = default("false");
+	type className = default("relative inline-block");
+
+	// A right-click surface: the panel is positioned at the pointer, then
+	// closed by Escape, an outside click or choosing an item.
+	onMount(() => {
+		const menus = document.querySelectorAll("[data-context-menu]");
+
+		for (let m = 0; m < menus.length; m += 1) {
+			const menu = menus[m];
+			if (menu.dataset.contextMenuReady === "true") continue;
+			menu.dataset.contextMenuReady = "true";
+
+			const trigger = menu.querySelector("[data-context-menu-trigger]") || menu;
+			const content = menu.querySelector("[data-context-menu-content]");
+			if (!content) continue;
+
+			const close = () => {
+				if (document.activeElement && content.contains(document.activeElement)) document.activeElement.blur();
+				content.classList.add("hidden");
+				content.setAttribute("aria-hidden", "true");
+			};
+
+			const show = (x, y) => {
+				content.style.position = "fixed";
+				content.classList.remove("hidden");
+				content.style.left = "0px";
+				content.style.top = "0px";
+				content.setAttribute("aria-hidden", "false");
+				content.getBoundingClientRect();
+				const maxX = Math.max(window.innerWidth - content.offsetWidth - 8, 8);
+				const maxY = Math.max(window.innerHeight - content.offsetHeight - 8, 8);
+				content.style.left = `${Math.min(Math.max(x, 8), maxX)}px`;
+				content.style.top = `${Math.min(Math.max(y, 8), maxY)}px`;
+				requestAnimationFrame(() => content.classList.remove("opacity-0", "scale-95"));
+			};
+
+			trigger.addEventListener("contextmenu", (event) => {
+				event.preventDefault();
+				show(event.clientX, event.clientY);
+			});
+
+			content.addEventListener("click", (event) => {
+				if (event.target.closest("[data-context-menu-item]")) close();
+			});
+
+			document.addEventListener("click", (event) => {
+				if (!content.contains(event.target)) close();
+			});
+			document.addEventListener("keydown", (event) => {
+				if (event.key === "Escape") close();
+			});
+
+			close();
+			if (open === "true") show(16, 16);
+		}
+	});
+</norsa:script>
+
+<div data-context-menu class="{className}">
+	<slot />
+</div>

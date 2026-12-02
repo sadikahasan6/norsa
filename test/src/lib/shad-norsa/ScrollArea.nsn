@@ -1,8 +1,10 @@
 <norsa:script>
 const baseline = "relative overflow-auto";
 
+	type className = default("");
+	type orientation = default("vertical");
 </norsa:script>
 
-<div class="{baseline}">
+<div data-scroll-area data-orientation="{orientation}" class="{baseline} {className}">
 	<slot />
 </div>

@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("text-lg font-semibold");
+</norsa:script>
+
+<h2 data-drawer-title class="{className}">
+	<slot />
+</h2>

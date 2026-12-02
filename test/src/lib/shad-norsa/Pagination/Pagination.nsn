@@ -1,0 +1,7 @@
+<norsa:script>
+	type className = default("mx-auto flex w-full justify-center");
+</norsa:script>
+
+<nav class="{className}" aria-label="Pagination">
+	<slot />
+</nav>
