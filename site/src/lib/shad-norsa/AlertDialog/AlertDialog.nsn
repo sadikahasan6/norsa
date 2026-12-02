@@ -9,31 +9,43 @@
 		const setOpen = (dialog, next, animate) => {
 			const overlay = dialog.querySelector("[data-alert-dialog-overlay]");
 			const panel = dialog.querySelector("[data-alert-dialog-panel]");
+			if (next) {
+				dialog.norsaReturnFocus = document.activeElement;
+			} else {
+				// Move focus out before hiding so no descendant keeps focus.
+				const active = dialog.norsaReturnFocus;
+				if (active && active !== document.body && typeof active.focus === "function") {
+					active.focus();
+				} else if (document.activeElement && dialog.contains(document.activeElement)) {
+					document.activeElement.blur();
+				}
+			}
 			// `display` is inline because the `flex` class beats the `[hidden]`
 			// attribute, which would leave an invisible overlay over the page.
 			dialog.style.display = next ? "flex" : "none";
 			dialog.setAttribute("aria-hidden", next ? "false" : "true");
 
-			if (!animate) {
+			const paint = () => {
 				if (overlay) overlay.classList.toggle("opacity-0", !next);
 				if (overlay) overlay.classList.toggle("opacity-100", next);
 				if (panel) panel.classList.toggle("opacity-0", !next);
 				if (panel) panel.classList.toggle("scale-95", !next);
-				return;
+			};
+
+			if (!animate) {
+				paint();
+			} else {
+				// Commit the starting state so the transition has something to move from.
+				void dialog.offsetWidth;
+				requestAnimationFrame(paint);
 			}
 
-			// Commit the starting state so the transition has something to move from.
-			void dialog.offsetWidth;
-			requestAnimationFrame(() => {
-				if (overlay) {
-					overlay.classList.toggle("opacity-0", !next);
-					overlay.classList.toggle("opacity-100", next);
-				}
-				if (panel) {
-					panel.classList.toggle("opacity-0", !next);
-					panel.classList.toggle("scale-95", !next);
-				}
-			});
+			if (next) {
+				const target = panel ? panel.querySelector("[data-alert-dialog-close]") : null;
+				if (target) requestAnimationFrame(() => target.focus());
+			} else {
+				// Focus already restored above before hiding.
+			}
 		};
 
 		for (let d = 0; d < dialogs.length; d += 1) {
@@ -41,8 +53,10 @@
 			if (dialog.dataset.alertDialogReady === "true") continue;
 			dialog.dataset.alertDialogReady = "true";
 
+			if (dialog.getAttribute("data-open") === "true") setOpen(dialog, true, false);
+
 			dialog.addEventListener("click", (event) => {
-				if (event.target.closest("[data-alert-dialog-close]")) {
+					if (event.target.closest("[data-alert-dialog-close]")) {
 					event.preventDefault();
 					setOpen(dialog, false, true);
 					return;
@@ -57,11 +71,6 @@
 			if (!dialog) return null;
 			const open = dialog.style.display !== "none";
 			setOpen(dialog, next === undefined ? !open : next, true);
-			if (dialog.style.display !== "none") {
-				const panel = dialog.querySelector("[data-alert-dialog-panel]");
-				const target = panel ? panel.querySelector("[data-alert-dialog-close]") : null;
-				if (target) target.focus();
-			}
 			return dialog;
 		};
 
@@ -75,6 +84,7 @@
 
 <div
 	data-alert-dialog
+	data-open="{open}"
 	role="dialog"
 	aria-modal="true"
 	aria-hidden="true"
