@@ -1205,9 +1205,10 @@ fn initializeProject(init: std.process.Init) !void {
     // project can uncomment the Postgres block instead and switch engines.
     _ = sqlite_env;
 
-    std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
+    std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}.gitignore\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
         build_options.version,
         if (env_created) "created " else "kept existing ",
+        if (gitignore_created) "created " else "kept existing ",
         if (favicon_created) "created " else "kept existing ",
         if (index_created) "created " else "kept existing ",
         if (stylesheet_created) "created " else "kept existing ",
