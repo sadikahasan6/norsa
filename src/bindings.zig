@@ -315,6 +315,8 @@ pub const runtime_js =
     \\const request = new XMLHttpRequest();
     \\request.open('POST', '/_norsa/query', false);
     \\request.setRequestHeader('content-type', 'application/json');
+    \\const csrfMatch = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+    \\if (csrfMatch) request.setRequestHeader('x-csrf-token', decodeURIComponent(csrfMatch[1]));
     \\request.send(JSON.stringify({ sql, params: params || [] }));
     \\if (request.status < 200 || request.status >= 400)
     \\throw new Error('database query failed (' + request.status + '): ' + request.responseText);

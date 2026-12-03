@@ -13,7 +13,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-STACKS = ["norsa", "axum", "ziex", "sveltekit", "django", "zig-native"]
+STACKS = ["norsa", "axum", "ziex", "sveltekit", "django", "zig-native", "laravel", "rust"]
 LABELS = {
     "norsa": "Norsa (production)",
     "axum": "Axum (Rust)",
@@ -21,6 +21,8 @@ LABELS = {
     "sveltekit": "SvelteKit (Bun)",
     "django": "Django (gunicorn)",
     "zig-native": "Native Zig",
+    "laravel": "Laravel (PHP)",
+    "rust": "Rust (axum)",
 }
 ENDPOINTS = [
     ("root", "GET /"),
@@ -97,6 +99,8 @@ def environment(bench: Path) -> dict:
             "sveltekit": "cd benchmarks/apps/sveltekit && bun install --frozen-lockfile && bun run --bun build && BUN_ENV=production PORT=9102 bun ./build",
             "django": "cd benchmarks/apps/django && uv venv --python 3.14 .venv && uv pip install --python .venv/bin/python -r requirements.txt && .venv/bin/gunicorn --bind 127.0.0.1:9103 --workers 2 --threads 4 bench.wsgi:application",
             "zig-native": "cd benchmarks/apps/zig-native && zig build-exe main.zig -O ReleaseFast -femit-bin=zig-native-server && ./zig-native-server --port 9104",
+            "laravel": "cd benchmarks/apps/laravel && php -S 127.0.0.1:9106 server.php",
+            "rust": "cd benchmarks/apps/rust && cargo build --release && ./target/release/norsa-bench-rust 9107",
         },
     }
 

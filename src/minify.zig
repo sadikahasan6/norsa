@@ -189,8 +189,8 @@ fn isIdChar(c: u8) bool {
 /// division: they end in a value position without producing one.
 fn expectsValue(word: []const u8) bool {
     const list = [_][]const u8{
-        "return", "typeof", "instanceof", "in", "of",       "new",
-        "delete", "void",   "do",          "else", "case",   "throw",
+        "return", "typeof", "instanceof", "in",   "of",   "new",
+        "delete", "void",   "do",         "else", "case", "throw",
         "yield",  "await",
     };
     for (list) |keyword| {
@@ -479,7 +479,7 @@ pub fn html(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
             const minified = try if (eqlCi(tag.name, "script")) js(allocator, body) else css(allocator, body);
             defer allocator.free(minified);
             try out.appendSlice(allocator, minified);
-            try out.appendSlice(allocator, src[at .. @min(at + close.len, src.len)]);
+            try out.appendSlice(allocator, src[at..@min(at + close.len, src.len)]);
             i = @min(at + close.len, src.len);
             continue;
         }
@@ -564,13 +564,13 @@ fn appendText(allocator: std.mem.Allocator, out: *std.ArrayList(u8), text: []con
 
 fn isBlock(name: []const u8) bool {
     const list = [_][]const u8{
-        "html",      "head",   "body",   "div",       "p",        "h1",
-        "h2",        "h3",     "h4",     "h5",        "h6",       "ul",
-        "ol",        "li",     "dl",     "dt",        "dd",       "section",
-        "article",   "aside",  "header", "footer",    "nav",      "main",
-        "figure",    "figcaption", "table", "thead",  "tbody",    "tfoot",
-        "tr",        "th",     "td",     "form",      "fieldset", "blockquote",
-        "pre",       "hr",     "address", "details",  "summary",  "caption",
+        "html",     "head",       "body",    "div",     "p",        "h1",
+        "h2",       "h3",         "h4",      "h5",      "h6",       "ul",
+        "ol",       "li",         "dl",      "dt",      "dd",       "section",
+        "article",  "aside",      "header",  "footer",  "nav",      "main",
+        "figure",   "figcaption", "table",   "thead",   "tbody",    "tfoot",
+        "tr",       "th",         "td",      "form",    "fieldset", "blockquote",
+        "pre",      "hr",         "address", "details", "summary",  "caption",
         "colgroup",
     };
     for (list) |block| {

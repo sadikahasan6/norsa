@@ -92,7 +92,8 @@
             {/if}
 
             {#if mode === 'signup'}
-            <form method="POST" action="/_norsa/auth/signup" class="space-y-4">
+            <form method="POST" action="/_norsa/auth/signup" class="space-y-4" onsubmit="var f=this; var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=f.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);} var pic=f.querySelector('#signup-picture'); var hid=f.querySelector('input[name=_picture]'); if(pic && pic.files && pic.files[0] && hid){ var r=new FileReader(); r.onload=function(){ hid.value=r.result; f.submit(); }; r.readAsDataURL(pic.files[0]); return false; }">
+                <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="name" class="text-sm font-medium">Full name</label>
                     <input
@@ -117,6 +118,16 @@
                     />
                 </div>
                 <div class="space-y-1.5">
+                    <label for="signup-picture" class="text-sm font-medium">Profile picture (optional)</label>
+                    <input
+                        id="signup-picture"
+                        type="file"
+                        accept="image/*"
+                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium dark:border-slate-800 dark:file:bg-slate-800"
+                    />
+                </div>
+                <input type="hidden" name="_picture" value="" />
+                <div class="space-y-1.5">
                     <label for="signup-password" class="text-sm font-medium">Password</label>
                     <input
                         id="signup-password"
@@ -134,7 +145,8 @@
                 </button>
             </form>
             {:else}
-            <form method="POST" action="/_norsa/auth/signin" class="space-y-4">
+            <form method="POST" action="/_norsa/auth/signin" class="space-y-4" onsubmit="var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=this.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);}">
+                <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="signin-username" class="text-sm font-medium">Username</label>
                     <input

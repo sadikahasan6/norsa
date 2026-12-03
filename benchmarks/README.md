@@ -1,7 +1,7 @@
 # Benchmark harness
 
 Reproducible, localhost-only comparison of **production Norsa** against Axum, Ziex,
-SvelteKit on Bun, Django and native Zig. All six servers return **the exact same response bytes** for each
+SvelteKit on Bun, Django, Laravel, Rust and native Zig. All eight servers return **the exact same response bytes** for each
 task, so the numbers measure the stack rather than payload size.
 
 ## Layout
@@ -22,6 +22,8 @@ benchmarks/
     ziex/            Ziex 0.1.0 API routes, ReleaseFast build
     sveltekit/       SvelteKit 3 + adapter-bun, production build
     django/          Django 5.2 behind gunicorn (2 workers x 4 threads)
+    laravel/         Laravel (PHP) returning the canonical fixtures (optional)
+    rust/            Rust (actix-web) returning the canonical fixtures (optional)
     zig-native/      std.http.Server, one thread per connection, ReleaseFast
 ```
 

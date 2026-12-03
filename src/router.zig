@@ -356,7 +356,7 @@ fn withPageStateAlloc(allocator: std.mem.Allocator, status: std.http.Status, err
     return std.fmt.allocPrint(
         allocator,
         "<norsa:script>const page = {{ status: {d}, error: {s}, url: {s}, query: {s} }};</norsa:script>\n{s}",
-        .{ @intFromEnum(status), error_value, url_literal.items, query_literal.items, source },
+        .{ @backingInt(status), error_value, url_literal.items, query_literal.items, source },
     );
 }
 
@@ -421,7 +421,7 @@ fn parseFormFields(allocator: std.mem.Allocator, segments: std.mem.SplitIterator
     while (it.next()) |segment| {
         const eq = std.mem.indexOfScalar(u8, segment, '=');
         const key = if (eq) |e| segment[0..e] else segment;
-        const value = if (eq) |e| segment[e + 1..] else "";
+        const value = if (eq) |e| segment[e + 1 ..] else "";
         try fields.append(allocator, .{
             .key = try urlDecodeAlloc(allocator, key),
             .value = try urlDecodeAlloc(allocator, value),
@@ -436,7 +436,7 @@ pub fn parseFormAction(request_target: []const u8) ?[]const u8 {
     var parts = std.mem.splitScalar(u8, request_target[qi + 1 ..], '&');
     const first = parts.next() orelse return null;
     if (first.len == 0 or first[0] != '/') return null;
-    return first[1 .. ];
+    return first[1..];
 }
 
 /// Prepends `__n_formAction` and `__n_formData` state blocks to `source` so the
@@ -465,7 +465,8 @@ fn injectFormStateAlloc(
     }
     try fields_lit.appendSlice(allocator, " }");
 
-    return std.fmt.allocPrint(allocator,
+    return std.fmt.allocPrint(
+        allocator,
         "<norsa:script>const __n_formAction = {s};</norsa:script>\n<norsa:script>const __n_formData = {s};</norsa:script>\n{s}",
         .{ action_lit.items, fields_lit.items, source },
     );
@@ -502,27 +503,27 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
                 page_source_path = try allocator.dupe(u8, path);
                 real_page = true;
             }
-        if (page == null) {
-            if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
-                defer allocator.free(dynamic_route.page_path);
-                const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
-                    error.FileNotFound => null,
-                    else => return err,
-                };
-                if (dynamic_page) |source| {
-                    defer allocator.free(source);
-                    const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
-                    defer allocator.free(page_with_outlet);
-                    page = try std.fmt.allocPrint(
-                        allocator,
-                        "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
-                        .{ dynamic_route.slug, page_with_outlet },
-                    );
-                    page_source_path = try allocator.dupe(u8, dynamic_route.page_path);
-                    real_page = true;
+            if (page == null) {
+                if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
+                    defer allocator.free(dynamic_route.page_path);
+                    const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+                        error.FileNotFound => null,
+                        else => return err,
+                    };
+                    if (dynamic_page) |source| {
+                        defer allocator.free(source);
+                        const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
+                        defer allocator.free(page_with_outlet);
+                        page = try std.fmt.allocPrint(
+                            allocator,
+                            "<norsa:script>const slug = \"{s}\";</norsa:script>\n{s}",
+                            .{ dynamic_route.slug, page_with_outlet },
+                        );
+                        page_source_path = try allocator.dupe(u8, dynamic_route.page_path);
+                        real_page = true;
+                    }
                 }
             }
-        }
         }
     }
 

@@ -171,7 +171,8 @@ old behaviour.
 ## Database
 
 `query(sql, params)` inside `<norsa:script>` runs against the database configured in
-`.env`. PostgreSQL is the default engine:
+`.env`. Supported database engines: PostgreSQL (the default) and SQLite.
+PostgreSQL is the default engine:
 
 ```sh
 DB_ENGINE=postgres
@@ -180,7 +181,15 @@ DB_PORT=5432
 DB_DATABASE=myapp
 DB_USERNAME=postgres
 DB_PASSWORD=
+DB_SSLMODE=require
 ```
+
+Postgres connections use TLS by default (`require`). `verify-full` also checks
+the server certificate against the system CA bundle, or `DB_SSLROOTCERT`; `disable`
+is plain TCP and only for a trusted local socket (a local server with `ssl = off`
+needs it). The password is checked with
+SCRAM-SHA-256, and `$1` parameters are bound by the protocol rather than
+interpolated into the SQL text, so a value can never change the statement.
 
 SQLite uses a single file and needs no server:
 

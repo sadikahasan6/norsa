@@ -91,7 +91,7 @@ pub const PageHeader = struct {
         const offset = headerOffset(pageNumber);
         std.debug.assert(offset + headerSize(self.pageType) <= page.len);
         std.debug.assert(self.pageType == .interiorTable or self.pageType == .interiorIndex or self.rightChild == null);
-        page[offset] = @intFromEnum(self.pageType);
+        page[offset] = @backingInt(self.pageType);
         page[offset + 1] = @truncate(self.firstFreeblock >> 8);
         page[offset + 2] = @truncate(self.firstFreeblock);
         page[offset + 3] = @truncate(self.cellCount >> 8);

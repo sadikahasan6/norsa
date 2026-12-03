@@ -92,7 +92,8 @@
             {/if}
 
             {#if mode === 'signup'}
-            <form method="POST" action="/_norsa/auth/signup" class="space-y-4">
+            <form method="POST" action="/_norsa/auth/signup" class="space-y-4" onsubmit="var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=this.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);}">
+                <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="name" class="text-sm font-medium">Full name</label>
                     <input
@@ -134,7 +135,8 @@
                 </button>
             </form>
             {:else}
-            <form method="POST" action="/_norsa/auth/signin" class="space-y-4">
+            <form method="POST" action="/_norsa/auth/signin" class="space-y-4" onsubmit="var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=this.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);}">
+                <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="signin-username" class="text-sm font-medium">Username</label>
                     <input

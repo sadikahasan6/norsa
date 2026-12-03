@@ -262,8 +262,8 @@ const PosixRaw = struct {
     raw: std.posix.termios,
     entered: bool = false,
 
-    const min_index = @intFromEnum(std.posix.V.MIN);
-    const time_index = @intFromEnum(std.posix.V.TIME);
+    const min_index = @backingInt(std.posix.V.MIN);
+    const time_index = @backingInt(std.posix.V.TIME);
 
     fn enter() error{NotATerminal}!PosixRaw {
         const fd = std.posix.STDIN_FILENO;

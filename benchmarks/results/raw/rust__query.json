@@ -1,0 +1,53 @@
+{
+  "label": "rust",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 1739,
+      "errors": 0,
+      "elapsed_seconds": 5.245648,
+      "throughput_rps": 331.5,
+      "p50_ms": 5.39,
+      "p95_ms": 126.547,
+      "p99_ms": 308.741,
+      "min_ms": 0.211,
+      "max_ms": 580.602,
+      "mean_ms": 23.491,
+      "trial": 1
+    },
+    {
+      "requests": 1787,
+      "errors": 0,
+      "elapsed_seconds": 5.016874,
+      "throughput_rps": 356.2,
+      "p50_ms": 6.618,
+      "p95_ms": 108.55,
+      "p99_ms": 211.146,
+      "min_ms": 0.236,
+      "max_ms": 360.865,
+      "mean_ms": 22.351,
+      "trial": 2
+    },
+    {
+      "requests": 2261,
+      "errors": 0,
+      "elapsed_seconds": 5.110451,
+      "throughput_rps": 442.4,
+      "p50_ms": 6.975,
+      "p95_ms": 65.635,
+      "p99_ms": 203.791,
+      "min_ms": 0.293,
+      "max_ms": 476.347,
+      "mean_ms": 17.717,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 356.2,
+  "median_p50_ms": 6.618,
+  "median_p95_ms": 108.55,
+  "median_p99_ms": 211.146,
+  "all_trials_clean": true
+}

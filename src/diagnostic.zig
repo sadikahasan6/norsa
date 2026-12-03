@@ -621,7 +621,8 @@ fn errorNameAlloc(allocator: std.mem.Allocator, err: anyerror) ![]u8 {
     return text;
 }
 
-fn rowInto(allocator: std.mem.Allocator, out: *std.ArrayList(u8), key: []const u8, value: []const u8) !void {    try out.appendSlice(allocator, "<div class=\"row\"><span class=\"key\">");
+fn rowInto(allocator: std.mem.Allocator, out: *std.ArrayList(u8), key: []const u8, value: []const u8) !void {
+    try out.appendSlice(allocator, "<div class=\"row\"><span class=\"key\">");
     try escapeInto(allocator, out, key);
     try out.appendSlice(allocator, "</span><span class=\"val\">");
     try escapeInto(allocator, out, value);

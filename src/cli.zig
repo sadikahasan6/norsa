@@ -310,17 +310,38 @@ const DbSettings = struct {
     database: []const u8,
     user: []const u8,
     password: []const u8,
+    /// `DB_SSLMODE`: TLS with `require` (the default), verified TLS with
+    /// `verify-full`, or plain TCP with `disable`.
+    ssl_mode: db.SslMode = .require,
+    /// `DB_SSLROOTCERT`: the CA file `verify-full` verifies the server
+    /// against, instead of the system CA bundle.
+    ssl_root: ?[]const u8 = null,
 };
 
 fn defaultDbSettings() DbSettings {
-    return .{ .host = "127.0.0.1", .port = 5432, .database = "myapp", .user = "postgres", .password = "" };
+    return .{
+        .host = "127.0.0.1",
+        .port = 5432,
+        .database = "myapp",
+        .user = "postgres",
+        .password = "",
+        .ssl_mode = .require,
+    };
 }
 
 /// Points the process at the configured database: a SQLite file when the
 /// project asked for one, Postgres otherwise.
 fn applyDbSettings(io: std.Io, settings: DbSettings) !void {
     if (settings.engine == .sqlite) return db.initSqlite(io, settings.database);
-    return db.initAddress(settings.host, settings.port, settings.database, settings.user, settings.password);
+    return db.initAddress(
+        settings.host,
+        settings.port,
+        settings.database,
+        settings.user,
+        settings.password,
+        settings.ssl_mode,
+        settings.ssl_root,
+    );
 }
 
 /// A `DB_DATABASE` that names a SQLite file is a SQLite request even without
@@ -357,6 +378,8 @@ fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allo
     const database = try envSetting(init, io, allocator, "DB_DATABASE");
     const user = try envSetting(init, io, allocator, "DB_USERNAME");
     const password = try envSetting(init, io, allocator, "DB_PASSWORD");
+    const ssl_mode = try envSetting(init, io, allocator, "DB_SSLMODE");
+    const ssl_root = try envSetting(init, io, allocator, "DB_SSLROOTCERT");
     if (engine_setting == null and connection_setting == null and host == null and port == null and database == null and user == null and password == null) return null;
 
     const defaults = defaultDbSettings();
@@ -374,6 +397,8 @@ fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allo
         .database = database orelse defaults.database,
         .user = user orelse defaults.user,
         .password = password orelse defaults.password,
+        .ssl_mode = if (ssl_mode) |value| parseSslMode(value) else defaults.ssl_mode,
+        .ssl_root = ssl_root,
     };
 }
 
@@ -407,15 +432,19 @@ fn dbNoticeJsonAlloc(allocator: std.mem.Allocator, connected: bool, message: []c
     return try out.toOwnedSlice(allocator);
 }
 
+/// The address the database messages name: "user@host:port/database" for
+/// Postgres, the file for SQLite, into `buf`.
+fn dbWhere(settings: DbSettings, buf: []u8) []const u8 {
+    if (settings.engine == .sqlite) return settings.database;
+    return std.fmt.bufPrint(buf, "{s}@{s}:{d}/{s}", .{ settings.user, settings.host, settings.port, settings.database }) catch settings.database;
+}
+
 /// Probes the configured database once and returns the notice the development
 /// client shows in the page corner: the address that answered, or the reason
 /// it did not.
 fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings) ![]const u8 {
     var where_buf: [240]u8 = undefined;
-    const where = if (settings.engine == .sqlite)
-        settings.database
-    else
-        std.fmt.bufPrint(&where_buf, "{s}@{s}:{d}/{s}", .{ settings.user, settings.host, settings.port, settings.database }) catch settings.database;
+    const where = dbWhere(settings, &where_buf);
 
     var detail_buf: [400]u8 = undefined;
     const failure: ?[]const u8 = blk: {
@@ -425,7 +454,9 @@ fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings)
             }
         }
         db.probe(io) catch |err| {
-            break :blk if (db.last_error.len > 0)
+            break :blk if (err == error.TlsUnsupported)
+                db.tlsHint(where, &detail_buf)
+            else if (db.last_error.len > 0)
                 db.last_error
             else
                 std.fmt.bufPrint(&detail_buf, "{s} — {s}", .{ where, @errorName(err) }) catch @errorName(err);
@@ -445,6 +476,16 @@ fn truthySetting(value: []const u8) bool {
         if (std.ascii.eqlIgnoreCase(trimmed, spelling)) return true;
     }
     return false;
+}
+
+/// The TLS setting `DB_SSLMODE` asks for, spelled like psql's. An unknown
+/// value keeps TLS on without certificate verification: the safe default.
+fn parseSslMode(value: []const u8) db.SslMode {
+    const trimmed = std.mem.trim(u8, value, " \t\r\n");
+    if (std.ascii.eqlIgnoreCase(trimmed, "disable")) return .disable;
+    if (std.ascii.eqlIgnoreCase(trimmed, "verify-full") or
+        std.ascii.eqlIgnoreCase(trimmed, "verify_full")) return .verify_full;
+    return .require;
 }
 
 /// Whether `x-forwarded-proto` may be trusted when deciding the session
@@ -609,6 +650,9 @@ fn printDbStudioHelp() !void {
             "  DB_ENGINE            `sqlite` for a SQLite file, `postgres` (default) otherwise.\n" ++
             "                       `DB_CONNECTION` is accepted as an alias.\n" ++
             "  DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD\n" ++
+            "  DB_SSLMODE, DB_SSLROOTCERT\n" ++
+            "                       TLS is on by default (`require`). `verify-full` checks\n" ++
+            "                       the server certificate; `disable` is plain TCP.\n" ++
             "                       The same settings `query(sql, params)` uses in the app.\n" ++
             "                       For SQLite, DB_DATABASE is the database file path.\n" ++
             "\x1b[34mNotes:\x1b[0m\n" ++
@@ -879,7 +923,14 @@ fn runDbStudio(init: std.process.Init, cli_port: ?u16) !void {
             std.debug.print("Database: \x1b[36m{s}@{s}:{d}/{s}\x1b[0m\n", .{ settings.user, settings.host, settings.port, settings.database });
         }
         db.probe(io) catch |err| {
-            const reason = if (db.last_error.len > 0) db.last_error else @errorName(err);
+            var where_buf: [240]u8 = undefined;
+            var detail_buf: [400]u8 = undefined;
+            const reason = if (err == error.TlsUnsupported)
+                db.tlsHint(dbWhere(settings, &where_buf), &detail_buf)
+            else if (db.last_error.len > 0)
+                db.last_error
+            else
+                @errorName(err);
             std.debug.print("\x1b[33mwarning: {s}\x1b[0m\nThe studio still starts so the connection can be fixed.\n", .{reason});
         };
     } else {
@@ -1064,6 +1115,13 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_DATABASE=myapp
         \\# DB_USERNAME=postgres
         \\# DB_PASSWORD=
+        \\# TLS to PostgreSQL is on by default: `require` encrypts without
+        \\# verifying the server certificate, `verify-full` verifies it
+        \\# against the system CA bundle (or DB_SSLROOTCERT), and `disable`
+        \\# is plain TCP for a trusted local socket — a local server with
+        \\# ssl = off needs it.
+        \\# DB_SSLMODE=require
+        \\# DB_SSLROOTCERT=
         \\
         \\# `query(sql, params)` runs project SQL with the server's database
         \\# identity, so /_norsa/query requires a signed-in session. Set this
@@ -1120,6 +1178,13 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_DATABASE=myapp
         \\# DB_USERNAME=postgres
         \\# DB_PASSWORD=
+        \\# TLS to PostgreSQL is on by default: `require` encrypts without
+        \\# verifying the server certificate, `verify-full` verifies it
+        \\# against the system CA bundle (or DB_SSLROOTCERT), and `disable`
+        \\# is plain TCP for a trusted local socket — a local server with
+        \\# ssl = off needs it.
+        \\# DB_SSLMODE=require
+        \\# DB_SSLROOTCERT=
         \\
         \\# `query(sql, params)` runs project SQL with the server's database
         \\# identity, so /_norsa/query requires a signed-in session. Set this
@@ -1396,7 +1461,7 @@ fn printDatabaseConfigured(engine: db.Engine, database: []const u8) void {
     } else {
         std.debug.print(
             "Database configured: \x1b[36mpostgres {s}\x1b[0m\n" ++
-                "Set DB_HOST, DB_PORT, DB_USERNAME and DB_PASSWORD in .env if they differ from the defaults.\n",
+                "Set DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD and DB_SSLMODE in .env if they differ from the defaults.\n",
             .{database},
         );
     }
@@ -1596,10 +1661,17 @@ fn initializeAuth(init: std.process.Init) !void {
             std.process.exit(1);
         };
         db.probe(io) catch |err| {
-            const reason = if (db.last_error.len > 0) db.last_error else @errorName(err);
+            var where_buf: [240]u8 = undefined;
+            var detail_buf: [400]u8 = undefined;
+            const reason = if (err == error.TlsUnsupported)
+                db.tlsHint(dbWhere(settings, &where_buf), &detail_buf)
+            else if (db.last_error.len > 0)
+                db.last_error
+            else
+                @errorName(err);
             std.debug.print(
                 "\x1b[31mThe database did not answer: {s}\x1b[0m\n" ++
-                    "Start it (or fix DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD in .env) and run `ns init auth` again.\n",
+                    "Start it (or fix DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_SSLMODE in .env) and run `ns init auth` again.\n",
                 .{reason},
             );
             std.process.exit(1);
@@ -1607,7 +1679,7 @@ fn initializeAuth(init: std.process.Init) !void {
     } else {
         std.debug.print(
             "\x1b[31mNo database is configured, so the auth pages would have nowhere to store\n" ++
-                "accounts and sessions.\x1b[0m Configure one first, then run `ns init auth` again:\n  ns init db\n  ns init db --engine postgres\n",
+                "accounts and sessions.\x1b[0m Configure one first, then run `ns init auth` again:\n  ns init db\n  ns init db --engine postgres\n  ns init db --engine sqlite\n",
             .{},
         );
         std.process.exit(1);
@@ -2083,6 +2155,15 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // to: one round trip to Postgres, typed rows back as JSON. The production
     // server answers it through the same function.
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        // Origin check + CSRF: a cross-origin or tokenless drive-by cannot run
+        // project SQL against the server's database identity.
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, "")) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
         // It runs project SQL with the server's database identity, so it needs
         // a signed-in session unless the project opted out; the statement
         // allowlist in db.zig remains the second layer.
@@ -2120,6 +2201,17 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         post_body_buf = body;
     }
 
+    // Form-action POSTs get the same origin + CSRF gate as the query endpoint.
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, post_body orelse "")) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
+    }
+
     const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
         return respondRenderFailure(io, request, err);
     };
@@ -2146,12 +2238,20 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
         const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
         defer allocator.free(response_body);
+        // Issue the CSRF double-submit cookie so the browser has a token to
+        // echo back on POSTs (auth, query, form actions).
+        const csrf_token = try auth.generateCsrfToken(io, allocator);
+        defer allocator.free(csrf_token);
+        const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, false);
+        defer allocator.free(csrf_cookie);
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "set-cookie", .value = csrf_cookie },
+        };
         try request.respond(response_body, .{
             .status = resolved_page.status,
-            .extra_headers = &.{
-                .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-                .{ .name = "cache-control", .value = "no-store" },
-            },
+            .extra_headers = &headers,
         });
     } else {
         try request.respond("Not Found\n", .{
@@ -2177,12 +2277,18 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
     const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
     const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
     defer allocator.free(response_body);
+    const csrf_token = try auth.generateCsrfToken(io, allocator);
+    defer allocator.free(csrf_token);
+    const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, false);
+    defer allocator.free(csrf_cookie);
+    const headers = [_]std.http.Header{
+        .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "set-cookie", .value = csrf_cookie },
+    };
     try request.respond(response_body, .{
         .status = .internal_server_error,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-        },
+        .extra_headers = &headers,
     });
 }
 
@@ -3033,9 +3139,17 @@ test "the query endpoint requires a session" {
     const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
     defer std.testing.allocator.free(buffer);
 
-    // No cookie: the request is refused before any SQL is considered, so this
-    // holds whether or not a database is reachable.
-    const response = try testPostExchange(client.?, io, "/_norsa/query", "{\"sql\":\"SELECT 1\"}", buffer);
+    // A valid CSRF token is supplied, but no session: the request is refused
+    // before any SQL is considered, so this holds whether or not a database
+    // is reachable.
+    var head: [512]u8 = undefined;
+    var writer_impl = client.?.writer(io, &head);
+    try writer_impl.interface.print(
+        "POST /_norsa/query HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nCookie: norsa_csrf=csrftoken\r\nX-CSRF-Token: csrftoken\r\nContent-Length: {d}\r\n\r\n{s}",
+        .{ "{\"sql\":\"SELECT 1\"}".len, "{\"sql\":\"SELECT 1\"}" },
+    );
+    try writer_impl.interface.flush();
+    const response = try testReadResponse(client.?, io, buffer);
     try std.testing.expect(std.mem.startsWith(u8, response, "HTTP/1.1 401"));
     try std.testing.expect(std.mem.indexOf(u8, response, "sign in required") != null);
 }

@@ -178,7 +178,13 @@ fn respondJsonResult(request: *std.http.Server.Request, result: anyerror![]u8) !
 }
 
 fn errorJsonAlloc(allocator: std.mem.Allocator, err: anyerror) ![]u8 {
-    const detail = if (db.last_error.len > 0) db.last_error else @errorName(err);
+    var hint_buf: [400]u8 = undefined;
+    const detail = if (err == error.TlsUnsupported)
+        db.tlsHint("", &hint_buf)
+    else if (db.last_error.len > 0)
+        db.last_error
+    else
+        @errorName(err);
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     try out.appendSlice(allocator, "{\"error\":");
@@ -194,9 +200,8 @@ fn readBody(allocator: std.mem.Allocator, request: *std.http.Server.Request) ![]
 // ───────────────────────────── API ─────────────────────────────
 
 fn run(io: Io, allocator: std.mem.Allocator, sql: []const u8) !db.PgResult {
-    var read_buf: [16384]u8 = undefined;
     db.last_error = "";
-    return db.pgQuery(io, allocator, sql, &.{}, &read_buf);
+    return db.pgQuery(io, allocator, sql, &.{});
 }
 
 fn apiInfo(io: Io, allocator: std.mem.Allocator) ![]u8 {
@@ -617,10 +622,12 @@ fn apiQuery(io: Io, allocator: std.mem.Allocator, body: []const u8) ![]u8 {
     const trimmed = std.mem.trim(u8, sql, " \t\r\n");
     if (trimmed.len == 0) return error.MissingSql;
 
-    var read_buf: [16384]u8 = undefined;
     db.last_error = "";
     const started = std.Io.Timestamp.now(io, .awake);
-    const result = db.pgQuery(io, a, trimmed, &.{}, &read_buf) catch |err| {
+    // The editor may run a script of several statements, which only the
+    // simple query protocol accepts; it sends no parameters, so no value is
+    // pasted into the text.
+    const result = db.pgScript(io, a, trimmed) catch |err| {
         return errorJsonAlloc(allocator, err);
     };
     const elapsed = std.Io.Timestamp.durationTo(started, std.Io.Timestamp.now(io, .awake));
@@ -986,7 +993,8 @@ const welcome_html =
     \\DB_PORT=5432
     \\DB_DATABASE=myapp
     \\DB_USERNAME=postgres
-    \\DB_PASSWORD=</pre>
+    \\DB_PASSWORD=secret
+    \\DB_SSLMODE=require</pre>
     \\  <p>SQLite creates the file on first use; PostgreSQL needs a running server. See the comments in <code>.env</code> for every database setting.</p>
     \\</main>
     \\<script>

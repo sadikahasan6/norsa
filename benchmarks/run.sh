@@ -31,6 +31,8 @@ PORT_sveltekit=9102
 PORT_django=9103
 PORT_zig_native=9104
 PORT_ziex=9105
+PORT_laravel=9106
+PORT_rust=9107
 
 PIDS=()
 stop_all() {
@@ -68,14 +70,18 @@ build_all() {
   fi
   (cd "$APPS/norsa" && "$ROOT/zig-out/bin/ns" build --binary)
 
-  for app in axum sveltekit django zig-native ziex; do
+  for app in axum sveltekit django zig-native laravel rust; do
     mkdir -p "$APPS/$app/fixtures"
     cp "$FIX/index.html" "$FIX/user-123.html" "$APPS/$app/fixtures/"
   done
+  mkdir -p "$APPS/ziex/app/fixtures"
+  cp "$FIX/index.html" "$FIX/user-123.html" "$APPS/ziex/app/fixtures/"
 
   (cd "$APPS/axum" && cargo build --release)
   (cd "$APPS/zig-native" && zig build-exe main.zig -O ReleaseFast -femit-bin=zig-native-server)
   (cd "$APPS/ziex" && zig build -Doptimize=ReleaseFast)
+
+  (cd "$APPS/rust" && cargo build --release)
 
   (cd "$APPS/sveltekit" && bun install --frozen-lockfile)
   (cd "$APPS/sveltekit" && bun run --bun build)
@@ -93,7 +99,7 @@ build_all() {
 
 start_all() {
   echo "== Checking ports =="
-  for port in "$PORT_norsa" "$PORT_axum" "$PORT_sveltekit" "$PORT_django" "$PORT_zig_native" "$PORT_ziex"; do
+  for port in "$PORT_norsa" "$PORT_axum" "$PORT_sveltekit" "$PORT_django" "$PORT_zig_native" "$PORT_ziex" "$PORT_laravel" "$PORT_rust"; do
     if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.2); sys.exit(0 if s.connect_ex(('127.0.0.1',$port))==0 else 1)"; then
       echo "ERROR: port $port is already in use; stop the existing server first" >&2
       exit 1
@@ -116,17 +122,25 @@ start_all() {
   (cd "$APPS/ziex" && export PORT="$PORT_ziex" && exec ./zig-out/bin/ziex_app) \
     >/tmp/norsa-bench-ziex.log 2>&1 & PIDS+=($!)
 
+  (cd "$APPS/laravel" && exec php -S 127.0.0.1:"$PORT_laravel" server.php) \
+    >/tmp/norsa-bench-laravel.log 2>&1 & PIDS+=($!)
+
+  (cd "$APPS/rust" && exec ./target/release/norsa-bench-rust "$PORT_rust") \
+    >/tmp/norsa-bench-rust.log 2>&1 & PIDS+=($!)
+
   wait_port "$PORT_norsa" norsa
   wait_port "$PORT_axum" axum
   wait_port "$PORT_sveltekit" sveltekit
   wait_port "$PORT_django" django
   wait_port "$PORT_zig_native" zig-native
   wait_port "$PORT_ziex" ziex
+  wait_port "$PORT_laravel" laravel
+  wait_port "$PORT_rust" rust
 }
 
 verify_and_measure() {
   echo "== Verifying and measuring =="
-  for name in norsa axum ziex sveltekit django zig-native; do
+  for name in norsa axum ziex sveltekit django zig-native laravel rust; do
     port_var="PORT_${name//-/_}"
     port="${!port_var}"
     echo "-- $name on $port --"

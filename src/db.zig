@@ -4,11 +4,17 @@
 //! module, so the database configured in `.env` is the one dynamic routes
 //! query in production too.
 //!
-//! It speaks the simple query protocol over plain TCP to `127.0.0.1:5432`
-//! (trust authentication, which is what `pg_hba.conf` uses for local TCP on
-//! this machine), interpolates `$1`-style parameters as Postgres literals, and
-//! returns typed rows: booleans and integers become JSON-native values,
-//! everything else a string. One connection per query — fine for a dev server.
+//! Postgres is the default engine, so the client speaks it the way a
+//! deployed driver does: TLS by default (`DB_SSLMODE`), password entry with
+//! SCRAM-SHA-256, and the extended query protocol, where `$n` parameters
+//! travel in `Bind` messages as protocol-level values instead of being
+//! pasted into the SQL text. A parameter can therefore change the values a
+//! statement sees, never the statement itself. Results come back as typed
+//! rows: booleans and integers become JSON-native values, everything else a
+//! string. The studio's script editor runs several statements per request
+//! through the simple query protocol (it has no parameters to bind); the
+//! endpoint that runs SQL from the browser stays on the extended one. One
+//! connection per query — fine for a dev server.
 
 const std = @import("std");
 const request_body = @import("body.zig");
@@ -60,11 +66,28 @@ pub fn initSqlite(io: std.Io, path: []const u8) !void {
     engine = .sqlite;
 }
 
-/// Address of the local Postgres the dev server talks to.
+/// How the client protects the connection to Postgres. `DB_SSLMODE` selects
+/// it, spelled the way psql spells it.
+pub const SslMode = enum {
+    /// Plain TCP (`DB_SSLMODE=disable`). The password crosses the wire in
+    /// cleartext, so this is only acceptable on a trusted local socket.
+    disable,
+    /// TLS, but the server certificate is not verified (`DB_SSLMODE=require`,
+    /// the default). The password and rows are encrypted in transit.
+    require,
+    /// TLS verified against the system CA bundle — or `DB_SSLROOTCERT`, when
+    /// set — including the host name (`DB_SSLMODE=verify-full`).
+    verify_full,
+};
+
+/// Address of the Postgres the dev server talks to.
 var pg_address: std.Io.net.IpAddress = undefined;
+var pg_host: []const u8 = "127.0.0.1";
 var pg_database: []const u8 = undefined;
 var pg_user: []const u8 = undefined;
 var pg_password: []const u8 = undefined;
+var pg_ssl_mode: SslMode = .require;
+var pg_ssl_root: ?[]const u8 = null;
 
 /// The last error the server itself reported (unknown database, bad
 /// credentials, syntax error), copied out of the protocol message so it
@@ -91,72 +114,236 @@ pub fn probe(io: std.Io) !void {
     }
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    var rd_buf: [16384]u8 = undefined;
-    _ = try pgQuery(io, arena_state.allocator(), "SELECT 1", &.{}, &rd_buf);
+    _ = try pgQuery(io, arena_state.allocator(), "SELECT 1", &.{});
 }
 
-pub fn initAddress(host: []const u8, port: u16, database: []const u8, user: []const u8, password: []const u8) !void {
+pub fn initAddress(
+    host: []const u8,
+    port: u16,
+    database: []const u8,
+    user: []const u8,
+    password: []const u8,
+    ssl_mode: SslMode,
+    ssl_root: ?[]const u8,
+) !void {
     pg_address = try std.Io.net.IpAddress.parse(host, port);
+    pg_host = host;
     pg_database = database;
     pg_user = user;
     pg_password = password;
+    pg_ssl_mode = ssl_mode;
+    pg_ssl_root = ssl_root;
 }
+
+/// A maximum-size TLS record is a 16 KiB payload plus its overhead, so the
+/// raw socket reader handed to TLS must hold one whole record: the TLS client
+/// asserts that when it starts.
+const tls_socket_buffer_len = std.crypto.tls.Client.min_buffer_len;
+
+/// One open connection: the socket, the reader/writer protocol messages go
+/// through, and — when TLS was negotiated — the TLS layer they belong to.
+const Conn = struct {
+    io: std.Io,
+    reader: *std.Io.Reader,
+    writer: *std.Io.Writer,
+    /// The raw socket writer TLS buffers its records in; TLS advances its
+    /// buffer but does not flush the socket, so writes flush this too.
+    socket_writer: *std.Io.Writer,
+};
+
+fn closeTls(client: *?std.crypto.tls.Client) void {
+    if (client.*) |*tls| tls.end() catch {};
+}
+
+/// How the statements travel to the server. One statement with parameters
+/// uses the extended protocol; the studio's script editor sends a whole script,
+/// which only the simple query protocol accepts.
+const Wire = enum { extended, simple };
 
 /// Run one SQL query and return its rows.
 ///
-/// `$n` placeholders in `sql` are interpolated as Postgres literals against
-/// `params` (JSON values as parsed from the browser's request body).
+/// The statement and the parameters travel separately: `Parse` carries `sql`,
+/// `Bind` carries each parameter as a text-format value, so the server parses
+/// the values according to the types it inferred and never executes them as
+/// SQL. No escaping or quoting happens on this side.
 pub fn pgQuery(
     io: std.Io,
     gpa: std.mem.Allocator,
     sql: []const u8,
     params: []const std.json.Value,
-    rd_buf: *[16384]u8,
+) !PgResult {
+    return pgRun(io, gpa, sql, params, .extended);
+}
+
+/// Run a script of several statements from the studio's query editor, which
+/// takes no parameters: the simple query protocol sends the text as typed, so
+/// no value is ever pasted into it. The endpoint that runs SQL from the
+/// browser keeps using `pgQuery`, where values travel in `Bind`.
+pub fn pgScript(io: std.Io, gpa: std.mem.Allocator, sql: []const u8) !PgResult {
+    return pgRun(io, gpa, sql, &.{}, .simple);
+}
+
+fn pgRun(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    sql: []const u8,
+    params: []const std.json.Value,
+    wire: Wire,
 ) !PgResult {
     if (engine == .sqlite) return sqliteQuery(gpa, sql, params);
 
     var stream = try pg_address.connect(io, .{ .mode = .stream });
     defer stream.close(io);
 
-    var reader = PgReader{ .buf = rd_buf };
-    try pgStartup(io, gpa, stream, &reader);
+    var socket_read_buf: [tls_socket_buffer_len]u8 = undefined;
+    var socket_write_buf: [tls_socket_buffer_len]u8 = undefined;
+    var plain_buf: [tls_socket_buffer_len]u8 = undefined;
+    var tls_write_buf: [4096]u8 = undefined;
 
-    // The simple-query message carries the SQL as a null-terminated string,
-    // so the terminator is part of the payload, not of the framing.
-    const qs = try interpolateSql(gpa, sql, params);
-    defer gpa.free(qs);
-    const query_payload = try gpa.alloc(u8, qs.len + 1);
-    defer gpa.free(query_payload);
-    @memcpy(query_payload[0..qs.len], qs);
-    query_payload[qs.len] = 0;
-    try pgWrite(io, stream, 'Q', query_payload);
+    var socket_reader = stream.reader(io, &socket_read_buf);
+    var socket_writer = stream.writer(io, &socket_write_buf);
+
+    var conn: Conn = .{
+        .io = io,
+        .reader = &socket_reader.interface,
+        .writer = &socket_writer.interface,
+        .socket_writer = &socket_writer.interface,
+    };
+
+    var tls_client: ?std.crypto.tls.Client = null;
+    var ca_bundle: std.crypto.Certificate.Bundle = .empty;
+    var ca_lock: std.Io.RwLock = .init;
+    var entropy: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
+    defer if (tls_client != null) {
+        closeTls(&tls_client);
+        socket_writer.interface.flush() catch {};
+    };
+    defer ca_bundle.deinit(gpa);
+
+    if (pg_ssl_mode != .disable) {
+        const now = std.Io.Clock.real.now(io);
+
+        // SSLRequest: int32 length (8) and the SSL request code. Postgres
+        // answers with a single `S` (proceed) or `N` (no TLS available) on
+        // the still-plain socket.
+        try conn.writer.writeAll(&[_]u8{ 0, 0, 0, 8, 4, 210, 22, 47 });
+        try conn.writer.flush();
+        const answer = try conn.reader.take(1);
+        switch (answer[0]) {
+            'S' => {},
+            'N' => return error.TlsUnsupported,
+            else => return error.Protocol,
+        }
+
+        if (pg_ssl_mode == .verify_full) {
+            if (pg_ssl_root) |path| {
+                // `DB_SSLROOTCERT` is a path as typed in `.env`: absolute
+                // for a system CA, or relative to the project root.
+                if (std.fs.path.isAbsolute(path)) {
+                    try ca_bundle.addCertsFromFilePathAbsolute(gpa, io, now, path);
+                } else {
+                    try ca_bundle.addCertsFromFilePath(gpa, io, now, .cwd(), path);
+                }
+            } else {
+                try ca_bundle.rescan(gpa, io, now);
+            }
+        }
+
+        io.random(&entropy);
+        tls_client = try std.crypto.tls.Client.init(&socket_reader.interface, &socket_writer.interface, .{
+            .host = if (pg_ssl_mode == .verify_full) .{ .explicit = pg_host } else .no_verification,
+            .ca = if (pg_ssl_mode == .verify_full)
+                .{ .bundle = .{ .gpa = gpa, .io = io, .lock = &ca_lock, .bundle = &ca_bundle } }
+            else
+                .no_verification,
+            .read_buffer = &plain_buf,
+            .write_buffer = &tls_write_buf,
+            .entropy = &entropy,
+            .realtime_now = now,
+            // Every message below carries its own length, so a stream that
+            // stops early can never pass for a complete answer.
+            .allow_truncation_attacks = false,
+        });
+        conn.reader = &tls_client.?.reader;
+        conn.writer = &tls_client.?.writer;
+        try socket_writer.interface.flush();
+    }
+
+    try pgStartup(gpa, &conn);
+
+    if (wire == .simple) {
+        // The simple query protocol carries the whole script as one
+        // null-terminated string, so the server runs every statement in it,
+        // one after another, in this session.
+        if (std.mem.indexOfScalar(u8, sql, 0) != null) return error.Protocol;
+        var query: std.ArrayList(u8) = .empty;
+        defer query.deinit(gpa);
+        try query.appendSlice(gpa, sql);
+        try query.append(gpa, 0);
+        try pgSend(&conn, 'Q', query.items);
+    } else {
+        // Parse once (an unnamed statement, types inferred), Bind the
+        // parameters as text values, Describe the portal to learn the columns,
+        // Execute it, then Sync: one round trip, one statement.
+        var parse: std.ArrayList(u8) = .empty;
+        defer parse.deinit(gpa);
+        if (std.mem.indexOfScalar(u8, sql, 0) != null) return error.Protocol;
+        try parse.append(gpa, 0); // unnamed statement
+        try parse.appendSlice(gpa, sql);
+        try parse.appendSlice(gpa, &.{ 0, 0, 0 }); // terminator + 0 parameter types
+        try pgSend(&conn, 'P', parse.items);
+
+        if (params.len > std.math.maxInt(i16)) return error.InvalidParameter;
+        var bind: std.ArrayList(u8) = .empty;
+        defer bind.deinit(gpa);
+        try bind.appendSlice(gpa, &.{ 0, 0 }); // unnamed portal, unnamed statement
+        try appendI16(&bind, gpa, if (params.len == 0) 0 else 1);
+        if (params.len != 0) try appendI16(&bind, gpa, 0); // text format for all
+        try appendI16(&bind, gpa, @intCast(params.len));
+        for (params) |value| try appendParam(&bind, gpa, value);
+        try appendI16(&bind, gpa, 0); // text results
+        try pgSend(&conn, 'B', bind.items);
+
+        try pgSend(&conn, 'D', &.{ 'P', 0 }); // Describe portal
+        try pgSend(&conn, 'E', &.{ 0, 0, 0, 0, 0 }); // Execute portal
+        try pgSend(&conn, 'S', &.{}); // Sync
+    }
 
     var cols: []const PgCol = &[_]PgCol{};
     var rows: std.ArrayList([]const PgCell) = .empty;
     errdefer rows.deinit(gpa);
+    var failed = false;
 
     while (true) {
-        const msg = try reader.message(io, stream);
+        const msg = try pgMessage(&conn);
         switch (msg[0]) {
-            'T' => cols = try parseRowDescription(gpa, msg[5..]),
+            'T' => {
+                cols = try parseRowDescription(gpa, msg[5..]);
+                // A script can hold several result sets: the studio's grid
+                // shows the latest one, and keeps the earlier rows when the
+                // final statement reports none of its own.
+                rows.clearRetainingCapacity();
+            },
             'D' => {
                 const row = try parseDataRow(gpa, cols, msg[5..]);
                 try rows.append(gpa, row);
             },
-            'C' => {}, // CommandComplete
-            'I' => {}, // EmptyQueryResponse
-            'N' => {}, // NoticeResponse
-            'S' => {}, // ParameterStatus
-            'Z' => break, // ReadyForQuery
+            'C', 'I', 'N', 'S' => {}, // CommandComplete, EmptyQueryResponse, NoticeResponse, ParameterStatus
+            '1', '2', 't', 'n', 's' => {}, // ParseComplete, BindComplete, ParameterDescription, NoData, PortalSuspended
+            'Z' => break, // ReadyForQuery, sent in response to Sync
             'E' => {
+                // The server reported a problem with the statement itself.
+                // Sync was already sent, so the rest of the answer (ending
+                // in ReadyForQuery) is read before the connection closes.
                 const detail = pgErrorText(msg[5..]);
                 rememberError(detail);
                 std.debug.print("pg: server error {s}\n", .{detail});
-                return error.ServerError;
+                failed = true;
             },
             else => return error.Protocol,
         }
     }
+    if (failed) return error.ServerError;
 
     return .{
         .cols = cols,
@@ -164,48 +351,181 @@ pub fn pgQuery(
     };
 }
 
-/// Perform the Postgres startup handshake until ReadyForQuery.
-fn pgStartup(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream, reader: *PgReader) !void {
-    // Startup packet: int32 length (including itself), int32 protocol version
-    // (3.0), then null-terminated parameters. No message type byte.
-    var body: std.ArrayList(u8) = .empty;
-    errdefer body.deinit(gpa);
-    try body.appendSlice(gpa, "user\x00");
-    try body.appendSlice(gpa, pg_user);
-    try body.appendSlice(gpa, "\x00database\x00");
-    try body.appendSlice(gpa, pg_database);
-    try body.appendSlice(gpa, "\x00\x00");
+/// The hint for the answer local dev servers most often give: with
+/// `ssl = off`, the server answers the TLS request with `N`, and the reason
+/// names the setting that fixes it instead of a bare error name. `where`
+/// names the address; empty when the caller has none.
+pub fn tlsHint(where: []const u8, buf: []u8) []const u8 {
+    const hint = "{s} does not offer TLS (`ssl = off`). Set DB_SSLMODE=disable in .env only for a trusted local socket, or run the server with ssl = on.";
+    if (where.len == 0) return "The server does not offer TLS (`ssl = off`). Set DB_SSLMODE=disable in .env only for a trusted local socket, or run the server with ssl = on.";
+    return std.fmt.bufPrint(buf, hint, .{where}) catch "The server does not offer TLS (`ssl = off`). Set DB_SSLMODE=disable only for a trusted local socket.";
+}
 
-    var pkt: [100]u8 = undefined;
-    var pkt_len: usize = 0;
-    std.mem.writeInt(u32, pkt[0..4], @intCast(8 + body.items.len), .big);
-    std.mem.writeInt(u32, pkt[4..8], 196608, .big); // protocol 3.0
-    @memcpy(pkt[8..][0..body.items.len], body.items);
-    pkt_len = 8 + body.items.len;
-    try pgWriteRaw(io, stream, pkt[0..pkt_len]);
+/// Perform the Postgres startup handshake until ReadyForQuery: password
+/// authentication with SCRAM-SHA-256, or the older cleartext exchange when
+/// the server asks for it over an already-encrypted connection.
+fn pgStartup(gpa: std.mem.Allocator, conn: *const Conn) !void {
+    // Startup packet: int32 length (including itself), int32 protocol 3.0,
+    // then null-terminated key/value pairs. No message type byte.
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(gpa);
+    try body.appendSlice(gpa, "user");
+    try body.append(gpa, 0);
+    try body.appendSlice(gpa, pg_user);
+    try body.append(gpa, 0);
+    try body.appendSlice(gpa, "database");
+    try body.append(gpa, 0);
+    try body.appendSlice(gpa, pg_database);
+    try body.appendSlice(gpa, &.{ 0, 0 });
+
+    const packet = try gpa.alloc(u8, 8 + body.items.len);
+    defer gpa.free(packet);
+    std.mem.writeInt(u32, packet[0..4], @intCast(packet.len), .big);
+    std.mem.writeInt(u32, packet[4..8], 196608, .big); // protocol 3.0
+    @memcpy(packet[8..], body.items);
+    try conn.writer.writeAll(packet);
+    try conn.writer.flush();
+    try conn.socket_writer.flush();
+
+    // SCRAM state, kept across the two SASL rounds.
+    var nonce_raw: [18]u8 = undefined;
+    var nonce_b64: [24]u8 = undefined;
+    // GS2 header ("n,," = no channel binding) plus the bare
+    // "n=,r=<nonce>": the server reads the header first.
+    var client_first: [8 + 24]u8 = undefined;
+    var salted: [32]u8 = undefined;
+    var auth_message: std.ArrayList(u8) = .empty;
+    defer auth_message.deinit(gpa);
+    var scram_started = false;
 
     while (true) {
-        const msg = try reader.message(io, stream);
+        const msg = try pgMessage(conn);
         switch (msg[0]) {
             'R' => {
-                // The payload starts after the type byte and the length field.
                 if (msg.len < 9) return error.Protocol;
                 const code = std.mem.readInt(u32, msg[5..9], .big);
                 switch (code) {
                     0 => {}, // AuthenticationOk
-                    3 => { // CleartextPassword: send the configured password.
-                        var pw: std.ArrayList(u8) = .empty;
-                        errdefer pw.deinit(gpa);
-                        try pw.appendSlice(gpa, pg_password);
-                        try pw.appendSlice(gpa, "\x00");
-                        try pgWrite(io, stream, 'p', pw.items);
+                    3 => { // CleartextPassword: only safe over TLS.
+                        const pw = try gpa.alloc(u8, pg_password.len + 1);
+                        defer gpa.free(pw);
+                        @memcpy(pw[0..pg_password.len], pg_password);
+                        pw[pg_password.len] = 0;
+                        try pgSend(conn, 'p', pw);
                     },
-                    5 => return error.AuthRequired, // MD5: not configured here.
-                    else => return error.AuthRequired,
+                    5 => return error.AuthUnsupported, // MD5, which this client does not do.
+                    10 => { // AuthenticationSASL: pick SCRAM-SHA-256.
+                        // The payload is a list of null-terminated mechanism
+                        // names ending with an empty one. SCRAM-SHA-256-PLUS
+                        // needs channel binding and is not implemented.
+                        if (!hasMechanism(msg[9..], "SCRAM-SHA-256")) return error.AuthUnsupported;
+
+                        conn.io.random(&nonce_raw);
+                        _ = std.base64.standard.Encoder.encode(&nonce_b64, &nonce_raw);
+                        @memcpy(client_first[0..8], "n,,n=,r=");
+                        @memcpy(client_first[8..], &nonce_b64);
+
+                        const mechanism = "SCRAM-SHA-256\x00";
+                        var sasl: [mechanism.len + 4 + client_first.len]u8 = undefined;
+                        @memcpy(sasl[0..mechanism.len], mechanism);
+                        std.mem.writeInt(u32, sasl[mechanism.len..][0..4], client_first.len, .big);
+                        @memcpy(sasl[mechanism.len + 4 ..], &client_first);
+                        try pgSend(conn, 'p', &sasl);
+                    },
+                    11 => { // AuthenticationSASLContinue: server-first-message.
+                        const payload = msg[9..];
+                        if (!std.mem.startsWith(u8, payload, "r=")) return error.Protocol;
+                        var cursor: usize = 2;
+                        const server_nonce = try readUntilComma(payload, &cursor);
+                        // The server must echo the nonce this client chose;
+                        // otherwise this is not the handshake it started.
+                        if (!std.mem.startsWith(u8, server_nonce, &nonce_b64)) return error.Protocol;
+                        if (!std.mem.startsWith(u8, payload[cursor..], "s=")) return error.Protocol;
+                        cursor += 2;
+                        const salt_b64 = try readUntilComma(payload, &cursor);
+                        if (!std.mem.startsWith(u8, payload[cursor..], "i=")) return error.Protocol;
+                        cursor += 2;
+                        const iterations = std.fmt.parseInt(u32, payload[cursor..], 10) catch return error.Protocol;
+
+                        const salt_len = std.base64.standard.Decoder.calcSizeForSlice(salt_b64) catch return error.Protocol;
+                        if (salt_len > 64) return error.Protocol;
+                        var salt: [64]u8 = undefined;
+                        std.base64.standard.Decoder.decode(salt[0..salt_len], salt_b64) catch return error.Protocol;
+
+                        // SaltedPassword = PBKDF2-HMAC-SHA256(password, salt, i)
+                        std.crypto.pwhash.pbkdf2(
+                            &salted,
+                            pg_password,
+                            salt[0..salt_len],
+                            iterations,
+                            std.crypto.auth.hmac.sha2.HmacSha256,
+                        ) catch return error.AuthUnsupported;
+
+                        var client_key: [32]u8 = undefined;
+                        std.crypto.auth.hmac.sha2.HmacSha256.create(&client_key, "Client Key", &salted);
+                        var stored_key: [32]u8 = undefined;
+                        std.crypto.hash.sha2.Sha256.hash(&client_key, &stored_key, .{});
+
+                        // AuthMessage = client-first-bare + "," + server-first
+                        // + "," + client-final-without-proof.
+                        auth_message.clearRetainingCapacity();
+                        // AuthMessage uses the bare client-first message:
+                        // the GS2 header ("n,,") is not part of it.
+                        try auth_message.appendSlice(gpa, client_first[3..]);
+                        try auth_message.append(gpa, ',');
+                        try auth_message.appendSlice(gpa, payload);
+                        try auth_message.appendSlice(gpa, ",c=biws,r=");
+                        try auth_message.appendSlice(gpa, server_nonce);
+
+                        var client_signature: [32]u8 = undefined;
+                        std.crypto.auth.hmac.sha2.HmacSha256.create(
+                            &client_signature,
+                            auth_message.items,
+                            &stored_key,
+                        );
+                        var proof: [32]u8 = undefined;
+                        for (&proof, client_key, client_signature) |*byte, key, signature| {
+                            byte.* = key ^ signature;
+                        }
+                        var proof_b64: [44]u8 = undefined;
+                        _ = std.base64.standard.Encoder.encode(&proof_b64, &proof);
+
+                        var client_final: std.ArrayList(u8) = .empty;
+                        defer client_final.deinit(gpa);
+                        try client_final.appendSlice(gpa, "c=biws,r=");
+                        try client_final.appendSlice(gpa, server_nonce);
+                        try client_final.appendSlice(gpa, ",p=");
+                        try client_final.appendSlice(gpa, &proof_b64);
+                        try pgSend(conn, 'p', client_final.items);
+                        scram_started = true;
+                    },
+                    12 => { // AuthenticationSASLFinal: verify the server.
+                        if (!scram_started) return error.Protocol;
+                        const payload = msg[9..];
+                        if (!std.mem.startsWith(u8, payload, "v=")) return error.AuthFailed;
+                        var server_signature: [32]u8 = undefined;
+                        std.base64.standard.Decoder.decode(&server_signature, payload[2..]) catch
+                            return error.AuthFailed;
+
+                        // ServerSignature = HMAC(HMAC(SaltedPassword,
+                        // "Server Key"), AuthMessage), and the server proves
+                        // it knows the password by sending that value.
+                        var server_key: [32]u8 = undefined;
+                        std.crypto.auth.hmac.sha2.HmacSha256.create(&server_key, "Server Key", &salted);
+                        var expected: [32]u8 = undefined;
+                        std.crypto.auth.hmac.sha2.HmacSha256.create(
+                            &expected,
+                            auth_message.items,
+                            &server_key,
+                        );
+                        if (!std.crypto.timing_safe.eql([32]u8, expected, server_signature)) {
+                            return error.AuthFailed;
+                        }
+                    },
+                    else => return error.AuthUnsupported,
                 }
             },
-            'S' => {}, // ParameterStatus: ignore.
-            'K' => {}, // BackendKeyData: ignore.
+            'S', 'K' => {}, // ParameterStatus, BackendKeyData: ignored.
             'Z' => return, // ReadyForQuery.
             'E' => {
                 // A failed startup (unknown database, bad credentials) is the
@@ -220,75 +540,52 @@ fn pgStartup(io: std.Io, gpa: std.mem.Allocator, stream: std.Io.net.Stream, read
     }
 }
 
+/// Reads one framed protocol message. The returned slice points into the
+/// reader's buffer and stays valid until the next read.
+fn pgMessage(conn: *const Conn) ![]u8 {
+    const header = try conn.reader.peek(5);
+    const length = std.mem.readInt(u32, header[1..5], .big);
+    if (length < 4) return error.Protocol;
+    const frame_len = 1 + @as(usize, length);
+    if (frame_len > conn.reader.buffer.len) return error.Protocol;
+    return try conn.reader.take(frame_len);
+}
+
 /// Write one framed message: one type byte, a big-endian int32 length
 /// (including itself), then the payload.
-fn pgWrite(io: std.Io, stream: std.Io.net.Stream, kind: u8, payload: []const u8) !void {
-    var pkt: [16384 + 5]u8 = undefined;
-    pkt[0] = kind;
-    std.mem.writeInt(u32, pkt[1..5], @intCast(4 + payload.len), .big);
-    @memcpy(pkt[5..][0..payload.len], payload);
-    try pgWriteRaw(io, stream, pkt[0..][0 .. 5 + payload.len]);
+fn pgSend(conn: *const Conn, kind: u8, payload: []const u8) !void {
+    var header: [5]u8 = undefined;
+    header[0] = kind;
+    std.mem.writeInt(u32, header[1..5], @intCast(4 + payload.len), .big);
+    try conn.writer.writeAll(&header);
+    try conn.writer.writeAll(payload);
+    try conn.writer.flush();
+    try conn.socket_writer.flush();
 }
 
-/// Write raw bytes to the socket.
-fn pgWriteRaw(io: std.Io, stream: std.Io.net.Stream, data: []const u8) !void {
-    const header: []const u8 = &.{};
-    const result = try io.operate(.{
-        .net_write = .{
-            .socket_handle = stream.socket.handle,
-            .header = header,
-            .data = &[_][]const u8{data},
-        },
-    });
-    _ = try result.net_write;
+/// Reads up to the next comma into a slice of `payload`, leaving `cursor`
+/// after the separator.
+fn readUntilComma(payload: []const u8, cursor: *usize) ![]const u8 {
+    const start = cursor.*;
+    var i = start;
+    while (i < payload.len and payload[i] != ',') i += 1;
+    if (i == payload.len) return error.Protocol;
+    cursor.* = i + 1;
+    return payload[start..i];
 }
 
-/// Buffered reader for protocol messages.
-///
-/// One socket read can carry the header and payload of a message, or several
-/// messages at once (a small result set arrives as one packet), so bytes are
-/// kept in `buf` until `message` consumes exactly one frame. Reading straight
-/// into the destination would block on bytes that had already arrived.
-const PgReader = struct {
-    buf: []u8,
-    start: usize = 0,
-    end: usize = 0,
-
-    /// Makes sure `n` bytes are buffered and returns them without consuming.
-    fn peek(self: *PgReader, io: std.Io, stream: std.Io.net.Stream, n: usize) ![]u8 {
-        while (self.end - self.start < n) {
-            if (self.end == self.buf.len) {
-                // Full buffer: shift the unread bytes to the front once.
-                if (self.start == 0) return error.Protocol;
-                const remaining = self.end - self.start;
-                std.mem.copyForwards(u8, self.buf[0..remaining], self.buf[self.start..self.end]);
-                self.start = 0;
-                self.end = remaining;
-            }
-            var bufs = [_][]u8{self.buf[self.end..]};
-            const n_read = try std.Io.net.Stream.read(&stream, io, bufs[0..]);
-            if (n_read == 0) return error.EndOfStream;
-            self.end += n_read;
-        }
-        return self.buf[self.start..][0..n];
+/// True when a SASL mechanism list (null-terminated names, ending with an
+/// empty one) contains `wanted`.
+fn hasMechanism(payload: []const u8, wanted: []const u8) bool {
+    var cursor: usize = 0;
+    while (cursor < payload.len) {
+        if (payload[cursor] == 0) return false; // end of the list
+        const end = std.mem.indexOfScalarPos(u8, payload, cursor, 0) orelse return false;
+        if (std.mem.eql(u8, payload[cursor..end], wanted)) return true;
+        cursor = end + 1;
     }
-
-    /// Reads one framed message from the socket. Returns the message type byte
-    /// followed by the payload. The slice aliases `buf` and stays valid until
-    /// the next call.
-    fn message(self: *PgReader, io: std.Io, stream: std.Io.net.Stream) ![]u8 {
-        const header = try self.peek(io, stream, 5);
-        const len = std.mem.readInt(u32, header[1..5], .big);
-        if (len < 4) return error.Protocol;
-        // The length field counts itself (4 bytes), and the type byte comes
-        // before it: the whole frame is 1 + len bytes.
-        const msg_len = 1 + @as(usize, len);
-        if (msg_len > self.buf.len) return error.Protocol;
-        const msg = try self.peek(io, stream, msg_len);
-        self.start += msg_len;
-        return msg;
-    }
-};
+    return false;
+}
 
 /// The `M` (message) field of an ErrorResponse payload, for diagnostics.
 fn pgErrorText(payload: []const u8) []const u8 {
@@ -339,6 +636,7 @@ fn parseRowDescription(gpa: std.mem.Allocator, payload: []const u8) ![]const PgC
 fn parseDataRow(gpa: std.mem.Allocator, cols: []const PgCol, payload: []const u8) ![]const PgCell {
     var cursor: usize = 0;
     const count: usize = @intCast(try readI16(&cursor, payload));
+    if (count != cols.len) return error.Protocol;
     var cells: std.ArrayList(PgCell) = .empty;
     errdefer cells.deinit(gpa);
     var i: usize = 0;
@@ -347,6 +645,7 @@ fn parseDataRow(gpa: std.mem.Allocator, cols: []const PgCol, payload: []const u8
         var cell: PgCell = .null;
         if (len >= 0) {
             const len_u: usize = @intCast(len);
+            if (cursor + len_u > payload.len) return error.Protocol;
             const bytes = payload[cursor .. cursor + len_u];
             cursor += len_u;
             cell = switch (cols[i].typ) {
@@ -373,75 +672,61 @@ fn allocCopy(gpa: std.mem.Allocator, src: []const u8) ![]u8 {
     return try gpa.dupe(u8, src);
 }
 
-/// Interpolate `$n` placeholders as Postgres text-format literals.
-fn interpolateSql(gpa: std.mem.Allocator, sql: []const u8, params: []const std.json.Value) ![]u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(gpa);
-    var i: usize = 0;
-    while (i < sql.len) {
-        if (sql[i] == '$' and i + 1 < sql.len and sql[i + 1] >= '0' and sql[i + 1] <= '9') {
-            var j = i + 1;
-            while (j < sql.len and sql[j] >= '0' and sql[j] <= '9') j += 1;
-            const n = std.fmt.parseInt(usize, sql[i + 1 .. j], 10) catch return error.Protocol;
-            if (n == 0 or n > params.len) return error.Protocol;
-            try writeValue(gpa, &out, params[n - 1]);
-            i = j;
-        } else {
-            try out.append(gpa, sql[i]);
-            i += 1;
-        }
+/// Append one parameter as a text value to a `Bind` payload: an int32 length
+/// followed by the bytes, or -1 for NULL. The value is data the server parses,
+/// never SQL, so it cannot change the statement.
+fn appendParam(out: *std.ArrayList(u8), gpa: std.mem.Allocator, value: std.json.Value) !void {
+    switch (value) {
+        .string => |text| {
+            // A NUL cannot be represented in a text value and is never a
+            // legitimate value here, so it is refused rather than truncated.
+            if (std.mem.indexOfScalar(u8, text, 0) != null) return error.InvalidParameter;
+            try appendI32(out, gpa, @intCast(text.len));
+            try out.appendSlice(gpa, text);
+        },
+        .number_string => |text| {
+            // The JSON parser normally hands back a validated number, but the
+            // value is encoded here instead of trusted, so it is checked.
+            if (!isNumberLiteral(text)) return error.InvalidParameter;
+            try appendI32(out, gpa, @intCast(text.len));
+            try out.appendSlice(gpa, text);
+        },
+        .integer => |number| {
+            var number_buf: [24]u8 = undefined;
+            const text = intToBuf(number, &number_buf);
+            try appendI32(out, gpa, @intCast(text.len));
+            try out.appendSlice(gpa, text);
+        },
+        .float => |number| {
+            var number_buf: [64]u8 = undefined;
+            const text = try std.fmt.bufPrint(&number_buf, "{}", .{number});
+            try appendI32(out, gpa, @intCast(text.len));
+            try out.appendSlice(gpa, text);
+        },
+        .bool => |flag| {
+            const text = if (flag) "true" else "false";
+            try appendI32(out, gpa, @intCast(text.len));
+            try out.appendSlice(gpa, text);
+        },
+        .null => try appendI32(out, gpa, -1),
+        .array, .object => return error.InvalidParameter,
     }
-    return out.toOwnedSlice(gpa);
 }
 
-/// Write one parameter value as a Postgres literal.
-fn writeValue(gpa: std.mem.Allocator, out: *std.ArrayList(u8), v: std.json.Value) !void {
-    switch (v) {
-        .string => {
-            // A NUL cannot be represented in a text literal and is never a
-            // legitimate value here, so it is refused rather than truncated.
-            if (std.mem.indexOfScalar(u8, v.string, 0) != null) return error.InvalidParameter;
-            // `E'…'` keeps backslashes literal whatever `standard_conforming_
-            // strings` the server was started with; a plain literal needs no
-            // prefix when there is nothing to escape.
-            const escape_syntax = std.mem.indexOfScalar(u8, v.string, '\\') != null;
-            if (escape_syntax) try out.appendSlice(gpa, "E'") else try out.append(gpa, '\'');
-            for (v.string) |c| {
-                if (c == '\'') {
-                    try out.appendSlice(gpa, "''");
-                } else if (escape_syntax and c == '\\') {
-                    try out.appendSlice(gpa, "\\\\");
-                } else {
-                    try out.append(gpa, c);
-                }
-            }
-            try out.append(gpa, '\'');
-        },
-        .number_string => {
-            // The JSON parser normally hands back a validated number, but the
-            // value is only pasted into the SQL as text, so it is checked here
-            // instead of trusted.
-            if (!isNumberLiteral(v.number_string)) return error.InvalidParameter;
-            try out.appendSlice(gpa, v.number_string);
-        },
-        .integer => {
-            var nb: [24]u8 = undefined;
-            const text = intToBuf(v.integer, nb[0..]);
-            try out.appendSlice(gpa, text);
-        },
-        .float => {
-            var nb: [64]u8 = undefined;
-            const text = try std.fmt.bufPrint(nb[0..], "{}", .{v.float});
-            try out.appendSlice(gpa, text);
-        },
-        .bool => try out.appendSlice(gpa, if (v.bool) "true" else "false"),
-        .null => try out.appendSlice(gpa, "NULL"),
-        .array, .object => return error.Protocol,
-    }
+fn appendI16(out: *std.ArrayList(u8), gpa: std.mem.Allocator, value: i16) !void {
+    var bytes: [2]u8 = undefined;
+    std.mem.writeInt(i16, &bytes, value, .big);
+    try out.appendSlice(gpa, &bytes);
+}
+
+fn appendI32(out: *std.ArrayList(u8), gpa: std.mem.Allocator, value: i32) !void {
+    var bytes: [4]u8 = undefined;
+    std.mem.writeInt(i32, &bytes, value, .big);
+    try out.appendSlice(gpa, &bytes);
 }
 
 /// True when `text` is a plain JSON number: an optional minus sign, digits, an
-/// optional fraction and an optional exponent. Nothing else reaches the SQL.
+/// optional fraction and an optional exponent. Nothing else is sent.
 fn isNumberLiteral(text: []const u8) bool {
     if (text.len == 0) return false;
     var i: usize = 0;
@@ -468,7 +753,9 @@ fn isNumberLiteral(text: []const u8) bool {
 /// Write a signed 64-bit integer as decimal text into `buf` (from the end).
 fn intToBuf(v: i64, buf: []u8) []u8 {
     var i = buf.len;
-    var n: u64 = if (v < 0) @abs(@as(u64, @intCast(v))) else @as(u64, @intCast(v));
+    // @abs on a signed integer returns its unsigned magnitude, including
+    // the minimum value (which a plain @intCast to u64 would reject).
+    var n: u64 = @abs(v);
     if (n == 0) {
         i -= 1;
         buf[i] = '0';
@@ -723,8 +1010,7 @@ pub fn respondQueryRequest(
     const params = if (parsed.value.params) |values| values else &[_]std.json.Value{};
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    var read_buf: [16384]u8 = undefined;
-    const result = pgQuery(io, arena_state.allocator(), parsed.value.sql, params, &read_buf) catch |err| {
+    const result = pgQuery(io, arena_state.allocator(), parsed.value.sql, params) catch |err| {
         const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
         defer allocator.free(message);
         return respondError(request, .internal_server_error, message);
@@ -852,6 +1138,16 @@ pub fn appendJsonString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), t
     try out.append(allocator, '"');
 }
 
+test "the TLS hint names the setting that fixes it" {
+    var buf: [400]u8 = undefined;
+    const named = tlsHint("postgres@127.0.0.1:5432/myapp", &buf);
+    try std.testing.expect(std.mem.indexOf(u8, named, "postgres@127.0.0.1:5432/myapp") != null);
+    try std.testing.expect(std.mem.indexOf(u8, named, "DB_SSLMODE=disable") != null);
+
+    const bare = tlsHint("", &buf);
+    try std.testing.expect(std.mem.indexOf(u8, bare, "DB_SSLMODE=disable") != null);
+}
+
 test "a query request without params is valid" {
     const parsed = try std.json.parseFromSlice(
         QueryRequest,
@@ -873,27 +1169,40 @@ test "only a single statement is runnable" {
     try std.testing.expect(!isRunnableStatement("  \n\t "));
 }
 
-test "parameters are interpolated as escaped literals" {
-    const params = [_]std.json.Value{
-        .{ .string = "it's" },
-        .{ .string = "back\\slash" },
-        .{ .number_string = "12" },
-    };
-    const sql = try interpolateSql(std.testing.allocator, "SELECT $1, $2, $3", &params);
-    defer std.testing.allocator.free(sql);
-    try std.testing.expectEqualStrings("SELECT 'it''s', E'back\\\\slash', 12", sql);
-}
-
-test "a parameter cannot break out of its literal or smuggle SQL" {
+test "parameters are encoded as text values, never as SQL" {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(std.testing.allocator);
 
-    try writeValue(std.testing.allocator, &out, .{ .string = "'; DROP TABLE todos; --" });
-    try std.testing.expectEqualStrings("'''; DROP TABLE todos; --'", out.items);
+    // A value that would end a SQL literal is sent as data: the payload is
+    // a length followed by the bytes, so the statement text cannot change.
+    try appendParam(&out, std.testing.allocator, .{ .string = "it's" });
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0, 0, 0, 4, 'i', 't', '\'', 's' }, out.items);
 
-    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .string = "a\x00b" }));
-    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .number_string = "1; DROP TABLE todos" }));
-    try std.testing.expectError(error.InvalidParameter, writeValue(std.testing.allocator, &out, .{ .number_string = "--" }));
+    out.clearRetainingCapacity();
+    try appendParam(&out, std.testing.allocator, .{ .number_string = "12" });
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0, 0, 0, 2, '1', '2' }, out.items);
+
+    out.clearRetainingCapacity();
+    try appendParam(&out, std.testing.allocator, .{ .integer = -5 });
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0, 0, 0, 2, '-', '5' }, out.items);
+
+    out.clearRetainingCapacity();
+    try appendParam(&out, std.testing.allocator, .null);
+    try std.testing.expectEqualSlices(u8, &[_]u8{ 0xff, 0xff, 0xff, 0xff }, out.items);
+}
+
+test "a parameter is sent as data, never as SQL" {
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(std.testing.allocator);
+
+    const attack = "'; DROP TABLE todos; --";
+    try appendParam(&out, std.testing.allocator, .{ .string = attack });
+    // The statement text is untouched: only the value travels.
+    try std.testing.expectEqualSlices(u8, attack, out.items[4..]);
+
+    try std.testing.expectError(error.InvalidParameter, appendParam(&out, std.testing.allocator, .{ .string = "a\x00b" }));
+    try std.testing.expectError(error.InvalidParameter, appendParam(&out, std.testing.allocator, .{ .number_string = "1; DROP TABLE todos" }));
+    try std.testing.expectError(error.InvalidParameter, appendParam(&out, std.testing.allocator, .{ .number_string = "--" }));
 }
 
 test "project sources register the statements the browser may run" {

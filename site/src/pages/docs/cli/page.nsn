@@ -17,7 +17,7 @@
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app with pages, layouts, <code class="font-mono">public/</code>, and the shad-norsa components.</td></tr>
-            <tr><td class="px-4 py-3 font-mono font-medium">ns init db</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Add the SQLite module, a starter schema, and the database scripts.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns init db</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Configure PostgreSQL or SQLite in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init auth</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Add session auth with login, register, and logout routes.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns dev</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Start the development server with hot reload. Defaults to <code class="font-mono">127.0.0.1:8080</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Build the production bundle into <code class="font-mono">dist/</code>.</td></tr>

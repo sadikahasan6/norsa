@@ -1,0 +1,53 @@
+{
+  "label": "rust",
+  "path": "/user/123",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 2204,
+      "errors": 0,
+      "elapsed_seconds": 5.150625,
+      "throughput_rps": 427.9,
+      "p50_ms": 6.866,
+      "p95_ms": 67.988,
+      "p99_ms": 272.589,
+      "min_ms": 0.322,
+      "max_ms": 523.003,
+      "mean_ms": 18.482,
+      "trial": 1
+    },
+    {
+      "requests": 2184,
+      "errors": 0,
+      "elapsed_seconds": 5.079512,
+      "throughput_rps": 430.0,
+      "p50_ms": 8.612,
+      "p95_ms": 71.083,
+      "p99_ms": 141.253,
+      "min_ms": 0.394,
+      "max_ms": 460.655,
+      "mean_ms": 18.146,
+      "trial": 2
+    },
+    {
+      "requests": 4249,
+      "errors": 0,
+      "elapsed_seconds": 5.06986,
+      "throughput_rps": 838.1,
+      "p50_ms": 5.095,
+      "p95_ms": 30.928,
+      "p99_ms": 78.559,
+      "min_ms": 0.245,
+      "max_ms": 197.995,
+      "mean_ms": 9.495,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 430.0,
+  "median_p50_ms": 6.866,
+  "median_p95_ms": 67.988,
+  "median_p99_ms": 141.253,
+  "all_trials_clean": true
+}

@@ -1,0 +1,53 @@
+{
+  "label": "laravel",
+  "path": "/query?n=42",
+  "concurrency": 8,
+  "duration_seconds": 5.0,
+  "warmup_seconds": 1.0,
+  "trials": [
+    {
+      "requests": 3497,
+      "errors": 0,
+      "elapsed_seconds": 5.013157,
+      "throughput_rps": 697.6,
+      "p50_ms": 8.373,
+      "p95_ms": 28.405,
+      "p99_ms": 78.955,
+      "min_ms": 0.597,
+      "max_ms": 181.741,
+      "mean_ms": 11.43,
+      "trial": 1
+    },
+    {
+      "requests": 1871,
+      "errors": 0,
+      "elapsed_seconds": 5.015413,
+      "throughput_rps": 373.1,
+      "p50_ms": 11.232,
+      "p95_ms": 67.575,
+      "p99_ms": 253.183,
+      "min_ms": 0.836,
+      "max_ms": 574.905,
+      "mean_ms": 21.395,
+      "trial": 2
+    },
+    {
+      "requests": 907,
+      "errors": 0,
+      "elapsed_seconds": 5.243221,
+      "throughput_rps": 173.0,
+      "p50_ms": 14.056,
+      "p95_ms": 209.89,
+      "p99_ms": 559.191,
+      "min_ms": 0.919,
+      "max_ms": 924.242,
+      "mean_ms": 45.354,
+      "trial": 3
+    }
+  ],
+  "median_throughput_rps": 373.1,
+  "median_p50_ms": 11.232,
+  "median_p95_ms": 67.575,
+  "median_p99_ms": 253.183,
+  "all_trials_clean": true
+}

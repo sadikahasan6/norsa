@@ -2,7 +2,8 @@
 .claude
 .continue
 .gemini
-.github
+.github/*
+!.github/workflows/
 .opencode
 .pi
 .vscode

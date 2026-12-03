@@ -1048,6 +1048,13 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(target);
 
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, "")) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
         // `query(sql, params)` runs project SQL with the server's database
         // identity, so it needs a session unless the project opted out. The
         // statement allowlist inside `respondQueryRequest` still decides which
@@ -1081,6 +1088,16 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         };
     }
     defer if (post_body) |body| allocator.free(body);
+
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, post_body orelse "")) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
+    }
 
     diagnostic.reset();
     const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
@@ -1119,13 +1136,20 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
 
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
+    const csrf_token = try auth.generateCsrfToken(io, allocator);
+    defer allocator.free(csrf_token);
+    const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, secure);
+    defer allocator.free(csrf_cookie);
+    const headers = [_]std.http.Header{
+        .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "x-content-type-options", .value = "nosniff" },
+        .{ .name = "set-cookie", .value = csrf_cookie },
+    };
     try request.respond(minified, .{
         .status = page.status,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
+        .extra_headers = &headers,
     });
 }
 
@@ -1232,9 +1256,7 @@ test "the static base restates root-absolute urls and keeps the rest" {
     // `/norsadocs`.
     try std.testing.expect(std.mem.indexOf(u8, html, "/norsadocs") == null);
     // The stylesheet and the server bundle root stay untouched.
-    const css = try rewriteBaseAlloc(allocator,
-        "a{background-image:url(/img.png);list-style:url('/i.svg')}",
-        "/norsa");
+    const css = try rewriteBaseAlloc(allocator, "a{background-image:url(/img.png);list-style:url('/i.svg')}", "/norsa");
     defer allocator.free(css);
     try std.testing.expect(std.mem.indexOf(u8, css, "url(/norsa/img.png)") != null);
     try std.testing.expect(std.mem.indexOf(u8, css, "url('/norsa/i.svg')") != null);

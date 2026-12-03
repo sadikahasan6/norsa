@@ -26,6 +26,36 @@
   <p class="text-slate-600 dark:text-slate-400">Please sign in to continue.</p>
 {/if}`,
             state: `{\n  "signedIn": true,\n  "user": { "name": "Sadik" }\n}`
+        },
+        nested: {
+            template: `<div class="space-y-2">
+  {#each groups as group}
+    <div class="rounded-lg border border-slate-200 p-3">
+      <p class="font-semibold">{group.title}</p>
+      <ul class="mt-1 space-y-1 text-sm text-slate-600 dark:text-slate-400">
+        {#each group.items as item}
+          <li>· {item}</li>
+        {/each}
+      </ul>
+    </div>
+  {/each}
+</div>`,
+            state: `{\n  "groups": [{ "title": "Core", "items": ["Routing", "Bindings"] }, { "title": "UI", "items": ["shad-norsa", "Dark mode"] }]\n}`
+        },
+        all: {
+            template: `<section class="space-y-3">
+  <h2 class="text-lg font-semibold">{title}</h2>
+  {#if items.length}
+    <ul class="space-y-1">
+      {#each items as item}
+        <li class="rounded-md bg-slate-100 px-3 py-1.5 text-sm dark:bg-slate-800">{item.label}: {item.value}</li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="text-sm text-slate-500">No items yet.</p>
+  {/if}
+</section>`,
+            state: `{\n  "title": "All examples",\n  "items": [{ "label": "Bindings", "value": "live" }, { "label": "Loops", "value": "supported" }]\n}`
         }
     };
 
@@ -140,6 +170,8 @@
     <button type="button" data-preset="greeting" onclick={()=> loadPreset('greeting')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Greeting</button>
     <button type="button" data-preset="each" onclick={()=> loadPreset('each')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Each loop</button>
     <button type="button" data-preset="conditional" onclick={()=> loadPreset('conditional')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Conditional</button>
+    <button type="button" data-preset="nested" onclick={()=> loadPreset('nested')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Nested</button>
+    <button type="button" data-preset="all" onclick={()=> loadPreset('all')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">All examples</button>
 </div>
 
 <div class="mt-5 grid gap-5 lg:grid-cols-2">

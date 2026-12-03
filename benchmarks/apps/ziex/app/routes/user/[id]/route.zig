@@ -8,6 +8,6 @@ pub fn GET(ctx: zx.RouteContext) !void {
     ctx.response.text(body);
 }
 
-const user_html = @embedFile("../../../../fixtures/user-123.html");
+const user_html = @embedFile("../../../fixtures/user-123.html");
 const zx = @import("zx");
 const std = @import("std");

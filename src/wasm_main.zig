@@ -39,7 +39,7 @@ pub fn main(init: std.process.Init) !void {
     if (resolved) |page| {
         defer allocator.free(page.body);
         var status_buf: [8]u8 = undefined;
-        const status_line = try std.fmt.bufPrint(&status_buf, "{d}\n", .{@intFromEnum(page.status)});
+        const status_line = try std.fmt.bufPrint(&status_buf, "{d}\n", .{@backingInt(page.status)});
         try stdout.writeStreamingAll(io, status_line);
         try stdout.writeStreamingAll(io, page.body);
         return;

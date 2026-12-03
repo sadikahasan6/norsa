@@ -629,16 +629,16 @@ fn matchingComponentClose(allocator: std.mem.Allocator, source: []const u8, tag:
 
 /// Elements that never take a closing tag.
 const void_elements = [_][]const u8{
-    "area", "base", "br",   "col", "embed", "hr",  "img",   "input",
+    "area", "base", "br",    "col",    "embed", "hr",  "img", "input",
     "link", "meta", "param", "source", "track", "wbr",
 };
 
 /// Elements whose end tag HTML lets the author omit. They are not tracked, so
 /// markup the browser accepts is never reported as a mistake.
 const optional_end_elements = [_][]const u8{
-    "html",  "head", "body",   "p",   "li",   "dt",  "dd",
-    "tr",    "td",   "th",     "thead", "tbody", "tfoot",
-    "option", "optgroup", "colgroup", "caption", "rt", "rp",
+    "html",     "head",     "body",    "p",     "li",    "dt",    "dd",
+    "tr",       "td",       "th",      "thead", "tbody", "tfoot", "option",
+    "optgroup", "colgroup", "caption", "rt",    "rp",
 };
 
 fn listed(list: []const []const u8, name: []const u8) bool {
@@ -2156,7 +2156,7 @@ test "the composed script carries a map of its source lines" {
     try std.testing.expect(std.mem.indexOf(u8, json, "let boom = missingName;") != null);
     // The runtime opens the body on line 1 and the page follows it, so the
     // segment starts on the line right after the runtime plus its separator.
-    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{ countLines(bindings.runtime_js) + 2 });
+    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{countLines(bindings.runtime_js) + 2});
     defer allocator.free(expected);
     try std.testing.expect(std.mem.indexOf(u8, json, expected) != null);
 }

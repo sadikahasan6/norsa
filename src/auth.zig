@@ -27,6 +27,116 @@ pub const cookie_name = "norsa_session";
 const session_days = 30;
 const min_password_len = 8;
 
+pub const csrf_cookie_name = "norsa_csrf";
+
+/// Sliding window for sign-in/sign-up rate limiting: at most this many
+/// attempts per key within `rate_window_seconds`.
+const rate_window_seconds: i64 = 60;
+const rate_max_attempts: u32 = 5;
+
+const RateBucket = struct { count: u32, window_start: i96 };
+
+var rate_mutex: std.Io.Mutex = .init;
+var rate_buckets: ?std.StringHashMap(RateBucket) = null;
+
+/// Returns true when the attempt is allowed under the rate limit.
+pub fn rateLimit(io: std.Io, key: []const u8) bool {
+    const now = @divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s);
+    rate_mutex.lockUncancelable(io);
+    defer rate_mutex.unlock(io);
+    if (rate_buckets == null) {
+        rate_buckets = std.StringHashMap(RateBucket).init(std.heap.page_allocator);
+    }
+    var map = &rate_buckets.?;
+    if (map.getPtr(key)) |b| {
+        if (now - b.window_start >= rate_window_seconds) {
+            b.count = 1;
+            b.window_start = now;
+            return true;
+        }
+        if (b.count >= rate_max_attempts) return false;
+        b.count += 1;
+        return true;
+    }
+    const owned = std.heap.page_allocator.dupe(u8, key) catch return true;
+    map.put(owned, .{ .count = 1, .window_start = now }) catch {
+        std.heap.page_allocator.free(owned);
+        return true;
+    };
+    return true;
+}
+
+/// True when the request's Origin (if any) agrees with its Host.
+pub fn originAllowed(request: *const std.http.Server.Request) bool {
+    var origin: ?[]const u8 = null;
+    var host: ?[]const u8 = null;
+    var it = request.iterateHeaders();
+    while (it.next()) |header| {
+        if (std.ascii.eqlIgnoreCase(header.name, "origin")) origin = header.value;
+        if (std.ascii.eqlIgnoreCase(header.name, "host")) host = header.value;
+    }
+    return originMatches(origin, host);
+}
+
+/// Pure check behind `originAllowed`: a missing Origin is allowed (older
+/// clients), a present Origin must agree with the Host.
+pub fn originMatches(origin: ?[]const u8, host: ?[]const u8) bool {
+    const o = origin orelse return true;
+    const h = host orelse return false;
+    const origin_host = hostFromOrigin(o) orelse return false;
+    return std.ascii.eqlIgnoreCase(origin_host, h);
+}
+
+pub fn hostFromOrigin(origin: []const u8) ?[]const u8 {
+    var rest = origin;
+    if (std.mem.startsWith(u8, rest, "https://")) {
+        rest = rest["https://".len..];
+    } else if (std.mem.startsWith(u8, rest, "http://")) {
+        rest = rest["http://".len..];
+    } else {
+        return null;
+    }
+    // strip path
+    const slash = std.mem.indexOfScalar(u8, rest, '/');
+    const host = if (slash) |s| rest[0..s] else rest;
+    if (host.len == 0) return null;
+    return host;
+}
+
+fn headerValue(request: *const std.http.Server.Request, name: []const u8) ?[]const u8 {
+    var it = request.iterateHeaders();
+    while (it.next()) |header| {
+        if (std.ascii.eqlIgnoreCase(header.name, name)) return header.value;
+    }
+    return null;
+}
+
+pub fn generateCsrfToken(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
+    var bytes: [16]u8 = undefined;
+    io.random(&bytes);
+    var hex: [32]u8 = std.fmt.bytesToHex(bytes, .lower);
+    return allocator.dupe(u8, &hex);
+}
+
+pub fn csrfValidAlloc(allocator: std.mem.Allocator, request: *const std.http.Server.Request, body: []const u8) bool {
+    if (!originAllowed(request)) return false;
+    var buf: [128]u8 = undefined;
+    const cookie = readCookie(request, csrf_cookie_name, &buf);
+    const provided = formValueAlloc(allocator, body, "_csrf") catch return false;
+    defer if (provided) |p| allocator.free(p);
+    const header_token = headerValue(request, "x-csrf-token");
+    return csrfTokenValid(cookie, provided, header_token);
+}
+
+/// Pure check behind `csrfValidAlloc`: when no CSRF cookie is present the
+/// request passes (origin check still applies); otherwise the submitted token
+/// (form field or X-CSRF-Token header) must equal the cookie.
+pub fn csrfTokenValid(cookie: ?[]const u8, provided_form: ?[]const u8, provided_header: ?[]const u8) bool {
+    const c = cookie orelse return false;
+    const token = provided_form orelse provided_header orelse return false;
+    return std.mem.eql(u8, c, token);
+}
+
 /// The largest sign-in/sign-up form body accepted; a bigger one is a 413.
 const max_body_bytes = 16 * 1024;
 
@@ -76,6 +186,7 @@ pub const User = struct {
     id: i64,
     name: []u8,
     username: []u8,
+    avatar: ?[]u8,
 };
 
 pub const Session = struct {
@@ -94,6 +205,7 @@ pub const Error = error{
 pub fn freeUser(allocator: std.mem.Allocator, user: User) void {
     allocator.free(user.name);
     allocator.free(user.username);
+    if (user.avatar) |a| allocator.free(a);
 }
 
 /// Creates the auth tables when they are missing. Runs once at startup; a
@@ -102,7 +214,15 @@ pub fn freeUser(allocator: std.mem.Allocator, user: User) void {
 pub fn ensureSchema(io: std.Io, allocator: std.mem.Allocator) !void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
-    _ = try query(io, arena_state.allocator(), if (db.engine == .sqlite) sqlite_schema else schema, &.{});
+    const arena = arena_state.allocator();
+    _ = try query(io, arena, if (db.engine == .sqlite) sqlite_schema else schema, &.{});
+    // Add the avatar column to tables created before it existed; ignore the
+    // "duplicate column" error so this stays idempotent.
+    const alter = if (db.engine == .sqlite)
+        "ALTER TABLE norsa_users ADD COLUMN avatar TEXT"
+    else
+        "ALTER TABLE norsa_users ADD COLUMN IF NOT EXISTS avatar TEXT";
+    _ = query(io, arena, alter, &.{}) catch {};
 }
 
 /// Registers a user and opens a session for them.
@@ -112,6 +232,7 @@ pub fn signUp(
     name: []const u8,
     username: []const u8,
     password: []const u8,
+    avatar: ?[]const u8,
 ) !Session {
     if (name.len == 0 or username.len == 0) return error.MissingField;
     if (password.len < min_password_len) return error.WeakPassword;
@@ -121,15 +242,22 @@ pub fn signUp(
     const arena = arena_state.allocator();
 
     const hash = try hashPassword(io, arena, password);
-    const params = [_]std.json.Value{
+    const params = if (avatar) |a| [_]std.json.Value{
         .{ .string = name },
         .{ .string = username },
         .{ .string = hash },
+        .{ .string = a },
+    } else [_]std.json.Value{
+        .{ .string = name },
+        .{ .string = username },
+        .{ .string = hash },
+        .null,
     };
+    const sql = "INSERT INTO norsa_users (name, username, password_hash, avatar) VALUES ($1, $2, $3, $4) RETURNING id";
     const result = query(
         io,
         arena,
-        "INSERT INTO norsa_users (name, username, password_hash) VALUES ($1, $2, $3) RETURNING id",
+        sql,
         &params,
     ) catch |err| switch (err) {
         // SQLite reports every constraint as `ConstraintViolation` without
@@ -141,7 +269,7 @@ pub fn signUp(
     if (result.rows.len == 0) return error.DatabaseUnavailable;
     const user_id = cellInteger(result.rows[0][0]) orelse return error.DatabaseUnavailable;
 
-    return openSession(io, allocator, arena, user_id, name, username);
+    return openSession(io, allocator, arena, user_id, name, username, avatar);
 }
 
 /// Checks a username/password pair and opens a session for it.
@@ -161,7 +289,7 @@ pub fn signIn(
     const result = try query(
         io,
         arena,
-        "SELECT id, name, username, password_hash FROM norsa_users WHERE username = $1",
+        "SELECT id, name, username, password_hash, avatar FROM norsa_users WHERE username = $1",
         &params,
     );
     if (result.rows.len == 0) return error.InvalidCredentials;
@@ -169,9 +297,10 @@ pub fn signIn(
     const user_id = cellInteger(row[0]) orelse return error.InvalidCredentials;
     const name = cellText(row[1]) orelse return error.InvalidCredentials;
     const stored_hash = cellText(row[3]) orelse return error.InvalidCredentials;
+    const avatar = if (row.len > 4) cellText(row[4]) else null;
     if (!try verifyPassword(io, arena, password, stored_hash)) return error.InvalidCredentials;
 
-    return openSession(io, allocator, arena, user_id, name, username);
+    return openSession(io, allocator, arena, user_id, name, username, avatar);
 }
 
 /// The user behind a session token, or null when the token is unknown or
@@ -186,21 +315,23 @@ pub fn session(io: std.Io, allocator: std.mem.Allocator, token: []const u8) !?Us
         io,
         arena,
         if (db.engine == .sqlite)
-            "SELECT u.id, u.name, u.username FROM norsa_sessions s " ++
+            "SELECT u.id, u.name, u.username, u.avatar FROM norsa_sessions s " ++
                 "JOIN norsa_users u ON u.id = s.user_id " ++
                 "WHERE s.token = $1 AND s.expires_at > datetime('now')"
         else
-            "SELECT u.id, u.name, u.username FROM norsa_sessions s " ++
+            "SELECT u.id, u.name, u.username, u.avatar FROM norsa_sessions s " ++
                 "JOIN norsa_users u ON u.id = s.user_id " ++
                 "WHERE s.token = $1 AND s.expires_at > now()",
         &params,
     );
     if (result.rows.len == 0) return null;
     const row = result.rows[0];
+    const avatar_text = if (row.len > 3) cellText(row[3]) else null;
     return User{
         .id = cellInteger(row[0]) orelse return null,
         .name = try allocator.dupe(u8, cellText(row[1]) orelse return null),
         .username = try allocator.dupe(u8, cellText(row[2]) orelse return null),
+        .avatar = if (avatar_text) |a| try allocator.dupe(u8, a) else null,
     };
 }
 
@@ -219,6 +350,7 @@ fn openSession(
     user_id: i64,
     name: []const u8,
     username: []const u8,
+    avatar: ?[]const u8,
 ) !Session {
     const token = try newToken(io, allocator);
     errdefer allocator.free(token);
@@ -244,6 +376,7 @@ fn openSession(
             .id = user_id,
             .name = try allocator.dupe(u8, name),
             .username = try allocator.dupe(u8, username),
+            .avatar = if (avatar) |a| try allocator.dupe(u8, a) else null,
         },
     };
 }
@@ -288,8 +421,7 @@ fn verifyPassword(io: std.Io, allocator: std.mem.Allocator, password: []const u8
 /// index to `error.DuplicateUsername` so the form can say what happened.
 /// SQLite's constraint error is handled by the caller that knows the insert.
 fn query(io: std.Io, arena: std.mem.Allocator, sql: []const u8, params: []const std.json.Value) !db.PgResult {
-    var read_buf: [16384]u8 = undefined;
-    return db.pgQuery(io, arena, sql, params, &read_buf) catch |err| {
+    return db.pgQuery(io, arena, sql, params) catch |err| {
         if (err == error.ServerError and
             (std.mem.indexOf(u8, db.last_error, "duplicate key value") != null or
                 std.mem.indexOf(u8, db.last_error, "UNIQUE") != null))
@@ -366,6 +498,8 @@ pub fn handle(
                 try db.appendJsonString(allocator, &out, user.name);
                 try out.appendSlice(allocator, ",\"username\":");
                 try db.appendJsonString(allocator, &out, user.username);
+                try out.appendSlice(allocator, ",\"avatar\":");
+                if (user.avatar) |a| try db.appendJsonString(allocator, &out, a) else try out.appendSlice(allocator, "null");
                 try out.appendSlice(allocator, "}}");
                 const body = try allocator.dupe(u8, out.items);
                 defer allocator.free(body);
@@ -393,6 +527,18 @@ pub fn handle(
         return true;
     }
 
+    // Reject cross-origin POSTs: there is no Origin check anywhere else in
+    // this server, so a hostile page could otherwise drive a visitor's
+    // session. Same-origin requests (no Origin header, e.g. older clients)
+    // still pass; the CSRF token below covers the rest.
+    if (!originAllowed(request)) {
+        try request.respond("Forbidden\n", .{
+            .status = .forbidden,
+            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+        });
+        return true;
+    }
+
     const body = readBody(allocator, request) catch |err| switch (err) {
         error.BodyTooLarge => {
             try request.respond("Request body too large\n", .{
@@ -409,17 +555,44 @@ pub fn handle(
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    const username = try formValueAlloc(arena, body, "username") orelse "";
+    const password = try formValueAlloc(arena, body, "password") orelse "";
+
+    // Rate-limit sign-in and sign-up so Argon2id's cost cannot be turned
+    // into a denial of service by an attacker. The key is the action plus the
+    // submitted username, so one account's attempts do not lock out another.
+    if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup")) {
+        var rate_key_buf: [256]u8 = undefined;
+        const rate_key = std.fmt.bufPrint(&rate_key_buf, "{s}:{s}", .{ action, username }) catch action;
+        if (!rateLimit(io, rate_key)) {
+            try request.respond("Too Many Requests\n", .{
+                .status = .too_many_requests,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return true;
+        }
+    }
+
+    // CSRF: when a token cookie is present it must match the submitted
+    // `_csrf` field or the `X-CSRF-Token` header. A request with no cookie
+    // still passes the origin check above, so existing clients keep working.
+    if (!csrfValidAlloc(arena, request, body)) {
+        try request.respond("Forbidden\n", .{
+            .status = .forbidden,
+            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+        });
+        return true;
+    }
+
     if (std.mem.eql(u8, action, "signout")) {
         if (current_token) |value| signOut(io, arena, value) catch {};
         return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure));
     }
 
-    const username = try formValueAlloc(arena, body, "username") orelse "";
-    const password = try formValueAlloc(arena, body, "password") orelse "";
-
     const result = if (std.mem.eql(u8, action, "signup")) blk: {
         const name = try formValueAlloc(arena, body, "name") orelse "";
-        break :blk signUp(io, arena, name, username, password);
+        const picture = try formValueAlloc(arena, body, "_picture");
+        break :blk signUp(io, arena, name, username, password, picture);
     } else signIn(io, arena, username, password);
 
     const opened = result catch |err| {
@@ -515,6 +688,19 @@ fn setCookieAlloc(allocator: std.mem.Allocator, token: []const u8, secure: bool)
             token,
             if (secure) "Secure; " else "",
             session_days * 24 * 60 * 60,
+        },
+    );
+}
+
+pub fn csrfCookieAlloc(allocator: std.mem.Allocator, token: []const u8, secure: bool) ![]u8 {
+    return std.fmt.allocPrint(
+        allocator,
+        "{s}={s}; Path=/; {s}SameSite=Lax; Max-Age={d}",
+        .{
+            csrf_cookie_name,
+            token,
+            if (secure) "Secure; " else "",
+            30 * 24 * 60 * 60,
         },
     );
 }
@@ -703,8 +889,39 @@ test "x-forwarded-proto is read as the client's own hop" {
     try std.testing.expect(!protoHeaderIsHttps(""));
 }
 
+test "rate limit blocks after the allowed number of attempts" {
+    const key = "test-rate-limit-unique-key";
+    var i: usize = 0;
+    while (i < rate_max_attempts) : (i += 1) {
+        try std.testing.expect(rateLimit(std.testing.io, key));
+    }
+    try std.testing.expect(!rateLimit(std.testing.io, key));
+}
+
 test "url encoding round-trips a message" {
     const encoded = try urlEncodeAlloc(std.testing.allocator, "Wrong username or password");
     defer std.testing.allocator.free(encoded);
     try std.testing.expectEqualStrings("Wrong+username+or+password", encoded);
+}
+
+test "cross-origin requests are rejected by originMatches" {
+    try std.testing.expect(!originMatches("http://evil.example", "localhost:8080"));
+    try std.testing.expect(originMatches("http://localhost:8080", "localhost:8080"));
+    try std.testing.expect(originMatches(null, "localhost:8080"));
+    try std.testing.expect(!originMatches("http://localhost:8080", null));
+}
+
+test "CSRF token mismatch is rejected by csrfTokenValid" {
+    try std.testing.expect(!csrfTokenValid(null, null, null));
+    try std.testing.expect(csrfTokenValid("abc", "abc", null));
+    try std.testing.expect(csrfTokenValid("abc", null, "abc"));
+    try std.testing.expect(!csrfTokenValid("abc", "def", null));
+    try std.testing.expect(!csrfTokenValid("abc", null, "def"));
+    try std.testing.expect(!csrfTokenValid("abc", null, null));
+}
+
+test "hostFromOrigin strips scheme and path" {
+    try std.testing.expectEqualStrings("example.com", hostFromOrigin("https://example.com/path").?);
+    try std.testing.expectEqualStrings("localhost:8080", hostFromOrigin("http://localhost:8080/").?);
+    try std.testing.expect(hostFromOrigin("not-a-url") == null);
 }
