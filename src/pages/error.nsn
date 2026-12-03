@@ -1,0 +1,7 @@
+<norsa:head>
+    <title>Error {page.status}</title>
+</norsa:head>
+
+<h1>{page.status}</h1>
+<p>{page.error.message}</p>
+<a href="/">Back to home</a>

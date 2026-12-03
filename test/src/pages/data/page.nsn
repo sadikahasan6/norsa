@@ -37,16 +37,29 @@
             // return error message;
         } else {
             query("DELETE FROM todos WHERE id = $1", [id]);
-            return { success: true } && goto("/about/home");
+            goto("/about/home");
         }
+    }
+
+    fn fillCsrf(event) {
+        const btn = event.target;
+        const form = btn ? btn.closest('form') : null;
+        if (!form) return;
+        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+        if (m) {
+            const i = form.querySelector('input[name=_csrf]');
+            if (i) i.value = decodeURIComponent(m[1]);
+        }
+        form.submit();
     }
 
     Actions = { create, update, remove }; //Form action functions
 </norsa:script>
 
 <form method="POST" action="?/create" class="flex gap-2">
+    <input type="hidden" name="_csrf" value="" />
     <Input type="text" name="title" placeholder="New todo..." required />
-    <Button type="submit">Add</Button>
+    <Button type="button" onclick={fillCsrf}>Add</Button>
 </form>
 
 <ul>
@@ -54,16 +67,18 @@
     <li>
         <!-- UPDATE FORM -->
         <form method="POST" action="?/update" style="display: inline">
+            <input type="hidden" name="_csrf" value="" />
             <input type="hidden" name="id" value="{todo.id}" />
             <Checkbox name="completed" :checked="{todo.completed}" />
             <Input type="text" name="title" value="{todo.title}" required />
-            <Button type="submit" size="sm">Save</Button>
+            <Button type="button" onclick={fillCsrf} size="sm">Save</Button>
         </form>
 
         <!-- DELETE FORM -->
         <form method="POST" action="?/remove" style="display: inline">
+            <input type="hidden" name="_csrf" value="" />
             <input type="hidden" name="id" value="{todo.id}" />
-            <Button type="submit" variant="destructive" size="sm">Delete</Button>
+            <Button type="button" onclick={fillCsrf} variant="destructive" size="sm">Delete</Button>
         </form>
     </li>
     {/each}

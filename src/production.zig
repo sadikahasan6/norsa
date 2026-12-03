@@ -1048,7 +1048,10 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(target);
 
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
-        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, "")) {
+        var q_csrf_buf: [128]u8 = undefined;
+        const q_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &q_csrf_buf);
+        const q_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, "", q_csrf_cookie, q_csrf_header)) {
             try request.respond("Forbidden\n", .{
                 .status = .forbidden,
                 .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
@@ -1075,6 +1078,24 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     // finished document is reused for the life of the process.
     const cacheable = request.head.method == .GET and auth_token == null;
 
+    // Capture origin + CSRF inputs (and the secure flag) before the body is
+    // read: `iterateHeaders` panics once the head has been consumed.
+    var form_origin_ok = true;
+    var form_csrf_buf: [128]u8 = undefined;
+    const form_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &form_csrf_buf);
+    var form_csrf_header_buf: [256]u8 = undefined;
+    var form_csrf_header_len: usize = 0;
+    if (auth.headerValue(request, "x-csrf-token")) |h| {
+        const n = @min(h.len, form_csrf_header_buf.len);
+        @memcpy(form_csrf_header_buf[0..n], h[0..n]);
+        form_csrf_header_len = n;
+    }
+    const form_csrf_header: ?[]const u8 = if (form_csrf_header_len > 0) form_csrf_header_buf[0..form_csrf_header_len] else null;
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        form_origin_ok = auth.originAllowed(request);
+    }
+
     // Form actions put their fields in the body; read it so keep-alive can
     // carry the next request on this connection.
     var post_body: ?[]const u8 = null;
@@ -1090,7 +1111,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer if (post_body) |body| allocator.free(body);
 
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
-        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, post_body orelse "")) {
+        if (!form_origin_ok or !auth.csrfValidAlloc(allocator, post_body orelse "", form_csrf_cookie, form_csrf_header)) {
             try request.respond("Forbidden\n", .{
                 .status = .forbidden,
                 .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
@@ -1136,7 +1157,6 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
 
-    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     const csrf_token = try auth.generateCsrfToken(io, allocator);
     defer allocator.free(csrf_token);
     const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, secure);

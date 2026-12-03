@@ -48,6 +48,8 @@ const CliMode = enum {
     db_studio,
     init_help,
     init,
+    init_auth_help,
+    init_auth,
 };
 
 pub fn cliMode(args: []const []const u8) CliMode {
@@ -73,6 +75,10 @@ pub fn cliMode(args: []const []const u8) CliMode {
     }
     if (std.mem.eql(u8, args[1], "init")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .init_help;
+        if (args.len > 2 and std.mem.eql(u8, args[2], "auth")) {
+            if (args.len > 3 and (std.mem.eql(u8, args[3], "--help") or std.mem.eql(u8, args[3], "-h"))) return .init_auth_help;
+            return .init_auth;
+        }
         return .init;
     }
     return .help;
@@ -502,8 +508,8 @@ fn resolveTrustProxyProto(init: std.process.Init, io: std.Io, allocator: std.mem
 /// project opts out with `QUERY_ALLOW_ANONYMOUS=1`: the endpoint executes the
 /// project's SQL with the server's database identity, so anyone who can reach
 /// the port would otherwise be able to run every registered statement.
-fn resolveQueryAllowAnonymous(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !bool {
-    const value = (try envSetting(init, io, allocator, "QUERY_ALLOW_ANONYMOUS")) orelse return false;
+fn resolveQueryAllowAnonymous(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, default_value: bool) !bool {
+    const value = (try envSetting(init, io, allocator, "QUERY_ALLOW_ANONYMOUS")) orelse return default_value;
     return truthySetting(value);
 }
 
@@ -1781,6 +1787,22 @@ fn extractStarterLibrary(init: std.process.Init) !bool {
     return true;
 }
 
+fn initializeAuthProject(init: std.process.Init) !void {
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(init.io, "src/pages");
+    try cwd.createDirPath(init.io, "src/pages/+protected");
+
+    const auth_created = createTemplateFile(init.io, "src/pages/auth.nsn", build_options.auth_nsn) catch |err| return err;
+    const protected_created = createTemplateFile(init.io, "src/pages/+protected/page.nsn", build_options.protected_nsn) catch |err| return err;
+
+    std.debug.print("Norsa v{s} Auth project initialized: \n{s}src/pages/auth.nsn\n{s}src/pages/+protected/page.nsn\n", .{
+        build_options.version,
+        if (auth_created) "created " else "kept existing ",
+        if (protected_created) "created " else "kept existing ",
+    });
+}
+
+
 fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
     var file = std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true }) catch |err| {
         if (err == error.PathAlreadyExists) return false;
@@ -1925,7 +1947,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     // Only an explicit opt-in lets a client's `x-forwarded-proto` mark the
     // session cookie Secure; see `resolveTrustProxyProto`.
     const trust_proxy_proto = try resolveTrustProxyProto(init, io, allocator);
-    const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator);
+    const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator, false);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -1979,7 +2001,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
-    query_allow_anonymous = try resolveQueryAllowAnonymous(init, io, allocator);
+    query_allow_anonymous = try resolveQueryAllowAnonymous(init, io, allocator, true);
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
         std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
@@ -2159,7 +2181,10 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
         // Origin check + CSRF: a cross-origin or tokenless drive-by cannot run
         // project SQL against the server's database identity.
-        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, "")) {
+        var q_csrf_buf: [128]u8 = undefined;
+        const q_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &q_csrf_buf);
+        const q_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, "", q_csrf_cookie, q_csrf_header)) {
             try request.respond("Forbidden\n", .{
                 .status = .forbidden,
                 .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
@@ -2181,6 +2206,23 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // only valid while the request head is the reader's current state.
     var token_buf: [128]u8 = undefined;
     const auth_token = auth.readCookie(request, auth.cookie_name, &token_buf);
+
+    // Capture origin + CSRF inputs for form-action POSTs before the body is
+    // read: `iterateHeaders` panics once the head has been consumed.
+    var form_origin_ok = true;
+    var form_csrf_buf: [128]u8 = undefined;
+    const form_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &form_csrf_buf);
+    var form_csrf_header_buf: [256]u8 = undefined;
+    var form_csrf_header_len: usize = 0;
+    if (auth.headerValue(request, "x-csrf-token")) |h| {
+        const n = @min(h.len, form_csrf_header_buf.len);
+        @memcpy(form_csrf_header_buf[0..n], h[0..n]);
+        form_csrf_header_len = n;
+    }
+    const form_csrf_header: ?[]const u8 = if (form_csrf_header_len > 0) form_csrf_header_buf[0..form_csrf_header_len] else null;
+    if (request.head.method == .POST and router.parseFormAction(target) != null) {
+        form_origin_ok = auth.originAllowed(request);
+    }
 
     // Form actions: GET/POST /path?/action embed the submitted fields as page
     // state. The body is read now so an unread body cannot corrupt the next
@@ -2205,7 +2247,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
 
     // Form-action POSTs get the same origin + CSRF gate as the query endpoint.
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
-        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, request, post_body orelse "")) {
+        if (!form_origin_ok or !auth.csrfValidAlloc(allocator, post_body orelse "", form_csrf_cookie, form_csrf_header)) {
             try request.respond("Forbidden\n", .{
                 .status = .forbidden,
                 .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},

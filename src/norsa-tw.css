@@ -1,0 +1,5 @@
+/* Editor-only helper: lets Tailwind CSS IntelliSense resolve the
+   `@import "norsa-tw";` directive in src/layout.css, so utility completions
+   and hovers work in .nsn files. Not built and not served: Norsa's build
+   reads src/layout.css alone, and the server serves public/ and /_norsa.css. */
+@import "tailwindcss";

@@ -103,7 +103,7 @@ pub fn hostFromOrigin(origin: []const u8) ?[]const u8 {
     return host;
 }
 
-fn headerValue(request: *const std.http.Server.Request, name: []const u8) ?[]const u8 {
+pub fn headerValue(request: *const std.http.Server.Request, name: []const u8) ?[]const u8 {
     var it = request.iterateHeaders();
     while (it.next()) |header| {
         if (std.ascii.eqlIgnoreCase(header.name, name)) return header.value;
@@ -118,14 +118,15 @@ pub fn generateCsrfToken(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
     return allocator.dupe(u8, &hex);
 }
 
-pub fn csrfValidAlloc(allocator: std.mem.Allocator, request: *const std.http.Server.Request, body: []const u8) bool {
-    if (!originAllowed(request)) return false;
-    var buf: [128]u8 = undefined;
-    const cookie = readCookie(request, csrf_cookie_name, &buf);
+pub fn csrfValidAlloc(
+    allocator: std.mem.Allocator,
+    body: []const u8,
+    csrf_cookie: ?[]const u8,
+    csrf_header: ?[]const u8,
+) bool {
     const provided = formValueAlloc(allocator, body, "_csrf") catch return false;
     defer if (provided) |p| allocator.free(p);
-    const header_token = headerValue(request, "x-csrf-token");
-    return csrfTokenValid(cookie, provided, header_token);
+    return csrfTokenValid(csrf_cookie, provided, csrf_header);
 }
 
 /// Pure check behind `csrfValidAlloc`: when no CSRF cookie is present the
@@ -151,6 +152,7 @@ pub const schema =
     \\    name TEXT NOT NULL,
     \\    username TEXT NOT NULL UNIQUE,
     \\    password_hash TEXT NOT NULL,
+    \\    avatar TEXT,
     \\    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     \\);
     \\CREATE TABLE IF NOT EXISTS norsa_sessions (
@@ -171,6 +173,7 @@ pub const sqlite_schema =
     \\    name TEXT NOT NULL,
     \\    username TEXT NOT NULL UNIQUE,
     \\    password_hash TEXT NOT NULL,
+    \\    avatar TEXT,
     \\    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     \\);
     \\CREATE TABLE IF NOT EXISTS norsa_sessions (
@@ -215,7 +218,14 @@ pub fn ensureSchema(io: std.Io, allocator: std.mem.Allocator) !void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    _ = try query(io, arena, if (db.engine == .sqlite) sqlite_schema else schema, &.{});
+    // The schema is several statements; Postgres' extended (prepared) protocol
+    // rejects more than one, so use the simple protocol for it. SQLite's exec
+    // handles multiple statements in one call.
+    if (db.engine == .sqlite) {
+        _ = try query(io, arena, sqlite_schema, &.{});
+    } else {
+        _ = try db.pgScript(io, arena, schema);
+    }
     // Add the avatar column to tables created before it existed; ignore the
     // "duplicate column" error so this stays idempotent.
     const alter = if (db.engine == .sqlite)
@@ -527,6 +537,20 @@ pub fn handle(
         return true;
     }
 
+    // Capture the CSRF cookie and header while the request head is still the
+    // reader's current state: `readBody` below consumes the head and makes
+    // `iterateHeaders` (and therefore `readCookie`/`headerValue`) panic.
+    var csrf_buf: [128]u8 = undefined;
+    const csrf_cookie = readCookie(request, csrf_cookie_name, &csrf_buf);
+    var csrf_header_buf: [256]u8 = undefined;
+    var csrf_header_len: usize = 0;
+    if (headerValue(request, "x-csrf-token")) |h| {
+        const n = @min(h.len, csrf_header_buf.len);
+        @memcpy(csrf_header_buf[0..n], h[0..n]);
+        csrf_header_len = n;
+    }
+    const csrf_header: ?[]const u8 = if (csrf_header_len > 0) csrf_header_buf[0..csrf_header_len] else null;
+
     // Reject cross-origin POSTs: there is no Origin check anywhere else in
     // this server, so a hostile page could otherwise drive a visitor's
     // session. Same-origin requests (no Origin header, e.g. older clients)
@@ -576,7 +600,7 @@ pub fn handle(
     // CSRF: when a token cookie is present it must match the submitted
     // `_csrf` field or the `X-CSRF-Token` header. A request with no cookie
     // still passes the origin check above, so existing clients keep working.
-    if (!csrfValidAlloc(arena, request, body)) {
+    if (!csrfValidAlloc(arena, body, csrf_cookie, csrf_header)) {
         try request.respond("Forbidden\n", .{
             .status = .forbidden,
             .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},

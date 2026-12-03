@@ -12,10 +12,11 @@
     // The server hands over the query string: no URLSearchParams needed.
     // A failure redirect names the form that failed, so the error shows on
     // the tab the visitor was using.
-    let error = page.query.error || "";
+    let authError = "";
     let mode = page.query.mode === "signin" ? "signin" : "signup";
 
     onMount(async () => {
+        if (page.query && page.query.error) authError = page.query.error;
         // Already signed in: there is nothing left to ask here. `norsa.signedIn`
         // cannot answer that on its own: `ns build` prerenders this page once
         // with no request, so its markup carries `signedIn: false` even for a
@@ -34,12 +35,55 @@
 
     fn showSignup() {
         mode = "signup";
-        error = "";
+        authError = "";
     }
 
     fn showSignin() {
         mode = "signin";
-        error = "";
+        authError = "";
+    }
+
+    fn handleSignin(event) {
+        const btn = event.target;
+        const form = btn ? btn.closest('form') : null;
+        if (!form) return;
+        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+        if (m) {
+            const i = form.querySelector('input[name=_csrf]');
+            if (i) i.value = decodeURIComponent(m[1]);
+        }
+        form.submit();
+    }
+
+    fn handleSignup(event) {
+        const btn = event.target;
+        const form = btn ? btn.closest('form') : null;
+        if (!form) return;
+        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+        if (m) {
+            const i = form.querySelector('input[name=_csrf]');
+            if (i) i.value = decodeURIComponent(m[1]);
+        }
+        const pic = form.querySelector('#signup-picture');
+        const hid = form.querySelector('input[name=_picture]');
+        if (pic && pic.files && pic.files[0] && hid) {
+            const file = pic.files[0];
+            const MAX_BYTES = 2 * 1024 * 1024;
+            if (file.size > MAX_BYTES) {
+                authError = 'Profile picture must be 2 MB or smaller.';
+                return;
+            }
+            const r = new FileReader();
+            r.onload = function() {
+                if (!r.result) { authError = 'Could not read the picture.'; return; }
+                hid.value = r.result;
+                form.submit();
+            };
+            r.onerror = function() { authError = 'Could not read the picture.'; };
+            r.readAsDataURL(file);
+            return;
+        }
+        form.submit();
     }
 </norsa:script>
 
@@ -62,118 +106,65 @@
             </p>
         </div>
 
-        <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <Card>
             <div class="mb-6 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-                <button
-                    type="button"
-                    onclick={showSignup}
-                    class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors {mode === 'signup' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'}"
-                >
+                <Button type="button" onclick={showSignup} className="rounded-md px-3 py-1.5 text-sm font-medium transition-colors {mode === 'signup' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'}">
                     Sign up
-                </button>
-                <button
-                    type="button"
-                    onclick={showSignin}
-                    class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors {mode === 'signin' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'}"
-                >
+                </Button>
+                <Button type="button" onclick={showSignin} className="rounded-md px-3 py-1.5 text-sm font-medium transition-colors {mode === 'signin' ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-slate-100' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'}">
                     Sign in
-                </button>
+                </Button>
             </div>
 
-            {#if error}
+            {#if authError !== ''}
             <div class="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
                 <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="10" />
                     <line x1="12" y1="8" x2="12" y2="12" />
                     <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
-                <span>{error}</span>
+                <span>{authError}</span>
             </div>
             {/if}
 
             {#if mode === 'signup'}
-            <form method="POST" action="/_norsa/auth/signup" class="space-y-4" onsubmit="var f=this; var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=f.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);} var pic=f.querySelector('#signup-picture'); var hid=f.querySelector('input[name=_picture]'); if(pic && pic.files && pic.files[0] && hid){ var r=new FileReader(); r.onload=function(){ hid.value=r.result; f.submit(); }; r.readAsDataURL(pic.files[0]); return false; }">
+            <form method="POST" action="/_norsa/auth/signup" class="space-y-4">
                 <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="name" class="text-sm font-medium">Full name</label>
-                    <input
-                        id="name"
-                        type="text"
-                        placeholder="Ada Lovelace"
-                        name="name"
-                        required
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:placeholder:text-slate-500"
-                    />
+                    <Input id="name" type="text" placeholder="Ada Lovelace" name="name" required className="h-10" />
                 </div>
                 <div class="space-y-1.5">
                     <label for="signup-username" class="text-sm font-medium">Username</label>
-                    <input
-                        id="signup-username"
-                        type="text"
-                        placeholder="ada"
-                        name="username"
-                        required
-                        autocomplete="username"
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:placeholder:text-slate-500"
-                    />
+                    <Input id="signup-username" type="text" placeholder="ada" name="username" required autocomplete="username" className="h-10" />
                 </div>
                 <div class="space-y-1.5">
                     <label for="signup-picture" class="text-sm font-medium">Profile picture (optional)</label>
-                    <input
-                        id="signup-picture"
-                        type="file"
-                        accept="image/*"
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium dark:border-slate-800 dark:file:bg-slate-800"
-                    />
+                    <Input id="signup-picture" type="file" accept="image/*" className="h-10" />
                 </div>
                 <input type="hidden" name="_picture" value="" />
                 <div class="space-y-1.5">
                     <label for="signup-password" class="text-sm font-medium">Password</label>
-                    <input
-                        id="signup-password"
-                        type="password"
-                        placeholder="At least 8 characters"
-                        name="password"
-                        required
-                        minlength="8"
-                        autocomplete="new-password"
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:placeholder:text-slate-500"
-                    />
+                    <Input id="signup-password" type="password" placeholder="At least 8 characters" name="password" required minlength="8" autocomplete="new-password" className="h-10" />
                 </div>
-                <button type="submit" class="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                <Button type="button" onclick={handleSignup} className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
                     Create account
-                </button>
+                </Button>
             </form>
             {:else}
-            <form method="POST" action="/_norsa/auth/signin" class="space-y-4" onsubmit="var m=document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/); if(m){var i=this.querySelector('input[name=_csrf]'); if(i) i.value=decodeURIComponent(m[1]);}">
+            <form method="POST" action="/_norsa/auth/signin" class="space-y-4">
                 <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
                     <label for="signin-username" class="text-sm font-medium">Username</label>
-                    <input
-                        id="signin-username"
-                        type="text"
-                        placeholder="ada"
-                        name="username"
-                        required
-                        autocomplete="username"
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:placeholder:text-slate-500"
-                    />
+                    <Input id="signin-username" type="text" placeholder="ada" name="username" required autocomplete="username" className="h-10" />
                 </div>
                 <div class="space-y-1.5">
                     <label for="signin-password" class="text-sm font-medium">Password</label>
-                    <input
-                        id="signin-password"
-                        type="password"
-                        placeholder="Your password"
-                        name="password"
-                        required
-                        autocomplete="current-password"
-                        class="flex h-10 w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-xs transition-colors placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:placeholder:text-slate-500"
-                    />
+                    <Input id="signin-password" type="password" placeholder="Your password" name="password" required autocomplete="current-password" className="h-10" />
                 </div>
-                <button type="submit" class="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                <Button type="button" onclick={handleSignin} className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
                     Sign in
-                </button>
+                </Button>
             </form>
             {/if}
 
@@ -182,6 +173,6 @@
                 sessions in <code class="rounded bg-slate-100 px-1 py-0.5 text-slate-700 dark:bg-slate-800 dark:text-slate-300">norsa_sessions</code>.
                 Passwords are hashed with Argon2id.
             </p>
-        </div>
+        </Card>
     </div>
 </div>

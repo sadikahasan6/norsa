@@ -29,14 +29,16 @@
 	type size = sizes.default("default");
 	type href = default("");
 	type onclick = default("() => {}");
+	type type = default("button");
+	type className = default("");
 </norsa:script>
 
 {#if href}
-<a href="{href}" class="{baseline} {variant} {size}" onclick="{onclick}">
+<a href="{href}" class="{baseline} {variant} {size} {className}" onclick="{onclick}">
 	<slot />
 </a>
 {:else}
-<button class="{baseline} {variant} {size}" onclick="{onclick}">
+<button type="{type}" class="{baseline} {variant} {size} {className}" onclick="{onclick}">
 	<slot />
 </button>
 {/if}
