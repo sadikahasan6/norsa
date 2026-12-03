@@ -1,8 +1,0 @@
-<norsa:head>
-    <title>Norsa</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-</norsa:head>
-
-<main>
-    <slot />
-</main>

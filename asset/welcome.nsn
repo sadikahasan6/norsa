@@ -4,47 +4,9 @@
     <title>Norsa</title>
 </norsa:head>
 
-<norsa:script>
-    let theme = "light";
-
-    fn setTheme(next) {
-        theme = next;
-        const dark = next === "dark";
-        document.documentElement.classList.toggle("dark", dark);
-        document.documentElement.style.colorScheme = next;
-        try {
-            localStorage.setItem("norsa-theme", next);
-        } catch (error) {}
-        const button = document.getElementById("theme-toggle");
-        if (button) {
-            button.textContent = dark ? "☀ Light" : "☾ Dark";
-            button.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
-        }
-    }
-
-    fn toggleTheme() {
-        setTheme(theme === "dark" ? "light" : "dark");
-    }
-
-    onMount(() => {
-        let saved = null;
-        try {
-            saved = localStorage.getItem("norsa-theme");
-        } catch (error) {}
-        const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        setTheme(saved === "dark" || saved === "light" ? saved : systemDark ? "dark" : "light");
-    });
-</norsa:script>
-
 <div class="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
     <div class="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
         <header class="text-center">
-            <div class="flex justify-end">
-                <button id="theme-toggle" type="button" onclick="{toggleTheme}" aria-label="Switch to dark mode"
-                    class="rounded-lg border border-slate-300 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:bg-slate-800">
-                    ☾ Dark
-                </button>
-            </div>
             <img src="/favicon.svg" alt="Norsa" class="mx-auto h-12 w-12" />
             <h1 class="mt-6 text-4xl font-bold tracking-tight md:text-5xl">Welcome to Norsa</h1>
             <p class="mx-auto mt-4 max-w-xl text-lg leading-8 text-slate-600 dark:text-slate-400">

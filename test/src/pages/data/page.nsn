@@ -1,7 +1,16 @@
+<!--
+  Data demo: a tiny todo CRUD app backed by the configured database.
+
+  The `todos` table is created on first render if it does not exist, so the
+  page works right after `ns init db` without a separate migration. Each
+  form posts to a named form action (create/update/remove) that runs on the
+  server and re-renders the page.
+-->
+
 <norsa:script>
-    const todos = query(
-        "SELECT id, title, completed FROM todos ORDER BY id DESC",
-    ).rows;
+    query("CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0)");
+
+    const todos = query("SELECT id, title, completed FROM todos ORDER BY id DESC").rows;
 
     const fd = formData();
     const title = fd.title;
@@ -10,35 +19,30 @@
 
     fn create() {
         if (!title) {
-            // return error message
-        } else {
-            query("INSERT INTO todos (title) VALUES ($1)", [title]);
-            return { success: true };
+            return;
         }
+        query("INSERT INTO todos (title) VALUES ($1)", [title]);
+        return { success: true };
     }
 
     fn update() {
         if (!title || !id) {
-            // return error message;
-        } else {
-            query("UPDATE todos SET title = $1, completed = $2 WHERE id = $3", [
-                title,
-                // An unchecked checkbox sends no field at all, so only an
-                // explicitly checked one counts as completed.
-                completed === "on" || completed === "true",
-                id,
-            ]);
-            return { success: true };
+            return;
         }
+        query("UPDATE todos SET title = $1, completed = $2 WHERE id = $3", [
+            title,
+            completed === "on" || completed === "true",
+            Number(id),
+        ]);
+        return { success: true };
     }
 
     fn remove() {
         if (!id) {
-            // return error message;
-        } else {
-            query("DELETE FROM todos WHERE id = $1", [id]);
-            goto("/about/home");
+            return;
         }
+        query("DELETE FROM todos WHERE id = $1", [Number(id)]);
+        return { success: true };
     }
 
     fn fillCsrf(event) {
@@ -53,33 +57,41 @@
         form.submit();
     }
 
-    Actions = { create, update, remove }; //Form action functions
+    Actions = { create, update, remove };
 </norsa:script>
 
-<form method="POST" action="?/create" class="flex gap-2">
-    <input type="hidden" name="_csrf" value="" />
-    <Input type="text" name="title" placeholder="New todo..." required />
-    <Button type="button" onclick={fillCsrf}>Add</Button>
-</form>
+<norsa:head>
+    <title>Data</title>
+</norsa:head>
 
-<ul>
-    {#each todos as todo}
-    <li>
-        <!-- UPDATE FORM -->
-        <form method="POST" action="?/update" style="display: inline">
-            <input type="hidden" name="_csrf" value="" />
-            <input type="hidden" name="id" value="{todo.id}" />
-            <Checkbox name="completed" :checked="{todo.completed}" />
-            <Input type="text" name="title" value="{todo.title}" required />
-            <Button type="button" onclick={fillCsrf} size="sm">Save</Button>
-        </form>
+<div class="mx-auto max-w-2xl px-4 py-10">
+    <h1 class="text-2xl font-semibold tracking-tight">Todos</h1>
+    <p class="mt-2 text-sm text-slate-600 dark:text-slate-400">
+        A small CRUD sample backed by your configured database.
+    </p>
 
-        <!-- DELETE FORM -->
-        <form method="POST" action="?/remove" style="display: inline">
-            <input type="hidden" name="_csrf" value="" />
-            <input type="hidden" name="id" value="{todo.id}" />
-            <Button type="button" onclick={fillCsrf} variant="destructive" size="sm">Delete</Button>
-        </form>
-    </li>
-    {/each}
-</ul>
+    <form method="POST" action="?/create" class="mt-6 flex gap-2">
+        <input type="hidden" name="_csrf" value="" />
+        <Input type="text" name="title" placeholder="New todo..." required className="h-10 flex-1" />
+        <Button type="button" onclick={fillCsrf}>Add</Button>
+    </form>
+
+    <ul class="mt-6 space-y-3">
+        {#each todos as todo}
+        <li class="flex items-center gap-2">
+            <form method="POST" action="?/update" class="flex flex-1 items-center gap-2">
+                <input type="hidden" name="_csrf" value="" />
+                <input type="hidden" name="id" value="{todo.id}" />
+                <input type="checkbox" name="completed" checked={todo.completed === 1} class="peer size-4 shrink-0 cursor-pointer rounded-sm border border-slate-300 accent-slate-900 shadow-xs transition-shadow focus:outline-none focus:ring-2 focus:ring-slate-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:accent-slate-50" />
+                <Input type="text" name="title" value="{todo.title}" required className="h-9 flex-1" />
+                <Button type="button" onclick={fillCsrf} size="sm">Save</Button>
+            </form>
+            <form method="POST" action="?/remove" class="inline">
+                <input type="hidden" name="_csrf" value="" />
+                <input type="hidden" name="id" value="{todo.id}" />
+                <Button type="button" onclick={fillCsrf} variant="destructive" size="sm">Delete</Button>
+            </form>
+        </li>
+        {/each}
+    </ul>
+</div>

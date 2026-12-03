@@ -37,6 +37,7 @@
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">onMount(fn)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs once after the page mounts. Great for themes and focus.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">urlMatch(pattern):attr</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Attribute directive that applies an attribute only while the current URL matches <code class="font-mono">pattern</code> (or the element's own <code class="font-mono">href</code> when omitted). Used for active-link styling.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">goto(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Client-side navigation with active-link updates.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">redirect(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Full navigation to another document.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">query(sql, params)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs SQL against the configured database and returns rows.</td></tr>

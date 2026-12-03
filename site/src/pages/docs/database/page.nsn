@@ -77,6 +77,22 @@ ns init auth</code></pre>
 <pre class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;#if norsa.signedIn&#125;
   &lt;p&gt;Hello, &#123;norsa.user.name&#125;&lt;/p&gt;
 &#123;/if&#125;</code></pre>
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">CSRF protection</h2>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    A folder prefixed with <code class="font-mono">+</code> is protected server-side. The 401 document comes from <code class="font-mono">error.nsn</code>; <code class="font-mono">ns init auth</code> adds a redirect to <code class="font-mono">/auth</code> at the top of that file.
+    Norsa protects form actions with a double-submit cookie. The server sets a random token in an HttpOnly-ish cookie and the same value must be echoed back in the request body or an <code class="font-mono">X-CSRF-Token</code> header. A cross-site attacker can make the browser send the cookie, but cannot read its value, so they cannot forge the matching field.
+</p>
+<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="w-full text-left font-mono text-xs">
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-2.5 text-slate-500">Cookie</td><td class="px-4 py-2.5">csrf_token=abc123</td><td class="px-4 py-2.5 text-slate-500">sent automatically</td></tr>
+            <tr><td class="px-4 py-2.5 text-slate-500">Body / header</td><td class="px-4 py-2.5">_csrf=abc123</td><td class="px-4 py-2.5 text-slate-500">must be echoed by client</td></tr>
+            <tr><td class="px-4 py-2.5 text-slate-500">Server</td><td class="px-4 py-2.5">cookie == submitted</td><td class="px-4 py-2.5 text-slate-500">403 otherwise</td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Templates embed a hidden <code class="font-mono">_csrf</code> field and fill it client-side before submit (see <code class="font-mono">fillCsrf</code> / <code class="font-mono">handleSignout</code>). The token is required whenever it is supplied — a plain HTML form that omits it does not silently bypass the check. Capture the cookie and header <em>before</em> reading the request body, since header iteration panics after consumption.
+</p>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Pair this with the <code class="font-mono">SameSite=Lax</code> session cookie and an <code class="font-mono">Origin</code> check on mutating requests for defense in depth.
 </p>

@@ -581,7 +581,7 @@ fn printHelp() !void {
             "  build         Build a production bundle into dist/\n" ++
             "  serve         Serve the production bundle from dist/\n" ++
             "  db:studio     Browse and query the project database in the browser\n" ++
-            "  init          Create a project (ns init db, ns init auth configure it)\n" ++
+            "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  --help, -h    Show help for ns or a command\n",
@@ -713,6 +713,19 @@ fn printInitAuthHelp() !void {
             "\x1b[34mNotes:\x1b[0m\n" ++
             "  The command refuses to run without a configured, reachable database:\n" ++
             "  the pages store accounts and sessions, so run `ns init db` first.\n",
+        .{},
+    );
+}
+
+fn printInitDataHelp() !void {
+    std.debug.print(
+        "\x1b[32mAdd a small todo CRUD data page to the project.\x1b[0m\n" ++
+            "Usage: ns init data [flags]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --help, -h    Show help for the init data command.\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  The page creates its `todos` table on first render, so a configured\n" ++
+            "  database is enough; run `ns init db` first.\n",
         .{},
     );
 }
@@ -891,6 +904,14 @@ pub fn run(init: std.process.Init) !void {
             }
             return initializeAuth(init);
         }
+        if (std.mem.eql(u8, next_arg, "data")) {
+            while (args_it.next()) |argument| {
+                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitDataHelp();
+                std.debug.print("Unknown option for `ns init data`: {s}. Usage: ns init data [--help]\n", .{argument});
+                std.process.exit(2);
+            }
+            return initializeData(init);
+        }
         std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth] [--help]\n", .{next_arg});
         std.process.exit(2);
     }
@@ -1010,20 +1031,42 @@ const default_layout_page =
     \\</norsa:head>
     \\
     \\<norsa:script>
-    \\    // Apply the stored theme (or the system one when nothing is stored)
-    \\    // before anything paints, so every page starts in the right scheme.
+    \\    let theme = "light";
+    \\
+    \\    fn setTheme(next) {
+    \\        theme = next;
+    \\        const dark = next === "dark";
+    \\        document.documentElement.classList.toggle("dark", dark);
+    \\        document.documentElement.style.colorScheme = next;
+    \\        try {
+    \\            localStorage.setItem("norsa-theme", next);
+    \\        } catch (error) {}
+    \\        const button = document.getElementById("theme-toggle");
+    \\        if (button) {
+    \\            button.textContent = dark ? "☀ Light" : "☾ Dark";
+    \\            button.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+    \\        }
+    \\    }
+    \\
+    \\    fn toggleTheme() {
+    \\        setTheme(theme === "dark" ? "light" : "dark");
+    \\    }
+    \\
     \\    onMount(() => {
     \\        let saved = null;
     \\        try {
     \\            saved = localStorage.getItem("norsa-theme");
     \\        } catch (error) {}
-    \\        const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    \\        document.documentElement.classList.toggle("dark", dark);
-    \\        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    \\        const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    \\        setTheme(saved === "dark" || saved === "light" ? saved : systemDark ? "dark" : "light");
     \\    });
     \\</norsa:script>
     \\
     \\<main class="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    \\    <button id="theme-toggle" type="button" onclick="{toggleTheme}" aria-label="Switch to dark mode"
+    \\        class="fixed right-4 top-4 z-50 rounded-lg border border-slate-300 bg-white/80 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-300 dark:hover:bg-slate-800">
+    \\        ☾ Dark
+    \\    </button>
     \\    <slot />
     \\</main>
     \\
@@ -1045,6 +1088,8 @@ const default_error_page =
     \\        const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     \\        document.documentElement.classList.toggle("dark", dark);
     \\        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+    \\        const toggle = document.getElementById("theme-toggle");
+    \\        if (toggle) toggle.remove();
     \\    });
     \\</norsa:script>
     \\
@@ -1408,6 +1453,20 @@ fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
     try requireProject(io, "ns init db");
+
+    // Scaffold the sample todo data page regardless of whether the database
+    // is being configured for the first time or already exists, so `ns init db`
+    // always leaves a usable /data page behind (createTemplateFile keeps an
+    // existing file).
+    const cwd0 = std.Io.Dir.cwd();
+    cwd0.createDirPath(io, "src/pages/data") catch {};
+    const data_created_early = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| {
+        std.debug.print("\x1b[33mCould not scaffold the data page: {}\x1b[0m\n", .{err});
+        return err;
+    };
+    std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
+        if (data_created_early) "created " else "kept existing ",
+    });
 
     const existing = try resolveDbSettings(init, io, allocator);
     if (existing) |settings| {
@@ -1799,6 +1858,17 @@ fn initializeAuthProject(init: std.process.Init) !void {
         build_options.version,
         if (auth_created) "created " else "kept existing ",
         if (protected_created) "created " else "kept existing ",
+    });
+}
+
+fn initializeData(init: std.process.Init) !void {
+    const io = init.io;
+    try requireProject(io, "ns init data");
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, "src/pages/data");
+    const data_created = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| return err;
+    std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
+        if (data_created) "created " else "kept existing ",
     });
 }
 

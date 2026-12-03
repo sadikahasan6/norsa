@@ -47,6 +47,10 @@
         const btn = event.target;
         const form = btn ? btn.closest('form') : null;
         if (!form) return;
+        const username = form.querySelector('[name=username]');
+        const password = form.querySelector('[name=password]');
+        if (!username || !username.value.trim()) { authError = 'Please enter your username.'; return; }
+        if (!password || !password.value) { authError = 'Please enter your password.'; return; }
         const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
         if (m) {
             const i = form.querySelector('input[name=_csrf]');
@@ -59,6 +63,12 @@
         const btn = event.target;
         const form = btn ? btn.closest('form') : null;
         if (!form) return;
+        const name = form.querySelector('[name=name]');
+        const username = form.querySelector('[name=username]');
+        const password = form.querySelector('[name=password]');
+        if (!name || !name.value.trim()) { authError = 'Please enter your name.'; return; }
+        if (!username || !username.value.trim()) { authError = 'Please enter a username.'; return; }
+        if (!password || password.value.length < 8) { authError = 'Password must be at least 8 characters.'; return; }
         const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
         if (m) {
             const i = form.querySelector('input[name=_csrf]');
