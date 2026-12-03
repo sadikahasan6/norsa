@@ -18,6 +18,18 @@
     onMount(() => {
         if (!norsa.signedIn) goto("/auth");
     });
+
+    fn handleSignout(event) {
+        const btn = event.target;
+        const form = btn ? btn.closest('form') : null;
+        if (!form) return;
+        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+        if (m) {
+            const i = form.querySelector('input[name=_csrf]');
+            if (i) i.value = decodeURIComponent(m[1]);
+        }
+        form.submit();
+    }
 </norsa:script>
 
 <norsa:head>
@@ -48,7 +60,8 @@
             </div>
 
             <form method="POST" action="/_norsa/auth/signout" class="mt-6">
-                <button type="submit" class="inline-flex h-10 w-full items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800">
+                <input type="hidden" name="_csrf" value="" />
+                <button type="button" onclick={handleSignout} class="inline-flex h-10 w-full items-center justify-center rounded-md border border-slate-200 bg-white px-4 text-sm font-medium text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-800">
                     Sign out
                 </button>
             </form>
