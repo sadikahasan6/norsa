@@ -9,10 +9,8 @@ follows Norsa's rules strictly:
   the tag name. A component with sub-components keeps its whole family in a
   folder of the same name — `Accordion/Accordion.nsn` next to `AccordionItem.nsn`,
   `AccordionTrigger.nsn` and `AccordionContent.nsn` — so the top level holds one
-  file per standalone component and one folder per compound one (56 components,
-  125 files). Compound families: Accordion, Alert, AlertDialog, Breadcrumb, Card, Carousel,
-Command, InputOTP, Menubar, NavigationMenu, Select, Table, Tabs, ToggleGroup,
-Tooltip.
+  file per standalone component and one folder per compound one (55 components,
+  163 files). Compound families: Accordion, Alert, AlertDialog, Breadcrumb, Card, Carousel, Collapsible, Command, ContextMenu, Drawer, HoverCard, InputOTP, Menubar, NavigationMenu, Pagination, Popover, RadioGroup, Select, Sheet, Table, Tabs, ToggleGroup, Tooltip.
 - Props are declared with Norsa's `type name = default("default")` syntax and
   referenced as `{name}` in markup.
 - Styling uses Tailwind utility classes with `dark:` variants, mirroring the
@@ -45,20 +43,29 @@ Use a component by its file name (Norsa discovers any `.nsn` under `src/`):
 
 ## Components
 
-56 components in 125 files: 42 single files at the top level and 14 folders
+55 components in 163 files: 32 single files at the top level and 23 folders
 for the compound families.
 
 ```
-Breadcrumb/             Breadcrumb, BreadcrumbList, BreadcrumbItem, BreadcrumbLink, BreadcrumbPage, BreadcrumbSeparator
 Accordion/           Accordion, AccordionContent, AccordionItem, AccordionTrigger
 Alert/               Alert, AlertDescription, AlertTitle
 AlertDialog/         AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle
+Breadcrumb/          Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator
 Card/                Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle
 Carousel/            Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious
+Collapsible/         Collapsible, CollapsibleContent, CollapsibleTrigger
 Command/             Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut
-InputOTP/             InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator
+ContextMenu/         ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuRadioItem, ContextMenuTrigger
+Drawer/              Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle, DrawerTrigger
+HoverCard/           HoverCard, HoverCardContent, HoverCardTrigger
+InputOTP/            InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot
 Menubar/             Menubar, MenubarCheckboxItem, MenubarContent, MenubarGroup, MenubarItem, MenubarLabel, MenubarMenu, MenubarRadioGroup, MenubarRadioItem, MenubarSeparator, MenubarShortcut, MenubarSub, MenubarSubContent, MenubarSubTrigger, MenubarTrigger
-NavigationMenu/       NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuIndicator, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger
+NavigationMenu/      NavigationMenu, NavigationMenuContent, NavigationMenuIndicator, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger
+Pagination/          Pagination, PaginationContent, PaginationEllipsis, PaginationItem, PaginationLink, PaginationNext, PaginationPrevious
+Popover/             Popover, PopoverContent, PopoverTrigger
+RadioGroup/          RadioGroup, RadioGroupItem
+Select/              Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue
+Sheet/               Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger
 Table/               Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow
 Tabs/                TabsContent, TabsList, TabsTrigger
 ToggleGroup/         ToggleGroup, ToggleGroupItem
@@ -67,13 +74,12 @@ Tooltip/             Tooltip, TooltipContent, TooltipTrigger
 
 Single-file components:
 
-AspectRatio, Avatar, Badge, Button, ButtonGroup,
-Calendar, Chart, Checkbox, Collapsible, ContextMenu, DatePicker,
-Dialog, Drawer, DropdownMenu, Empty, Field, Form, HoverCard, Input,
-InputGroup, Item, Kbd, Label, NativeSelect,
-Pagination, Popover, Progress, RadioGroup, RadioGroupItem, Resizable,
-ScrollArea, Separator, Sheet, Sidebar, Skeleton, Slider, Sonner,
-Spinner, Switch, Textarea, Toggle
+AspectRatio, Avatar, Badge, Button, ButtonGroup, Calendar,
+Chart, Checkbox, DatePicker, Dialog, DropdownMenu, Empty,
+Field, Form, Input, InputGroup, Item, Kbd,
+Label, NativeSelect, Progress, Resizable, ScrollArea, Separator,
+Sidebar, Skeleton, Slider, Sonner, Spinner, Switch,
+Textarea, Toggle
 
 ## Conventions
 
@@ -291,7 +297,7 @@ still exist for custom layouts, but a card no longer needs them.
 
 ## Drawer
 
-A bottom sheet driven by `window.norsaDrawer(true)`; Escape, the overlay or any
+A bottom sheet opened by `<DrawerTrigger>`; Escape, the overlay or any
 `data-drawer-close` element closes it. The panel slides up from the edge over a
 fading overlay.
 
@@ -358,8 +364,8 @@ it stuck on screen.
 
 ## Sheet
 
-A side panel over a fading overlay: `window.norsaSheet(true)` opens it, and
-Escape, an overlay click or any `data-sheet-close` element closes it. Pass
+A side panel over a fading overlay: `<SheetTrigger>` opens it, and Escape,
+an overlay click or any `data-sheet-close` element closes it. Pass
 `side="left"` to slide in from the left edge.
 
 ## Slider

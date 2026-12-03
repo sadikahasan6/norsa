@@ -122,8 +122,8 @@ to configure and none is read by the build.
 `ns init` scaffolds a complete project in the current directory:
 
 - `src/pages/` — a welcome page, layout, and error page
-- `src/lib/shad-norsa/` — 55 shadcn-style components (87 files: 45 single files
-  plus 10 folders for the compound families)
+- `src/lib/shad-norsa/` — 55 shadcn-style components (163 files: 32 single files
+  plus 23 folders for the compound families)
 - `src/lib/tabler-icons v3.51.0/` — the complete Tabler Icons set (6,287 icons)
 - `.env` — every supported setting, with examples and safe defaults
 - `public/favicon.svg` and the editor-only `src/norsa-tw.css` helper

@@ -35,14 +35,14 @@
 </norsa:script>
 
 <div class="relative overflow-hidden">
-    <div class="absolute left-1/2 top-[-12rem] h-[28rem] w-[46rem] -translate-x-1/2 rounded-full bg-gradient-to-br from-emerald-300 to-sky-400 opacity-20 blur-3xl dark:from-emerald-500 dark:to-sky-600 dark:opacity-10"></div>
+    <div class="absolute left-1/2 -top-48 h-112 w-184 -translate-x-1/2 rounded-full bg-gradient-to-br from-emerald-300 to-sky-400 opacity-20 blur-3xl dark:from-emerald-500 dark:to-sky-600 dark:opacity-10"></div>
 
-    <section class="relative mx-auto max-w-6xl px-6 pb-16 pt-20 md:pt-28">
-        <div class="grid items-center gap-12 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:gap-14">
+    <section class="relative mx-auto max-w-6xl px-6 pb-16 pt-12 md:pt-20">
+        <div class="grid items-center gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-14">
 
-            <div class="order-2 lg:order-1">
+            <div class="order-1 lg:order-2">
                 <div class="norsa-fade-in">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 860 420" width="100%" height="100%" style="background: transparent;">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 20 880 420" width="100%" height="100%" style="background: transparent;">
   <defs>
     <linearGradient id="norsa-grad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#10b981" />
@@ -56,9 +56,10 @@
       <stop offset="0%" stop-color="#10b981" stop-opacity="0.24" />
       <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.12" />
     </linearGradient>
-    <linearGradient id="norsa-sign-grad" x1="5.4575" y1="23.9342" x2="49.3688" y2="20.4815" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#bf2d2b" />
-      <stop offset="100%" stop-color="#49a765" stop-opacity="0" />
+    <linearGradient id="norsa-sign-grad" x1="12%" y1="22%" x2="88%" y2="75%">
+      <stop offset="0%" stop-color="#c8372d" />
+      <stop offset="48%" stop-color="#c2b4a3" />
+      <stop offset="100%" stop-color="#c7d8c6" />
     </linearGradient>
     <radialGradient id="ambient-glow" cx="55%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#10b981" stop-opacity="0.22" />
@@ -71,15 +72,24 @@
     </radialGradient>
     <filter id="neon-glow" x="-25%" y="-25%" width="150%" height="150%">
       <feGaussianBlur stdDeviation="4" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
     </filter>
     <filter id="sign-glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="1.6" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+      <feGaussianBlur stdDeviation="3" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
     </filter>
     <filter id="pulse-glow" x="-60%" y="-60%" width="220%" height="220%">
       <feGaussianBlur stdDeviation="3.5" result="blur" />
-      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
     </filter>
     <path id="feed-1" d="M 218 232 L 265 258 L 325 224 L 415 276 L 515 218 L 645 293" />
     <path id="feed-2" d="M 218 244 L 265 270 L 395 195 L 515 264 L 645 189 L 775 264" />
@@ -167,7 +177,7 @@
                 </div>
             </div>
 
-            <div class="order-1 text-center lg:order-2 lg:text-left">
+            <div class="order-2 text-center lg:order-1 lg:text-left">
                 <div class="norsa-fade-up norsa-delay-1 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
                     Zig 0.17.1 · v0.0.5 · zero runtime dependencies
@@ -178,7 +188,7 @@
                 </h1>
                 <p class="norsa-fade-up norsa-delay-3 mx-auto mt-6 max-w-xl text-base leading-8 text-slate-600 sm:text-lg dark:text-slate-400 lg:mx-0">
                     Norsa is a file-based web framework written in Zig, but your apps ship as standalone binaries — no Zig, npm or Python needed on the host. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
-                    use 56 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
+                    use 55 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
                 </p>
                 <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
                     <Button href="/docs/installation" size="lg">Get started →</Button>
@@ -210,7 +220,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
     <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40 norsa-reveal">
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
             <StatItem value="56" label="shad-norsa components" />
-            <StatItem value="6,288" label="Tabler icons" />
+            <StatItem value="6,287" label="Tabler icons" />
             <StatItem value="442 KiB" label="standalone server" />
             <StatItem value="0" label="runtime dependencies" />
         </div>

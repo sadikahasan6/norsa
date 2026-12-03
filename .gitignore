@@ -16,6 +16,7 @@ zig-out
 zig-out-release
 dist
 dist-static
+/site/dist-static/
 bench
 .freebuff
 .gortex
