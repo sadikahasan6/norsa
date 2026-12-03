@@ -1137,6 +1137,7 @@ fn initializeProject(init: std.process.Init) !void {
     ;
     const library_created = extractStarterLibrary(init) catch |err| return err;
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
+    const gitignore_created = createTemplateFile(init.io, ".gitignore", "dist/\ndist-static/\n") catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", default_layout_css) catch |err| return err;

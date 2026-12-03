@@ -15,8 +15,6 @@ AGENTS.md
 .playwright-mcp
 zig-out
 zig-out-release
-dist
-dist-static
 /site/dist-static/
 bench
 .freebuff
@@ -32,3 +30,4 @@ node_modules/
 *.vsix
 *.log
 .DS_Store
+
