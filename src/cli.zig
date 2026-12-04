@@ -1287,12 +1287,19 @@ fn initializeProject(init: std.process.Init) !void {
         // Run again in a project that already chose: report the choice instead
         // of asking to replace it.
         printCurrentDatabase(settings);
+        // A project with a configured database gets the same sample /data page
+        // that `ns init db` writes.
+        try scaffoldDataPage(init.io);
     } else if (prompt.isInteractive(init.io)) {
         var name_buf: [512]u8 = undefined;
         if (try askDatabase(init.io, &name_buf)) |chosen| {
             try writeDbEnv(init.io, std.heap.page_allocator, chosen.engine, chosen.name);
             warnEnvOverride(init);
             printDatabaseConfigured(chosen.engine, chosen.name);
+            // The first run that configures a database also gets the sample
+            // /data page, so `ns init` leaves a usable CRUD example behind
+            // just like `ns init db` does.
+            try scaffoldDataPage(init.io);
         } else {
             std.debug.print("No database written. `ns init db` asks the same questions whenever you're ready.\n", .{});
         }
@@ -1456,17 +1463,8 @@ fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
 
     // Scaffold the sample todo data page regardless of whether the database
     // is being configured for the first time or already exists, so `ns init db`
-    // always leaves a usable /data page behind (createTemplateFile keeps an
-    // existing file).
-    const cwd0 = std.Io.Dir.cwd();
-    cwd0.createDirPath(io, "src/pages/data") catch {};
-    const data_created_early = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| {
-        std.debug.print("\x1b[33mCould not scaffold the data page: {}\x1b[0m\n", .{err});
-        return err;
-    };
-    std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
-        if (data_created_early) "created " else "kept existing ",
-    });
+    // always leaves a usable /data page behind.
+    try scaffoldDataPage(io);
 
     const existing = try resolveDbSettings(init, io, allocator);
     if (existing) |settings| {
@@ -1862,16 +1860,24 @@ fn initializeAuthProject(init: std.process.Init) !void {
 }
 
 fn initializeData(init: std.process.Init) !void {
-    const io = init.io;
-    try requireProject(io, "ns init data");
-    const cwd = std.Io.Dir.cwd();
-    try cwd.createDirPath(io, "src/pages/data");
-    const data_created = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| return err;
-    std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
-        if (data_created) "created " else "kept existing ",
-    });
+    try requireProject(init.io, "ns init data");
+    try scaffoldDataPage(init.io);
 }
 
+/// Writes the sample todo page into an initialized project; an existing page
+/// is kept. `ns init` (once it configures a database), `ns init db` and
+/// `ns init data` all leave the same /data page behind.
+fn scaffoldDataPage(io: Io) !void {
+    const cwd = std.Io.Dir.cwd();
+    cwd.createDirPath(io, "src/pages/data") catch {};
+    const created = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| {
+        std.debug.print("\x1b[33mCould not scaffold the data page: {}\x1b[0m\n", .{err});
+        return err;
+    };
+    std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
+        if (created) "created " else "kept existing ",
+    });
+}
 
 fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
     var file = std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true }) catch |err| {

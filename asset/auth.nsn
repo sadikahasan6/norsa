@@ -83,6 +83,10 @@
                 authError = 'Profile picture must be 2 MB or smaller.';
                 return;
             }
+            if (!file.type || !file.type.startsWith('image/')) {
+                authError = 'Profile picture must be an image.';
+                return;
+            }
             const r = new FileReader();
             r.onload = function() {
                 if (!r.result) { authError = 'Could not read the picture.'; return; }

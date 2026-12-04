@@ -138,8 +138,26 @@ pub fn csrfTokenValid(cookie: ?[]const u8, provided_form: ?[]const u8, provided_
     return std.mem.eql(u8, c, token);
 }
 
-/// The largest sign-in/sign-up form body accepted; a bigger one is a 413.
-const max_body_bytes = 16 * 1024;
+/// The largest profile picture accepted, as bytes before base64 encoding.
+const max_picture_bytes = 2 * 1024 * 1024;
+
+/// The same limit after the page turns the file into a
+/// `data:image/...;base64,` string: base64 is four characters per three
+/// bytes, plus the data URL prefix.
+const max_picture_chars = (max_picture_bytes / 3 + 1) * 4 + 64;
+
+/// The largest sign-up form body accepted; a bigger one is a 413. A sign-up
+/// may carry a 2 MB picture as a data URL, and a form body percent-encodes
+/// `+`, `/` and `=` (three bytes each), so the same picture can arrive at up
+/// to three times its unencoded size. The extra 8 KiB is for the other fields
+/// and their encoding. Sign-in and sign-out carry no picture, so they use the
+/// small cap below instead.
+const max_body_bytes = max_picture_chars * 3 + 8 * 1024;
+
+/// The largest sign-in/sign-out form body accepted. Neither carries a file,
+/// so their few fields fit easily; the body is read before the rate limit, and
+/// a small cap keeps an unauthenticated client from pushing megabytes here.
+const max_auth_body_bytes = 16 * 1024;
 
 /// Argon2id cost. `m` is kibibytes, so 64 MiB per hash: slow enough to be a
 /// real password hash, fast enough for a development server.
@@ -203,6 +221,8 @@ pub const Error = error{
     DuplicateUsername,
     InvalidCredentials,
     DatabaseUnavailable,
+    PictureTooLarge,
+    PictureInvalid,
 };
 
 pub fn freeUser(allocator: std.mem.Allocator, user: User) void {
@@ -563,7 +583,10 @@ pub fn handle(
         return true;
     }
 
-    const body = readBody(allocator, request) catch |err| switch (err) {
+    // The body is read before the rate limit below, so the cap depends on the
+    // action: only sign-up may carry a picture.
+    const body_limit: usize = if (std.mem.eql(u8, action, "signup")) max_body_bytes else max_auth_body_bytes;
+    const body = readBody(allocator, request, body_limit) catch |err| switch (err) {
         error.BodyTooLarge => {
             try request.respond("Request body too large\n", .{
                 .status = .payload_too_large,
@@ -616,7 +639,15 @@ pub fn handle(
     const result = if (std.mem.eql(u8, action, "signup")) blk: {
         const name = try formValueAlloc(arena, body, "name") orelse "";
         const picture = try formValueAlloc(arena, body, "_picture");
-        break :blk signUp(io, arena, name, username, password, picture);
+        const avatar = if (picture) |p| (if (p.len == 0) null else p) else null;
+        // The page checks the file before it submits, but a client can post
+        // anything: keep only a small image data URL, so an avatar cannot
+        // become an arbitrary or oversized string in the database.
+        if (avatar) |a| {
+            if (!std.mem.startsWith(u8, a, "data:image/")) break :blk error.PictureInvalid;
+            if (a.len > max_picture_chars) break :blk error.PictureTooLarge;
+        }
+        break :blk signUp(io, arena, name, username, password, avatar);
     } else signIn(io, arena, username, password);
 
     const opened = result catch |err| {
@@ -645,6 +676,8 @@ fn errorMessage(err: anyerror) []const u8 {
         error.WeakPassword => "Password must be at least 8 characters",
         error.DuplicateUsername => "That username is already taken",
         error.InvalidCredentials => "Wrong username or password",
+        error.PictureTooLarge => "Profile picture must be 2 MB or smaller",
+        error.PictureInvalid => "Profile picture must be an image",
         else => "The database is not reachable",
     };
 }
@@ -791,8 +824,8 @@ pub fn readCookie(request: *const std.http.Server.Request, name: []const u8, buf
     return null;
 }
 
-fn readBody(allocator: std.mem.Allocator, request: *std.http.Server.Request) ![]u8 {
-    return request_body.readAlloc(allocator, request, max_body_bytes);
+fn readBody(allocator: std.mem.Allocator, request: *std.http.Server.Request, limit: usize) ![]u8 {
+    return request_body.readAlloc(allocator, request, limit);
 }
 
 fn formValueAlloc(allocator: std.mem.Allocator, body: []const u8, key: []const u8) !?[]u8 {

@@ -71,18 +71,18 @@
 
     <form method="POST" action="?/create" class="mt-6 flex gap-2">
         <input type="hidden" name="_csrf" value="" />
-        <Input type="text" name="title" placeholder="New todo..." required className="h-10 flex-1" />
+        <Input type="text" name="title" placeholder="New todo..." required className="flex-1" />
         <Button type="button" onclick={fillCsrf}>Add</Button>
     </form>
 
-    <ul class="mt-6 space-y-3">
+    <ul class="flex flex-col mt-6 space-y-3 gap-3">
         {#each todos as todo}
         <li class="flex items-center gap-2">
             <form method="POST" action="?/update" class="flex flex-1 items-center gap-2">
                 <input type="hidden" name="_csrf" value="" />
                 <input type="hidden" name="id" value="{todo.id}" />
                 <input type="checkbox" name="completed" checked={todo.completed === 1} class="peer size-4 shrink-0 cursor-pointer rounded-sm border border-slate-300 accent-slate-900 shadow-xs transition-shadow focus:outline-none focus:ring-2 focus:ring-slate-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:accent-slate-50" />
-                <Input type="text" name="title" value="{todo.title}" required className="h-9 flex-1" />
+                <Input type="text" name="title" value="{todo.title}" required className="flex-1" />
                 <Button type="button" onclick={fillCsrf} size="sm">Save</Button>
             </form>
             <form method="POST" action="?/remove" class="inline">

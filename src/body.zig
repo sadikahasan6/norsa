@@ -8,7 +8,8 @@
 const std = @import("std");
 
 /// `error.BodyTooLarge` is the caller's cue to answer 413 and stop reading.
-pub const Error = error{BodyTooLarge};
+/// `error.ExpectationFailed` means the interim response could not be written.
+pub const Error = error{ BodyTooLarge, ExpectationFailed };
 
 /// Reads the whole request body into an allocation of at most `limit` bytes.
 pub fn readAlloc(
@@ -20,7 +21,23 @@ pub fn readAlloc(
     if (declared > @as(u64, limit)) return error.BodyTooLarge;
 
     var buffer: [4096]u8 = undefined;
-    const reader = request.readerExpectNone(&buffer);
+    // curl and browsers add `Expect: 100-continue` to a large POST and wait
+    // for the interim response before they send the body. Answer it here;
+    // `readerExpectNone` asserts that no expectation is pending. An
+    // expectation this server does not know is answered by simply clearing
+    // it: the client sends its body after its own timeout instead.
+    const reader = if (request.head.expect) |expect_value| blk: {
+        if (std.mem.eql(u8, expect_value, "100-continue")) {
+            break :blk request.readerExpectContinue(&buffer) catch |err| switch (err) {
+                // The value was just checked, so this cannot happen; report
+                // it instead of panicking.
+                error.HttpExpectationFailed => return error.ExpectationFailed,
+                error.WriteFailed => return err,
+            };
+        }
+        request.head.expect = null;
+        break :blk request.readerExpectNone(&buffer);
+    } else request.readerExpectNone(&buffer);
 
     // A chunked body carries no length up front, so it is read through a limit
     // that fails as soon as the body grows past it.

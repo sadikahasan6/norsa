@@ -1,0 +1,145 @@
+//! Row payload codec between `Value` lists and bytes.
+//!
+//! `encode` returns a caller-owned buffer; `decode` borrows the input.
+//! Bad input fails with `InvalidRecord`.
+
+const std = @import("std");
+const varint = @import("varint.zig");
+const Value = @import("../vm/value.zig").Value;
+
+/// Record failures: truncated input, reserved serial types, or payload that
+/// overruns the buffer. All disk-corruption paths map here (fail closed).
+pub const Error = error{InvalidRecord};
+
+/// Maps a `Value` to its on-disk serial type number.
+fn serialType(value: Value) u64 {
+    return switch (value) {
+        .null => 0,
+        .integer => |n| if (n == 0) 8 else if (n == 1) 9 else if (n >= -128 and n <= 127) 1 else if (n >= -32768 and n <= 32767) 2 else if (n >= -8388608 and n <= 8388607) 3 else if (n >= -2147483648 and n <= 2147483647) 4 else if (n >= -140737488355328 and n <= 140737488355327) 5 else 6,
+        .real => 7,
+        .blob => |bytes| 12 + @as(u64, @intCast(bytes.len)) * 2,
+        .text => |bytes| 13 + @as(u64, @intCast(bytes.len)) * 2,
+    };
+}
+
+/// Appends `count` big-endian bytes of `value` to `list`.
+///
+/// Safety: caller selects `count` from the serial-type width table (1, 2, 3,
+/// 4, 6, 8); the shift amount is bounded by `(count - 1) * 8 < 64`.
+fn appendBigEndian(list: *std.ArrayList(u8), allocator: std.mem.Allocator, value: u64, count: usize) !void {
+    var i: usize = count;
+    while (i > 0) : (i -= 1) try list.append(allocator, @truncate(value >> @intCast((i - 1) * 8)));
+}
+
+/// Appends one varint to `list` (used for the header size + serial types).
+fn appendVarint(list: *std.ArrayList(u8), allocator: std.mem.Allocator, value: u64) !void {
+    var buffer: [9]u8 = undefined;
+    const length = try varint.encode(value, &buffer);
+    try list.appendSlice(allocator, buffer[0..length]);
+}
+
+/// Encodes `values` into a fresh record buffer owned by the caller.
+pub fn encode(allocator: std.mem.Allocator, values: []const Value) ![]u8 {
+    var header = std.ArrayList(u8).empty;
+    defer header.deinit(allocator);
+    var body = std.ArrayList(u8).empty;
+    defer body.deinit(allocator);
+    var headerLengths: usize = 0;
+    for (values) |value| {
+        var tmp: [9]u8 = undefined;
+        headerLengths += (try varint.encode(serialType(value), &tmp));
+    }
+    var headerSizeValue: u64 = @as(u64, @intCast(headerLengths)) + 1;
+    while (true) {
+        const candidate = @as(u64, @intCast(headerLengths)) + varint.encodedLength(headerSizeValue);
+        if (candidate == headerSizeValue) break;
+        headerSizeValue = candidate;
+    }
+    try appendVarint(&header, allocator, headerSizeValue);
+    for (values) |value| try appendVarint(&header, allocator, serialType(value));
+    for (values) |value| switch (value) {
+        .null => {},
+        .integer => |n| {
+            const code = serialType(value);
+            if (code == 8 or code == 9) {} else try appendBigEndian(&body, allocator, @bitCast(n), switch (code) {
+                1 => 1,
+                2 => 2,
+                3 => 3,
+                4 => 4,
+                5 => 6,
+                else => 8,
+            });
+        },
+        .real => |n| try appendBigEndian(&body, allocator, @bitCast(n), 8),
+        .text => |bytes| try body.appendSlice(allocator, bytes),
+        .blob => |bytes| try body.appendSlice(allocator, bytes),
+    };
+    var result = try std.ArrayList(u8).initCapacity(allocator, header.items.len + body.items.len);
+    errdefer result.deinit(allocator);
+    try result.appendSlice(allocator, header.items);
+    try result.appendSlice(allocator, body.items);
+    return result.toOwnedSlice(allocator);
+}
+
+/// Reads a `count`-byte big-endian integer with sign extension.
+fn readInteger(bytes: []const u8, count: usize) i64 {
+    var value: u64 = 0;
+    for (bytes[0..count]) |byte| value = (value << 8) | byte;
+    if (count < 8 and (value & (@as(u64, 1) << @as(u6, @intCast(count * 8 - 1)))) != 0) {
+        var signExtension = count;
+        while (signExtension < 8) : (signExtension += 1) value |= @as(u64, 0xff) << @as(u6, @intCast(signExtension * 8));
+    }
+    return @bitCast(value);
+}
+
+/// Decodes a record; text/blob results borrow `bytes`.
+pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) ![]Value {
+    const first = varint.decode(bytes) catch return Error.InvalidRecord;
+    const headerSize: usize = std.math.cast(usize, first.value) orelse return Error.InvalidRecord;
+    if (headerSize > bytes.len or headerSize == 0) return Error.InvalidRecord;
+    var types = std.ArrayList(u64).empty;
+    defer types.deinit(allocator);
+    var offset: usize = first.length;
+    while (offset < headerSize) {
+        const item = varint.decode(bytes[offset..]) catch return Error.InvalidRecord;
+        try types.append(allocator, item.value);
+        offset += item.length;
+    }
+    var values = try std.ArrayList(Value).initCapacity(allocator, types.items.len);
+    errdefer values.deinit(allocator);
+    var payload = headerSize;
+    for (types.items) |code| {
+        switch (code) {
+            0 => try values.append(allocator, .null),
+            8 => try values.append(allocator, .{ .integer = 0 }),
+            9 => try values.append(allocator, .{ .integer = 1 }),
+            1...6 => |c| {
+                const count: usize = switch (c) {
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 6,
+                    6 => 8,
+                    else => unreachable,
+                };
+                if (payload + count > bytes.len) return Error.InvalidRecord;
+                try values.append(allocator, .{ .integer = readInteger(bytes[payload..], count) });
+                payload += count;
+            },
+            7 => {
+                if (payload + 8 > bytes.len) return Error.InvalidRecord;
+                try values.append(allocator, .{ .real = @bitCast(readInteger(bytes[payload..], 8)) });
+                payload += 8;
+            },
+            else => {
+                if (code < 12) return Error.InvalidRecord;
+                const length: usize = std.math.cast(usize, (code - 12) / 2) orelse return Error.InvalidRecord;
+                if (payload + length > bytes.len) return Error.InvalidRecord;
+                if (code % 2 == 0) try values.append(allocator, .{ .blob = bytes[payload .. payload + length] }) else try values.append(allocator, .{ .text = bytes[payload .. payload + length] });
+                payload += length;
+            },
+        }
+    }
+    return values.toOwnedSlice(allocator);
+}
