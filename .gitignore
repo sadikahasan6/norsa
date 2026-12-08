@@ -16,7 +16,7 @@ AGENTS.md
 zig-out
 zig-out-release
 /site/dist-static/
-bench
+benchmarks
 .freebuff
 .gortex
 .cloud-attachments
