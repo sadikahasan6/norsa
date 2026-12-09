@@ -1,5 +1,0 @@
-<norsa:head>
-    <title>Norsa benchmark</title>
-</norsa:head>
-<script data-norsa-runtime="nav"></script>
-<slot />

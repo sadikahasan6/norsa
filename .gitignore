@@ -2,7 +2,7 @@
 .claude
 .continue
 .gemini
-.github/*
+.github
 !.github/workflows/
 .opencode
 .pi
@@ -15,6 +15,8 @@ AGENTS.md
 .playwright-mcp
 zig-out
 zig-out-release
+
+
 benchmarks
 .freebuff
 .gortex
