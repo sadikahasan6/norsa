@@ -7,7 +7,7 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="DropdownMenu.nsn" panel="flex min-h-96 items-start justify-start" code="&lt;div class=&quot;w-full max-w-md&quot;&gt;
+        <ComponentPreview name="DropdownMenu.nsn" panel="flex min-h-[24rem] items-start justify-start" code="&lt;div class=&quot;w-full max-w-md&quot;&gt;
   &lt;DropdownMenu&gt;
     &lt;button type=&quot;button&quot; data-dropdown-menu-trigger class=&quot;inline-flex h-9 items-center justify-center gap-2 rounded-md border border-slate-200 bg-white px-4 text-sm font-medium shadow-xs transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-950 dark:hover:bg-slate-900&quot;&gt;
       Open menu

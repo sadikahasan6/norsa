@@ -7,7 +7,7 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="Menubar.nsn" panel="flex min-h-84 items-start justify-start" code="&lt;Menubar&gt;
+        <ComponentPreview name="Menubar.nsn" panel="flex min-h-[24rem] items-start justify-start" code="&lt;Menubar&gt;
   &lt;MenubarMenu&gt;
     &lt;MenubarTrigger&gt;File&lt;/MenubarTrigger&gt;
     &lt;MenubarContent&gt;
@@ -93,6 +93,7 @@
     </MenubarContent>
   </MenubarMenu>
 </Menubar>
+  <div class="h-72"></div>
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />

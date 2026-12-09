@@ -53,6 +53,7 @@
     </NavigationMenuList>
   </NavigationMenu>
 </div>
+  <div class="h-72"></div>
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />

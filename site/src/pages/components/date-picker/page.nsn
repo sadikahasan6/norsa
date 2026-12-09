@@ -7,8 +7,9 @@
 
 <div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
     <div class="min-w-0">
-        <ComponentPreview name="DatePicker.nsn" panel="flex min-h-110 items-start justify-center" code="&lt;DatePicker value=&quot;2026-11-27&quot; /&gt;">
+        <ComponentPreview name="DatePicker.nsn" panel="flex min-h-[24rem] items-start justify-center" code="&lt;DatePicker value=&quot;2026-11-27&quot; /&gt;">
 <DatePicker value="2026-11-27" />
+  <div class="h-[24rem]"></div>
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
