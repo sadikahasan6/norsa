@@ -1,4 +1,9 @@
+# Zig
 .zig-cache
+zig-out
+zig-out-release
+
+# AI
 .claude
 .continue
 .gemini
@@ -13,14 +18,14 @@ opencode.json
 AGENTS.md
 .rules
 .playwright-mcp
-zig-out
-zig-out-release
-
-
-benchmarks
 .freebuff
 .gortex
 .cloud-attachments
+
+
+
+benchmarks
+
 
 .env
 .env.*
