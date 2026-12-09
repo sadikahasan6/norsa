@@ -1,0 +1,17 @@
+<norsa:script>
+	const panel = "overflow-x-auto whitespace-nowrap px-5 py-4 font-mono text-sm leading-7 text-slate-800 dark:text-slate-200";
+	const copyButton = "rounded-md px-2 py-1 font-mono text-xs text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white";
+</norsa:script>
+
+<div data-install class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+	<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
+		<div class="flex items-center gap-1" role="tablist" aria-label="Install command">
+			<button type="button" role="tab" aria-selected="true" data-install-tab="unix" class="install-tab install-tab-active">Linux / macOS</button>
+			<button type="button" role="tab" aria-selected="false" data-install-tab="windows" class="install-tab">Windows</button>
+		</div>
+		<button type="button" data-install-copy class="{copyButton}">Copy</button>
+	</div>
+
+	<div data-install-panel="unix" class="{panel}">curl -fsSL https://sadikahasan6.codeberg.page/norsa/install.sh | bash</div>
+	<div data-install-panel="windows" class="{panel} hidden">powershell -c "irm https://sadikahasan6.codeberg.page/norsa/install.ps1 | iex"</div>
+</div>

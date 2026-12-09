@@ -26,6 +26,30 @@
         applyTheme(dark ? "light" : "dark");
     }
 
+    fn pickInstallTab(button) {
+        const root = button.closest("[data-install]");
+        if (!root) return;
+        const name = button.getAttribute("data-install-tab");
+        root.querySelectorAll("[data-install-tab]").forEach((el) => {
+            const on = el === button;
+            el.classList.toggle("install-tab-active", on);
+            el.setAttribute("aria-selected", on ? "true" : "false");
+        });
+        root.querySelectorAll("[data-install-panel]").forEach((el) => {
+            el.classList.toggle("hidden", el.getAttribute("data-install-panel") !== name);
+        });
+    }
+
+    fn copyInstallCommand(button) {
+        const root = button.closest("[data-install]");
+        const shown = root ? root.querySelector("[data-install-panel]:not(.hidden)") : null;
+        if (!shown || !navigator.clipboard) return;
+        navigator.clipboard.writeText(shown.textContent.trim());
+        const old = button.textContent;
+        button.textContent = "Copied";
+        setTimeout(() => { button.textContent = old; }, 1200);
+    }
+
     onMount(() => {
         let saved = null;
         try {
@@ -33,6 +57,18 @@
         } catch (error) {}
         const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         applyTheme(dark ? "dark" : "light");
+
+        document.addEventListener("click", (event) => {
+            const tabButton = event.target.closest("[data-install-tab]");
+            if (tabButton) {
+                pickInstallTab(tabButton);
+                return;
+            }
+            const copyButton = event.target.closest("[data-install-copy]");
+            if (copyButton) {
+                copyInstallCommand(copyButton);
+            }
+        });
     });
 </norsa:script>
 
