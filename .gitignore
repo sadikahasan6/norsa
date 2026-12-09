@@ -15,7 +15,6 @@ AGENTS.md
 .playwright-mcp
 zig-out
 zig-out-release
-/site/dist-static/
 benchmarks
 .freebuff
 .gortex
