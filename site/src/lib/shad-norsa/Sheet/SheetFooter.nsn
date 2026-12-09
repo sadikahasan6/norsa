@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("mt-auto flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:space-x-2");
-</norsa:script>
-
-<div data-sheet-footer class="{className}">
-	<slot />
-</div>

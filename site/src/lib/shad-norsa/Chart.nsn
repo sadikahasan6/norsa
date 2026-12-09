@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "aspect-video w-full";
-
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

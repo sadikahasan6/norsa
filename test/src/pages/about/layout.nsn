@@ -1,7 +1,0 @@
-<main class="flex">
-    <SideBar />
-
-    <div class="flex-1 p-5">
-        <slot />
-    </div>
-</main>

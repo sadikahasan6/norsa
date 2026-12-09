@@ -1,3 +1,0 @@
-<div data-menubar-radio-group role="radiogroup">
-	<slot />
-</div>

@@ -1,3 +1,0 @@
-<div data-navigation-menu-indicator aria-hidden="true" class="pointer-events-none absolute top-full left-0 z-50 flex h-1.5 items-end justify-center overflow-hidden transition-all duration-200 data-[state=closed]:opacity-0 data-[state=open]:opacity-100">
-	<div class="relative top-[60%] h-2 w-2 rotate-45 rounded-sm bg-slate-200 shadow-md dark:bg-slate-800"></div>
-</div>

@@ -1,3 +1,0 @@
-<button type="button" data-menubar-trigger class="flex items-center rounded-sm px-2 py-1 text-sm font-medium outline-none select-none transition-colors hover:bg-slate-100 focus:bg-slate-100 data-[state=open]:bg-slate-100 dark:hover:bg-slate-800 dark:focus:bg-slate-800 dark:data-[state=open]:bg-slate-800">
-	<slot />
-</button>

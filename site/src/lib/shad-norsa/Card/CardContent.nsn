@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "p-6 pt-0";
-
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

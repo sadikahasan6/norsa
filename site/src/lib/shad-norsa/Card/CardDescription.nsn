@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "text-sm text-slate-500 dark:text-slate-400";
-
-</norsa:script>
-
-<p class="{baseline}">
-	<slot />
-</p>

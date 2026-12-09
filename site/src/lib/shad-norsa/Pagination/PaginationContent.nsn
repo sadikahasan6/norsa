@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("flex flex-row items-center gap-1");
-</norsa:script>
-
-<ul class="{className}">
-	<slot />
-</ul>

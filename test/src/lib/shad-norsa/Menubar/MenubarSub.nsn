@@ -1,3 +1,0 @@
-<div data-menubar-sub class="relative">
-	<slot />
-</div>

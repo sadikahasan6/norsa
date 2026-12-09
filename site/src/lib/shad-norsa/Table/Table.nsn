@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "w-full text-sm";
-
-</norsa:script>
-
-<table class="{baseline}">
-	<slot />
-</table>

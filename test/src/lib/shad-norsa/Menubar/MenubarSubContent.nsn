@@ -1,3 +1,0 @@
-<div data-menubar-sub-content role="menu" class="absolute left-full top-0 z-50 ml-1 min-w-[8rem] origin-left overflow-hidden rounded-md border border-slate-200 bg-white p-1 text-slate-900 shadow-lg opacity-0 scale-95 transition-all duration-150 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-50">
-	<slot />
-</div>

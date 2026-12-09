@@ -1,3 +1,0 @@
-<span data-menubar-shortcut class="ml-auto text-xs tracking-widest text-slate-400">
-	<slot />
-</span>

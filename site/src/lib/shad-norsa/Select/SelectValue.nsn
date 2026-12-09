@@ -1,5 +1,0 @@
-<norsa:script>
-	type className = default("truncate");
-</norsa:script>
-
-<span data-select-value class="{className}"><slot /></span>

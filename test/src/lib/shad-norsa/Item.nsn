@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "flex items-center gap-3 py-2";
-
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

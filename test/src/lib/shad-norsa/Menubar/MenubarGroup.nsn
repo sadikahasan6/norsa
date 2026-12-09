@@ -1,3 +1,0 @@
-<div data-menubar-group role="group">
-	<slot />
-</div>

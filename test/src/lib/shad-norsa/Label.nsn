@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "text-sm font-medium leading-none";
-
-</norsa:script>
-
-<label class="{baseline}">
-	<slot />
-</label>

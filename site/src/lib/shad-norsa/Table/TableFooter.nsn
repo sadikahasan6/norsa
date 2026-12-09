@@ -1,3 +1,0 @@
-<tfoot class="border-t border-slate-200 bg-slate-50 font-medium dark:border-slate-800 dark:bg-slate-900">
-	<slot />
-</tfoot>

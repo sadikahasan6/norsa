@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "flex flex-col gap-1.5 p-6";
-
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("p-1");
-</norsa:script>
-
-<div data-select-group role="group" class="{className}">
-	<slot />
-</div>
