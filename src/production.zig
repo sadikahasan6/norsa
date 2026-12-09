@@ -406,6 +406,20 @@ fn rewriteBaseAlloc(allocator: std.mem.Allocator, contents: []const u8, base: []
     while (cursor < contents.len) {
         const prefix = attributePrefixLengthAt(contents, cursor) orelse cssUrlPrefixLengthAt(contents, cursor);
         if (prefix == null) {
+            // A quoted root-absolute path inside a script (or anywhere else)
+            // is also a URL that must be restated under the base: the HTML
+            // attribute rewriter above only sees `href=`/`src=`/`action=` and
+            // CSS `url()`, so a value bound through `{expr}` (e.g. the
+            // DocsPager's `href="{prevHref}"`) would otherwise keep its
+            // root path and break under a sub-path. Rewrite the opening quote
+            // and let the leading `/` follow, so `/docs` becomes `/norsa/docs`.
+            const isQuote = contents[cursor] == '"' or contents[cursor] == '\'' or contents[cursor] == '`';
+            if (isQuote and cursor + 2 < contents.len and contents[cursor + 1] == '/' and contents[cursor + 2] != '/') {
+                try out.append(allocator, contents[cursor]);
+                cursor += 1;
+                try out.appendSlice(allocator, base);
+                continue;
+            }
             try out.append(allocator, contents[cursor]);
             cursor += 1;
             continue;
