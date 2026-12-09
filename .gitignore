@@ -3,11 +3,11 @@
 zig-out
 zig-out-release
 
-# AI
+# AI & Editor
 .claude
 .continue
 .gemini
-.github
+.github/*
 !.github/workflows/
 .opencode
 .pi
@@ -22,11 +22,11 @@ AGENTS.md
 .gortex
 .cloud-attachments
 
+# Benchmarks & Release Outputs
+benchmarks/
+dist/
 
-
-benchmarks
-
-
+# Environment, Databases & Packages
 .env
 .env.*
 !.env.example
@@ -37,4 +37,3 @@ node_modules/
 *.vsix
 *.log
 .DS_Store
-
