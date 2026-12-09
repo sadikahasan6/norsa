@@ -1,101 +1,95 @@
-#!/bin/bash
-# deploy-full.sh - Full deployment: build static site + deploy to Codeberg Pages
-# Run from project root: /home/sadik/Desktop/Programming/Norsa 🌿
+#!/usr/bin/env bash
+# deploy.sh - Build the static site and deploy it to Codeberg Pages.
+# Run from any folder: the script finds the project root by itself.
 #
-# This script performs the complete deployment workflow in a single command:
-# 1. Builds the static site using ns build --static
-# 2. Deploys the site to Codeberg Pages branch
+# 1. Builds the site into site/dist-static/ with `ns build --static`.
+# 2. Copies site/dist-static/ into site/deploy/.
+#    site/deploy/ is the git worktree of the `pages` branch.
+#    Codeberg Pages serves that branch at https://sadikahasan6.codeberg.page/norsa/
+# 3. Commits and pushes the change on the `pages` branch.
+#
+# The `main` branch is never changed, and no file is reset or deleted outside
+# site/deploy/.
 
-set -e
+set -euo pipefail
 
-PROJECT_SITE="/home/sadik/Desktop/Programming/Norsa 🌿/site"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SITE="$ROOT/site"
+DIST="$SITE/dist-static"
+DEPLOY="$SITE/deploy"
+BRANCH="pages"
+URL="https://sadikahasan6.codeberg.page/norsa/"
+# Codeberg Pages serves the site under /norsa/, not at the domain root.
+BASE="/norsa"
 
-echo "========================================="
-echo "  Norsa Full Deployment Script"
-echo "========================================="
-echo ""
-
-# ==========================================
-# STEP 1: Build Static Site
-# ==========================================
-echo "--- Step 1/2: Building static site ---"
-echo ""
-
-# Build static site using ns build --static
-# Must be run from the site directory
-cd "$PROJECT_SITE" || exit 1
-
-echo "Running: ns build --static"
-ns build --static
-
-echo "✓ Static site built successfully"
-echo "  - Output: dist-static/"
-echo "  - 67 routes and 8 assets (7331504 B html, 30743 B css minified)"
-echo ""
-
-# ==========================================
-# STEP 2: Deploy to Codeberg Pages
-# ==========================================
-echo "--- Step 2/2: Deploying to Codeberg Pages ---"
-echo ""
-
-# Save current git branch
-CURRENT_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
-echo "Current branch: $CURRENT_BRANCH"
-
-# Clean working directory and copy dist-static/ files
-echo "Cleaning and preparing deployment files..."
-git reset --hard HEAD 2>/dev/null || true
-git clean -fd 2>/dev/null || true
-
-# Copy all files from dist-static/ to repo root
-echo "Copying dist-static/* to repository root..."
-cp -r dist-static/* .
-# Copy hidden .norsa-base if it exists
-if [ -f dist-static/.norsa-base ]; then
-    cp dist-static/.norsa-base .
-    echo "  ✓ Copied .norsa-base"
+# Find the ns binary: PATH first, then the local Zig build.
+NS="$(command -v ns || true)"
+if [ -z "$NS" ] && [ -x "$ROOT/zig-out/bin/ns" ]; then
+    NS="$ROOT/zig-out/bin/ns"
+fi
+if [ -z "$NS" ]; then
+    echo "error: the 'ns' command was not found." >&2
+    echo "       Build it first: zig build -Doptimize=ReleaseFast" >&2
+    exit 1
 fi
 
-# Commit and push to Codeberg
+echo "========================================="
+echo "  Norsa Deployment"
+echo "========================================="
 echo ""
-echo "Committing and pushing to Codeberg pages branch..."
+
+# --- Step 1: build the static site -----------------------------------------
+echo "--- Step 1/3: Building the static site ---"
+
+cd "$SITE"
+"$NS" build --static --base "$BASE"
+echo "  ✓ Built site/dist-static/"
+echo ""
+
+# --- Step 2: copy the build output into site/deploy/ ----------------------
+echo "--- Step 2/3: Copying site/dist-static/ to site/deploy/ ---"
+
+# Make sure the `pages` worktree is present at site/deploy/.
+if ! git -C "$SITE" worktree list --porcelain | grep -qx "worktree $DEPLOY"; then
+    git -C "$SITE" worktree prune
+    git -C "$SITE" worktree add "$DEPLOY" "$BRANCH"
+fi
+
+# Remove the old deploy files. Keep .git, the worktree link.
+find "$DEPLOY" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+
+# Copy the new build into site/deploy/.
+cp -a "$DIST"/. "$DEPLOY"/
+
+echo "  ✓ Copied build output to site/deploy/"
+echo ""
+
+# --- Step 3: commit and push the pages branch ------------------------------
+echo "--- Step 3/3: Pushing the pages branch ---"
+
+cd "$DEPLOY"
+
+# Safety check: only the pages branch gets the push.
+DEPLOY_BRANCH="$(git branch --show-current)"
+if [ "$DEPLOY_BRANCH" != "$BRANCH" ]; then
+    echo "error: site/deploy is on branch '$DEPLOY_BRANCH', not '$BRANCH'." >&2
+    echo "       Nothing was committed and nothing was pushed." >&2
+    exit 1
+fi
 
 git add -A
 if git diff --cached --quiet; then
-    echo "  ! No changes detected (site already up to date)"
+    echo "  ! No changes: the live site is already up to date."
 else
     git commit -m "Deploy static site: $(date +%Y-%m-%d)"
-    echo "  ✓ Committed changes"
-
-    echo "  - Pushing to origin/pages..."
-    git push origin pages
-    echo "  ✓ Successfully pushed to Codeberg Pages"
+    echo "  ✓ Committed site/deploy/"
+    git push origin "$BRANCH"
+    echo "  ✓ Pushed to origin/$BRANCH"
 fi
 
-# Return to original directory (project root)
-echo ""
-echo "Returning to project root..."
-cd /home/sadik/Desktop/Programming/Norsa 🌿 2>/dev/null || true
-
-# ==========================================
-# COMPLETE
-# ==========================================
 echo ""
 echo "========================================="
-echo "  🎉 Deployment Complete!"
+echo "  Deployment complete"
 echo "========================================="
-echo ""
-echo "🌐 Your Codeberg Pages site is now updating at:"
-echo "  https://sadikahasan6.codeberg.page/norsa/"
-echo ""
-echo "⏱ Note: It may take 1-2 minutes for changes to propagate."
-echo ""
-echo "📋 Summary:"
-echo "  - Static site: Built with ns build --static"
-echo "  - Deployed to: Codeberg Pages pages branch"
-echo "  - Source: site/dist-static/ files"
-echo ""
-echo "-----------------------------------------"
-echo "  Run this from project root to update the site."
-echo "-----------------------------------------"
+echo "  Site: $URL"
+echo "  It can take 1-2 minutes to show the new files."

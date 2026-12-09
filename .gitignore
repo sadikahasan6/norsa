@@ -26,6 +26,9 @@ AGENTS.md
 benchmarks/
 dist/
 
+# Codeberg Pages worktree (built by deploy.sh)
+site/deploy
+
 # Environment, Databases & Packages
 .env
 .env.*
