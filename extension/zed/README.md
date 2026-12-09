@@ -1,5 +1,7 @@
 # Norsa support for Zed
 
+Website: https://sadikahasan6.codeberg.page/norsa/
+
 This extension adds basic language registration and syntax highlighting for Norsa `.nsn` template files. It follows the syntax used by the Norsa framework and its VS Code grammar: HTML-like markup, Norsa tags, template directives, JavaScript script blocks, and expression bindings.
 
 ## Install for development

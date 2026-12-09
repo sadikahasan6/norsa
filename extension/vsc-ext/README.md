@@ -1,5 +1,7 @@
 # Norsa
 
+Website: https://sadikahasan6.codeberg.page/norsa/
+
 Language support for Norsa (`.nsn`) files in Visual Studio Code.
 
 - Syntax highlighting for Norsa scripts, inline event handlers, directives, bindings, and component tags.
