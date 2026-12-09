@@ -7,6 +7,8 @@ Norsa is a web framework for building web applications.
 
 Source: [codeberg.org/sadikahasan6/norsa](https://codeberg.org/sadikahasan6/norsa).
 
+Website: [sadikahasan6.codeberg.page/norsa](https://sadikahasan6.codeberg.page/norsa/).
+
 ## Requirements
 
 - Zig 0.17.1 or later
