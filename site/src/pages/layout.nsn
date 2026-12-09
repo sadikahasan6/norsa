@@ -50,6 +50,11 @@
         setTimeout(() => { button.textContent = old; }, 1200);
     }
 
+    fn hidePageLoader() {
+        const loader = document.getElementById("page-loader");
+        if (loader) loader.classList.add("hidden");
+    }
+
     onMount(() => {
         let saved = null;
         try {
@@ -58,7 +63,22 @@
         const dark = saved === "dark" || (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         applyTheme(dark ? "dark" : "light");
 
+        if (document.readyState === "complete") {
+            hidePageLoader();
+        } else {
+            window.addEventListener("load", hidePageLoader, { once: true });
+        }
+        setTimeout(hidePageLoader, 4000);
+
         document.addEventListener("click", (event) => {
+            const link = event.target.closest("a[href]");
+            if (link) {
+                const href = link.getAttribute("href");
+                if (href && href.startsWith("/") && !href.startsWith("//")) {
+                    const loader = document.getElementById("page-loader");
+                    if (loader) loader.classList.remove("hidden");
+                }
+            }
             const tabButton = event.target.closest("[data-install-tab]");
             if (tabButton) {
                 pickInstallTab(tabButton);
@@ -103,6 +123,10 @@
             </nav>
         </div>
     </header>
+
+    <div id="page-loader" class="pointer-events-none fixed right-4 top-4 z-[100] flex items-center justify-center">
+        <div class="size-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-500 dark:border-slate-700 dark:border-t-emerald-400"></div>
+    </div>
 
     <main class="relative">
         <slot />

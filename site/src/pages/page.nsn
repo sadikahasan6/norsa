@@ -274,12 +274,12 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
     </section>
 
-    <section class="mx-auto max-w-6xl px-6 pb-8">
+    <section class="mx-auto max-w-6xl px-6 py-12">
         <div class="relative overflow-hidden rounded-3xl bg-slate-900 px-8 py-14 text-center text-white dark:bg-slate-900">
             <div class="absolute inset-0 bg-gradient-to-br from-emerald-500/20 to-sky-500/20"></div>
             <div class="relative">
-                <h2 class="text-3xl font-bold tracking-tight md:text-4xl">Your next app is four commands away.</h2>
-                <p class="mx-auto mt-4 max-w-xl text-slate-300">Install Zig, add <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">zig-out/bin</code> to your PATH, and start building.</p>
+                <h2 class="text-3xl font-bold tracking-tight md:text-4xl">Your next app is one install away.</h2>
+                <p class="mx-auto mt-4 max-w-xl text-slate-300">Install the CLI with one command, then run <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">ns init</code> and <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">ns dev</code>.</p>
                 <div class="mt-8">
                     <Button href="/docs/installation" size="lg" variant="secondary">Open the installation guide →</Button>
                 </div>
