@@ -5,6 +5,7 @@
 //! development server used to serve `.nsn` pages and static assets.
 
 const std = @import("std");
+const build_target = @import("builtin");
 const Io = std.Io;
 const build_options = @import("build_options");
 const router = @import("router.zig");
@@ -29,6 +30,10 @@ const default_sqlite_path: []const u8 = "db/app.db";
 /// in `.env` says otherwise. Loopback keeps an unconfigured server local.
 const default_host: []const u8 = "127.0.0.1";
 
+/// Where `ns upgrade` finds the newest release version and the install script
+/// for this platform. The site publishes both next to the archives.
+const update_base_url: []const u8 = "https://sadikahasan6.codeberg.page/norsa";
+
 /// Whether `POST /_norsa/query` accepts requests without a session. Set once at
 /// startup from `QUERY_ALLOW_ANONYMOUS`; the dev server has no context struct to
 /// carry it, and both servers must enforce the same rule.
@@ -38,6 +43,8 @@ const CliMode = enum {
     welcome,
     help,
     version,
+    upgrade_help,
+    upgrade,
     dev_help,
     dev,
     build_help,
@@ -56,6 +63,10 @@ pub fn cliMode(args: []const []const u8) CliMode {
     if (args.len <= 1) return .welcome;
     if (std.mem.eql(u8, args[1], "--help") or std.mem.eql(u8, args[1], "-h")) return .help;
     if (std.mem.eql(u8, args[1], "version")) return .version;
+    if (std.mem.eql(u8, args[1], "upgrade")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .upgrade_help;
+        return .upgrade;
+    }
 
     if (std.mem.eql(u8, args[1], "dev")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .dev_help;
@@ -568,8 +579,7 @@ fn resolveHost(init: std.process.Init, io: std.Io, cli_host: ?[]const u8) ![]con
     return if (trimmed.len == 0) default_host else trimmed;
 }
 
-fn printWelcome() !void {
-    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m v{s}\nRun ns --help for help\n", .{build_options.version});
+fn printWelcome() !void {    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m v{s}\nRun ns --help for help\n", .{build_options.version});
 }
 
 fn printHelp() !void {
@@ -582,11 +592,162 @@ fn printHelp() !void {
             "  serve         Serve the production bundle from dist/\n" ++
             "  db:studio     Browse and query the project database in the browser\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
+            "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  --help, -h    Show help for ns or a command\n",
         .{build_options.version},
     );
+}
+
+fn printUpgradeHelp() !void {
+    std.debug.print(
+        "\x1b[32mDownload and install the newest Norsa release.\x1b[0m\n" ++
+            "Usage: ns upgrade\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Asks the Norsa site for the newest release version. When it is\n" ++
+            "  newer than the installed v{s}, the install script for this\n" ++
+            "  platform runs and replaces the CLI. When the installed version\n" ++
+            "  is current, nothing changes.\n" ++
+            "  Needs curl on Linux and macOS, or PowerShell on Windows.\n" ++
+            "\x1b[34mServer:\x1b[0m\n" ++
+            "  {s}/version and {s}/install.sh\n",
+        .{ build_options.version, update_base_url, update_base_url },
+    );
+}
+
+/// Reads one dotted version number, like the `5` in `0.0.5`. Anything else
+/// counts as zero, so a suffix such as `0.0.6-beta` still compares by number.
+fn versionPart(text: []const u8) u64 {
+    var value: u64 = 0;
+    for (text) |byte| {
+        if (byte < '0' or byte > '9') break;
+        value = value * 10 + (byte - '0');
+    }
+    return value;
+}
+
+/// Compares two dotted versions, like `0.0.5` and `0.0.6`.
+/// Returns -1 when `a` is older, 0 when they match, and 1 when `a` is newer.
+fn compareVersions(a: []const u8, b: []const u8) i8 {
+    var a_parts = std.mem.splitScalar(u8, a, '.');
+    var b_parts = std.mem.splitScalar(u8, b, '.');
+    while (true) {
+        const a_next = a_parts.next();
+        const b_next = b_parts.next();
+        if (a_next == null and b_next == null) return 0;
+        const a_value = if (a_next) |part| versionPart(part) else 0;
+        const b_value = if (b_next) |part| versionPart(part) else 0;
+        if (a_value < b_value) return -1;
+        if (a_value > b_value) return 1;
+    }
+}
+
+/// The published version with spaces and a leading `v` removed, so a
+/// `v0.0.6` file and a `0.0.6` file both work.
+fn trimVersion(text: []const u8) []const u8 {
+    const trimmed = std.mem.trim(u8, text, " \t\r\n");
+    if (trimmed.len > 0 and (trimmed[0] == 'v' or trimmed[0] == 'V')) return trimmed[1..];
+    return trimmed;
+}
+
+/// Fetches the newest published version. The caller frees the result.
+fn fetchLatestVersion(init: std.process.Init, allocator: std.mem.Allocator) ![]u8 {
+    const url = try std.fmt.allocPrint(allocator, "{s}/version", .{update_base_url});
+    defer allocator.free(url);
+
+    const result = if (build_target.os.tag == .windows) blk: {
+        const script = try std.fmt.allocPrint(
+            allocator,
+            "(Invoke-WebRequest -UseBasicParsing -Uri '{s}').Content",
+            .{url},
+        );
+        defer allocator.free(script);
+        break :blk try std.process.run(allocator, init.io, .{
+            .argv = &[_][]const u8{ "powershell", "-NoProfile", "-Command", script },
+        });
+    } else try std.process.run(allocator, init.io, .{
+        .argv = &[_][]const u8{ "curl", "-fsSL", url },
+    });
+
+    allocator.free(result.stderr);
+    const code = switch (result.term) {
+        .exited => |exit_code| exit_code,
+        else => 1,
+    };
+    if (code != 0) {
+        allocator.free(result.stdout);
+        return error.VersionFetchFailed;
+    }
+    return result.stdout;
+}
+
+/// `ns upgrade`: asks the site for the newest release and runs the install
+/// script when it is newer than this binary.
+fn upgrade(init: std.process.Init) !void {
+    const allocator = init.gpa;
+    const current = build_options.version;
+
+    const latest_raw = fetchLatestVersion(init, allocator) catch {
+        std.debug.print(
+            "\x1b[31mCannot read {s}/version.\x1b[0m\n" ++
+                "Check your network connection, then install again with:\n" ++
+                "  curl -fsSL {s}/install.sh | bash\n",
+            .{ update_base_url, update_base_url },
+        );
+        std.process.exit(1);
+    };
+    defer allocator.free(latest_raw);
+
+    const latest = trimVersion(latest_raw);
+    if (latest.len == 0) {
+        std.debug.print("\x1b[31mThe update server sent an empty version.\x1b[0m\n", .{});
+        std.process.exit(1);
+    }
+
+    if (compareVersions(latest, current) <= 0) {
+        std.debug.print("Norsa v{s} is already the latest version.\n", .{current});
+        return;
+    }
+
+    std.debug.print("Update available: v{s} -> v{s}\n", .{ current, latest });
+
+    const command = if (build_target.os.tag == .windows)
+        try std.fmt.allocPrint(allocator, "irm {s}/install.ps1 | iex", .{update_base_url})
+    else
+        try std.fmt.allocPrint(allocator, "curl -fsSL {s}/install.sh | bash", .{update_base_url});
+    defer allocator.free(command);
+
+    var child = if (build_target.os.tag == .windows)
+        try std.process.spawn(init.io, .{
+            .argv = &[_][]const u8{ "powershell", "-NoProfile", "-Command", command },
+            .stdin = .inherit,
+            .stdout = .inherit,
+            .stderr = .inherit,
+        })
+    else
+        try std.process.spawn(init.io, .{
+            .argv = &[_][]const u8{ "sh", "-c", command },
+            .stdin = .inherit,
+            .stdout = .inherit,
+            .stderr = .inherit,
+        });
+
+    const term = try child.wait(init.io);
+    switch (term) {
+        .exited => |code| {
+            if (code != 0) {
+                std.debug.print("\x1b[31mThe installer stopped with code {d}. Norsa v{s} is still installed.\x1b[0m\n", .{ code, current });
+                std.process.exit(1);
+            }
+        },
+        else => {
+            std.debug.print("\x1b[31mThe installer did not finish. Norsa v{s} is still installed.\x1b[0m\n", .{current});
+            std.process.exit(1);
+        },
+    }
+
+    std.debug.print("Norsa v{s} is installed. Open a new terminal to use it.\n", .{latest});
 }
 
 fn printDevHelp() !void {
@@ -749,6 +910,14 @@ pub fn run(init: std.process.Init) !void {
     if (std.mem.eql(u8, first_arg, "version")) {
         std.debug.print("Norsa v{s}\n", .{build_options.version});
         return;
+    }
+    if (std.mem.eql(u8, first_arg, "upgrade")) {
+        if (args_it.next()) |next_arg| {
+            if (std.mem.eql(u8, next_arg, "--help") or std.mem.eql(u8, next_arg, "-h")) return printUpgradeHelp();
+            std.debug.print("`ns upgrade` takes no options.\n", .{});
+            std.process.exit(2);
+        }
+        return upgrade(init);
     }
     if (std.mem.eql(u8, first_arg, "dev")) {
         var dev_args: std.ArrayList([]const u8) = .empty;
@@ -2909,6 +3078,22 @@ test "the runtime overlay reads the source map and joins lines for real" {
 
 test "default command shows welcome" {
     try std.testing.expect(cliMode(&[_][]const u8{"ns"}) == .welcome);
+}
+
+test "upgrade command and its help are their own modes" {
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "upgrade" }) == .upgrade);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "upgrade", "--help" }) == .upgrade_help);
+    try std.testing.expect(cliMode(&[_][]const u8{ "ns", "upgrade", "-h" }) == .upgrade_help);
+}
+
+test "version comparison orders releases" {
+    try std.testing.expectEqual(@as(i8, -1), compareVersions("0.0.5", "0.0.6"));
+    try std.testing.expectEqual(@as(i8, 1), compareVersions("0.0.6", "0.0.5"));
+    try std.testing.expectEqual(@as(i8, 0), compareVersions("0.0.5", "0.0.5"));
+    try std.testing.expectEqual(@as(i8, -1), compareVersions("0.0.9", "0.0.10"));
+    try std.testing.expectEqual(@as(i8, -1), compareVersions("0.9", "1.0.0"));
+    try std.testing.expectEqual(@as(i8, 0), compareVersions("0.0.6-beta", "0.0.6"));
+    try std.testing.expectEqualStrings("0.0.6", trimVersion(" v0.0.6\n"));
 }
 
 test "dev command enables server" {
