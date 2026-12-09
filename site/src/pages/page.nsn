@@ -193,7 +193,6 @@
                 <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
                     <Button href="/docs/installation" size="lg">Get started →</Button>
                     <Button href="/components" variant="outline" size="lg">Explore components</Button>
-                    <a href="/benchmarks" class="px-2 py-2 text-sm font-medium text-slate-600 underline-offset-4 hover:underline dark:text-slate-400">See the benchmarks</a>
                 </div>
             </div>
         </div>
@@ -272,25 +271,6 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
   <span class="text-violet-600 dark:text-violet-300">&lt;Button</span> variant=<span class="text-emerald-700 dark:text-emerald-300">"outline"</span><span class="text-violet-600 dark:text-violet-300">&gt;</span>Ship it<span class="text-violet-600 dark:text-violet-300">&lt;/Button&gt;</span>
 <span class="text-violet-600 dark:text-violet-300">&lt;/Card&gt;</span></code></pre>
             </div>
-        </div>
-    </section>
-
-    <section class="mx-auto max-w-6xl px-6 py-20">
-        <div class="flex flex-wrap items-end justify-between gap-6">
-            <div class="max-w-2xl">
-                <Badge variant="secondary">Measured, not guessed</Badge>
-                <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Faster where it counts.</h2>
-                <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-                    Against Axum, SvelteKit, Django, and hand-written Zig with byte-identical responses, the production server leads on static HTML and JSON and is within 5% of the fastest dynamic route.
-                </p>
-            </div>
-            <Button href="/benchmarks" variant="outline">Full methodology →</Button>
-        </div>
-
-        <div class="mt-10 grid gap-5 md:grid-cols-3">
-            <StatCard label="Static HTML" value="3,836" unit="req/s" note="Norsa · fastest" tone="emerald" width="100" />
-            <StatCard label="Dynamic route" value="3,972" unit="req/s" note="Native Zig · fastest · Norsa 3,800" tone="muted" width="96" />
-            <StatCard label="JSON query" value="4,066" unit="req/s" note="Norsa · fastest" tone="emerald" width="100" />
         </div>
     </section>
 

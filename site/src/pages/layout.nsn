@@ -87,7 +87,6 @@
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
-                <a urlMatch('/benchmarks'):class=" {navActive}" href="/benchmarks" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
             </nav>
 
             <div class="ml-auto flex items-center gap-2 md:ml-0">
@@ -101,7 +100,6 @@
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="py-1">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="py-1">Playground</a>
-                <a urlMatch('/benchmarks'):class=" {navActive}" href="/benchmarks" class="py-1">Benchmarks</a>
             </nav>
         </div>
     </header>
@@ -119,7 +117,6 @@
             <div class="flex items-center gap-5">
                 <a href="/docs" class="hover:text-slate-900 dark:hover:text-white">Docs</a>
                 <a href="/components" class="hover:text-slate-900 dark:hover:text-white">Components</a>
-                <a href="/benchmarks" class="hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hover:text-slate-900 dark:hover:text-white">Codeberg</a>
             </div>
         </div>
