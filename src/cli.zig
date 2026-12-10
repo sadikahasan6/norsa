@@ -769,6 +769,8 @@ fn printBuildHelp() !void {
             "  --no-minify   Keep the rendered HTML and CSS unminified\n" ++
             "  --binary      Also write a standalone production server (no Zig needed)\n" ++
             "  --static      Write a static site to dist-static/ (no server needed)\n" ++
+            "  --vercel      Write dist-vercel/: the bundle, a linux-musl server and\n" ++
+            "                the Vercel files. The same folder on every machine.\n" ++
             "  --base <p>    Base path the static site is served from, like /norsa for\n" ++
             "                codeberg.org/user/repo. Asked for when building --static on\n" ++
             "                a terminal; / means the site root.\n" ++
@@ -941,6 +943,7 @@ pub fn run(init: std.process.Init) !void {
         var minify_output = true;
         var standalone_binary = false;
         var static_site = false;
+        var vercel_bundle = false;
         var base_arg: ?[]const u8 = null;
         while (args_it.next()) |argument| {
             if (std.mem.eql(u8, argument, "--no-minify")) {
@@ -953,6 +956,10 @@ pub fn run(init: std.process.Init) !void {
             }
             if (std.mem.eql(u8, argument, "--static")) {
                 static_site = true;
+                continue;
+            }
+            if (std.mem.eql(u8, argument, "--vercel")) {
+                vercel_bundle = true;
                 continue;
             }
             if (std.mem.eql(u8, argument, "--base")) {
@@ -976,11 +983,15 @@ pub fn run(init: std.process.Init) !void {
                 continue;
             }
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printBuildHelp();
-            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary] [--static] [--base /sub-path]\n", .{argument});
+            std.debug.print("Unknown build option {s}. Usage: ns build [--no-minify] [--binary] [--static] [--vercel] [--base /sub-path]\n", .{argument});
             std.process.exit(2);
         }
         if (standalone_binary and static_site) {
             std.debug.print("\x1b[31m--binary cannot be combined with --static: a static site needs no server.\x1b[0m\n", .{});
+            std.process.exit(2);
+        }
+        if (vercel_bundle and (standalone_binary or static_site)) {
+            std.debug.print("\x1b[31m--vercel writes its own folder: it cannot be combined with --binary or --static.\x1b[0m\n", .{});
             std.process.exit(2);
         }
 
@@ -1003,6 +1014,10 @@ pub fn run(init: std.process.Init) !void {
         } else if (base_arg != null) {
             std.debug.print("\x1b[31m--base only applies to --static: a server bundle is served at its own urls.\x1b[0m\n", .{});
             std.process.exit(2);
+        }
+        if (vercel_bundle) {
+            try buildVercel(init, minify_output);
+            return;
         }
         try buildBundle(init, minify_output, static_site, static_path);
         if (standalone_binary) try writeStandaloneBinary(init.io);
@@ -2132,6 +2147,283 @@ fn writeStandaloneBinary(io: std.Io) !void {
         "Standalone production server: \x1b[32m{s}\x1b[0m ({d} B) — run \x1b[36m./{s} --port 8080\x1b[0m from the project root\n",
         .{ name, bytes.len, name },
     );
+}
+
+/// `ns build --vercel`: write `dist-vercel/` ready to deploy. `bin/` holds the
+/// server and nothing else: the bundle in `bin/dist/` next to it, because the
+/// server reads `dist/` from its working directory. The binary is the x86_64
+/// Linux server embedded in `ns`, so the folder is the same whatever machine
+/// ran the build, and it is stripped to the smallest form.
+/// Copies every file under `src_dir` into `dst_dir`, keeping the relative
+/// paths. A missing source directory is reported as `error.FileNotFound` so
+/// the caller can treat it as optional.
+fn copyTree(io: std.Io, allocator: std.mem.Allocator, src_dir: []const u8, dst_dir: []const u8) !void {
+    var source = try std.Io.Dir.cwd().openDir(io, src_dir, .{ .iterate = true });
+    defer source.close(io);
+
+    var walker = try source.walk(allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        const from = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ src_dir, entry.path });
+        defer allocator.free(from);
+        const to = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dst_dir, entry.path });
+        defer allocator.free(to);
+        if (std.fs.path.dirname(to)) |directory| try std.Io.Dir.cwd().createDirPath(io, directory);
+        const contents = try std.Io.Dir.cwd().readFileAlloc(io, from, allocator, .limited(64 * 1024 * 1024));
+        defer allocator.free(contents);
+        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = to, .data = contents });
+    }
+}
+
+/// Copy only the `src/` files the bundle actually needs: every page and
+/// layout, plus the components (and their transitive dependencies) that those
+/// pages reference. Unreferenced files — most of a vendored icon set, the
+/// editor-only `norsa-tw.css`, notes — stay out of `dist-vercel/`.
+fn copyUsedSrcTree(io: std.Io, allocator: std.mem.Allocator) !void {
+    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer src_dir.close(io);
+
+    // Gather every file under src/ (relative paths).
+    var all_paths: std.ArrayList([]const u8) = .empty;
+    {
+        var walker = try src_dir.walk(allocator);
+        defer walker.deinit();
+        while (try walker.next(io)) |entry| {
+            if (entry.kind != .file) continue;
+            try all_paths.append(allocator, try allocator.dupe(u8, entry.path));
+        }
+    }
+
+    // Index component files by their lowercased stem, so a referenced name
+    // resolves to its candidate files in O(1). Pages are excluded: they are
+    // entry points, not components.
+    var comp_index: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty;
+    for (all_paths.items) |p| {
+        if (std.mem.startsWith(u8, p, "pages/")) continue;
+        const base = std.fs.path.basename(p);
+        const stem = std.fs.path.stem(base);
+        const lower = try allocator.alloc(u8, stem.len);
+        for (stem, 0..) |c, idx| lower[idx] = std.ascii.toLower(c);
+        const gop = try comp_index.getOrPut(allocator, lower);
+        if (gop.found_existing) {
+            allocator.free(lower);
+        } else {
+            gop.value_ptr.* = .empty;
+        }
+        try gop.value_ptr.append(allocator, p);
+    }
+
+    var used: std.StringHashMapUnmanaged(void) = .empty;
+    var worklist: std.ArrayList([]const u8) = .empty;
+
+    const markFn = struct {
+        fn call(alloc: std.mem.Allocator, used_map: *std.StringHashMapUnmanaged(void), wl: *std.ArrayList([]const u8), rel: []const u8) !void {
+            if (used_map.contains(rel)) return;
+            const key = try alloc.dupe(u8, rel);
+            try used_map.put(alloc, key, {});
+            try wl.append(alloc, key);
+        }
+    }.call;
+
+    // Seed entry points: index.html, layout.css and the entire pages/ tree.
+    for (all_paths.items) |p| {
+        if (std.mem.eql(u8, p, "index.html") or std.mem.eql(u8, p, "layout.css")) {
+            try markFn(allocator, &used, &worklist, p);
+        }
+        if (std.mem.startsWith(u8, p, "pages/")) {
+            try markFn(allocator, &used, &worklist, p);
+        }
+    }
+
+    // Follow references to a fixpoint.
+    var i: usize = 0;
+    while (i < worklist.items.len) : (i += 1) {
+        const path = worklist.items[i];
+        const ext = std.fs.path.extension(path);
+        const is_markup = std.mem.eql(u8, ext, ".nsn") or std.mem.eql(u8, ext, ".html") or std.mem.eql(u8, ext, ".htm");
+        if (!is_markup) continue;
+
+        const full = try std.fmt.allocPrint(allocator, "src/{s}", .{path});
+        defer allocator.free(full);
+        const content = std.Io.Dir.cwd().readFileAlloc(io, full, allocator, .limited(10 * 1024 * 1024)) catch continue;
+        defer allocator.free(content);
+
+        // nsnsrc="..." / nsnsrc='...'
+        {
+            var search_pos: usize = 0;
+            while (true) {
+                const idx = std.mem.indexOfPos(u8, content, search_pos, "nsnsrc") orelse break;
+                var j = idx + "nsnsrc".len;
+                while (j < content.len and (content[j] == ' ' or content[j] == '\t' or content[j] == '\n' or content[j] == '\r')) j += 1;
+                if (j >= content.len or content[j] != '=') { search_pos = idx + 1; continue; }
+                j += 1;
+                while (j < content.len and (content[j] == ' ' or content[j] == '\t')) j += 1;
+                if (j >= content.len) break;
+                var quote: u8 = 0;
+                if (content[j] == '"' or content[j] == '\'') { quote = content[j]; j += 1; }
+                const start = j;
+                if (quote != 0) {
+                    while (j < content.len and content[j] != quote) j += 1;
+                } else {
+                    while (j < content.len and content[j] != ' ' and content[j] != '>' and content[j] != '\n') j += 1;
+                }
+                const val = std.mem.trim(u8, content[start..j], " \t\r\n");
+                // normalize to src-relative
+                var rel = val;
+                if (std.mem.startsWith(u8, rel, "src/")) rel = rel[4..];
+                if (std.mem.startsWith(u8, rel, "src\\")) rel = rel[4..];
+                while (rel.len > 0 and (rel[0] == '/' or rel[0] == '\\')) rel = rel[1..];
+                while (std.mem.startsWith(u8, rel, "./")) rel = rel[2..];
+                if (rel.len > 0) {
+                    const extv = std.fs.path.extension(rel);
+                    if (extv.len > 0) {
+                        try markFn(allocator, &used, &worklist, rel);
+                    } else {
+                        const prefix = try std.fmt.allocPrint(allocator, "{s}/", .{rel});
+                        defer allocator.free(prefix);
+                        for (all_paths.items) |p| {
+                            if (std.mem.startsWith(u8, p, prefix)) {
+                                try markFn(allocator, &used, &worklist, p);
+                            }
+                        }
+                    }
+                }
+                search_pos = if (j < content.len) j + 1 else content.len;
+            }
+        }
+
+        // Component tags: <PascalCaseName
+        {
+            var k: usize = 0;
+            while (k < content.len) : (k += 1) {
+                if (content[k] != '<') continue;
+                if (k + 1 >= content.len) continue;
+                if (content[k + 1] == '/' or content[k + 1] == '!' or content[k + 1] == '?') continue;
+                var m = k + 1;
+                if (m >= content.len) continue;
+                if (!std.ascii.isAlphabetic(content[m]) or !std.ascii.isUpper(content[m])) continue;
+                const name_start = m;
+                while (m < content.len and (std.ascii.isAlphanumeric(content[m]) or content[m] == '_' or content[m] == '-')) m += 1;
+                const name = content[name_start..m];
+                // lowercase
+                const lower_buf = try allocator.alloc(u8, name.len);
+                defer allocator.free(lower_buf);
+                for (name, 0..) |c, idx| lower_buf[idx] = std.ascii.toLower(c);
+                if (comp_index.get(lower_buf)) |candidates| {
+                    for (candidates.items) |cp| {
+                        try markFn(allocator, &used, &worklist, cp);
+                    }
+                }
+            }
+        }
+    }
+
+    // Prepare destination.
+    const cwd = std.Io.Dir.cwd();
+    try cwd.createDirPath(io, "dist-vercel/src");
+    var it = used.keyIterator();
+    while (it.next()) |key| {
+        const rel = key.*;
+        const from = try std.fmt.allocPrint(allocator, "src/{s}", .{rel});
+        defer allocator.free(from);
+        const to = try std.fmt.allocPrint(allocator, "dist-vercel/src/{s}", .{rel});
+        defer allocator.free(to);
+        if (std.fs.path.dirname(to)) |directory| try cwd.createDirPath(io, directory);
+        const contents = cwd.readFileAlloc(io, from, allocator, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.FileNotFound => continue,
+            else => return err,
+        };
+        defer allocator.free(contents);
+        try cwd.writeFile(io, .{ .sub_path = to, .data = contents });
+    }
+}
+
+fn buildVercel(init: std.process.Init, minify_output: bool) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const cwd = std.Io.Dir.cwd();
+
+    const report = production.build(io, allocator, .{
+        .minify_output = minify_output,
+        .static_site = false,
+        .output_dir = "dist-vercel/dist",
+        .base = "/",
+    }) catch |err| switch (err) {
+        error.NoPages => {
+            std.debug.print("\x1b[31mNo src/pages directory to build. Run ns build from a project root.\x1b[0m\n", .{});
+            std.process.exit(1);
+        },
+        else => {
+            std.debug.print("\x1b[31mBuild failed: {}\x1b[0m\n", .{err});
+            std.process.exit(1);
+        },
+    };
+
+    const binary = @import("vercel_bytes").bytes;
+    const binary_path = "dist-vercel/norsa-server";
+    try cwd.writeFile(io, .{ .sub_path = binary_path, .data = binary });
+    cwd.setFilePermissions(io, binary_path, std.Io.File.Permissions.executable_file, .{}) catch {};
+
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/server.ts", .data = build_options.vercel_server_ts });
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/vercel.json", .data = build_options.vercel_json });
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/.gitignore", .data = build_options.vercel_gitignore });
+
+    // Carry only the src/ files the runtime actually needs (pages plus the
+    // components they reference). Unreferenced files stay out of the bundle.
+    copyUsedSrcTree(io, allocator) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+    copyTree(io, allocator, "public", "dist-vercel/public") catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+    // Carry the project's SQLite database (when present) so the bundle
+    // resolves `DB_DATABASE` the same way `ns dev` does. Postgres projects
+    // have no `db/` folder and skip this. A missing file is fine.
+    copyTree(io, allocator, "db", "dist-vercel/db") catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    };
+
+    // Carry the project's .env into the bundle when it exists, so the
+    // standalone server and Vercel pick up its settings without a manual
+    // copy. A missing .env is fine: Vercel environment variables or the
+    // server defaults take over. Secrets remain gitignored by .gitignore.
+    if (cwd.readFileAlloc(io, ".env", allocator, .limited(64 * 1024))) |env_contents| {
+        defer allocator.free(env_contents);
+        try cwd.writeFile(io, .{ .sub_path = "dist-vercel/.env", .data = env_contents });
+    } else |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    }
+
+    // No dependencies: the function only uses `Bun`, and `vercel.json` asks
+    // for the Bun runtime, so an install step has nothing to fetch.
+    const package_json = try std.fmt.allocPrint(allocator,
+        \\{{
+        \\  "name": "norsa-server",
+        \\  "version": "{s}",
+        \\  "private": true,
+        \\  "author": "norsa",
+        \\  "license": "ISC",
+        \\  "type": "commonjs"
+        \\}}
+        \\
+    , .{build_options.version});
+    defer allocator.free(package_json);
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/package.json", .data = package_json });
+
+    std.debug.print(
+        "Vercel bundle: \x1b[34mdist-vercel/\x1b[0m — {d} route(s), {d} asset(s), {d} B server\n",
+        .{ report.routes, report.assets, binary.len },
+    );
+    std.debug.print("  \x1b[36mdist-vercel/\x1b[0m holds norsa-server (linux-musl x86_64), dist/, .env and the Vercel files\n", .{});
+    std.debug.print("  Deploy it with \x1b[36mvercel\x1b[0m from inside the folder, or run the binary there to test\n", .{});
 }
 
 /// `ns serve`: answer static requests from `dist/` and dynamic ones from the

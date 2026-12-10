@@ -12,6 +12,14 @@ for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x
     zig build -Dtarget=$target -Doptimize=ReleaseSmall
     
     if [ "$name" = "windows-x64" ]; then
+        # Sign the Windows binary when a code-signing certificate is available.
+        # This keeps Smart App Control from blocking ns.exe. Unsigned builds
+        # still work, so CI without a certificate is unaffected.
+        if [ -n "${SIGN_CERT:-${NORSA_SIGN_CERT:-}}" ]; then
+            SIGN_CERT="${SIGN_CERT:-${NORSA_SIGN_CERT}}" \
+            SIGN_PASSWORD="${SIGN_PASSWORD:-${NORSA_SIGN_PASSWORD:-}}" \
+            "$(dirname "$0")/sign-windows.sh" zig-out/bin/ns.exe zig-out/bin/norsa-server.exe || true
+        fi
         python3 -m zipfile -c site/public/dist/ns-$name.zip zig-out/bin/ns.exe
     else
         tar -czf site/public/dist/ns-$name.tar.gz -C zig-out/bin ns

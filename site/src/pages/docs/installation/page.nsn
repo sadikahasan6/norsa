@@ -20,6 +20,13 @@
 </p>
 
 <Alert class="mt-6">
+    <AlertTitle>Windows Smart App Control</AlertTitle>
+    <AlertDescription>
+        If Windows blocks <code class="font-mono">ns.exe</code> with "An Application Control policy has blocked this file", Smart App Control is in enforcement mode and the binary is unsigned. Disable Smart App Control temporarily in Windows Security &gt; App &amp; browser control &gt; Smart App Control settings, run <code class="font-mono">ns</code>, then turn it back on. Release builds of Norsa are signed when a certificate is available.
+    </AlertDescription>
+</Alert>
+
+<Alert class="mt-6">
     <AlertTitle>Keep the CLI up to date</AlertTitle>
     <AlertDescription>
         <code class="font-mono">ns upgrade</code> reads the newest release from the Norsa site. When that release is newer than your copy, it downloads and installs it, then prints the old and new version. When your copy is current, it says so and changes nothing.

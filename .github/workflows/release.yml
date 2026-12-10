@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Zig
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.17.1
+
+      - name: Install osslsigncode
+        run: sudo apt-get update && sudo apt-get install -y osslsigncode
+
+      - name: Build all release archives
+        env:
+          NORSA_SIGN_CERT: ${{ secrets.NORSA_SIGN_CERT_BASE64 }}
+          NORSA_SIGN_PASSWORD: ${{ secrets.NORSA_SIGN_CERT_PASSWORD }}
+        run: |
+          # Materialise the certificate from a base64 secret.
+          if [ -n "$NORSA_SIGN_CERT" ]; then
+            echo "$NORSA_SIGN_CERT" | base64 -d > /tmp/norsa-sign.pfx
+            export NORSA_SIGN_CERT=/tmp/norsa-sign.pfx
+          fi
+          bash scripts/build-all.sh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: norsa-dist
+          path: site/public/dist/
+
+  # The maintainer then uploads site/public/dist/* to the host and runs deploy.sh.
+  # Required secrets:
+  #   NORSA_SIGN_CERT_BASE64  base64 of the PFX/P12 file
+  #   NORSA_SIGN_CERT_PASSWORD  certificate password

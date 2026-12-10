@@ -301,6 +301,81 @@ zig build sync-lib
 which propagates them to `test/src/lib/shad-norsa/` and repacks
 `asset/lib.tar.gz`.
 
+## Code signing (Windows releases)
+
+Windows Smart App Control blocks unsigned executables. The `ns.exe` shipped in
+the `ns-windows-x64.zip` release must therefore be signed with a certificate
+issued by a certificate authority in Microsoft's Trusted Root Program. A
+self-signed certificate is not enough for Smart App Control.
+
+Recommended options:
+
+- **Azure Trusted Signing** (Microsoft) — cloud signing, low cost, fast
+  reputation with Smart App Control. Best for an individual maintainer.
+- **An OV or EV code-signing certificate** from a CA (DigiCert, Sectigo,
+  etc.). EV certificates get immediate Smart App Control reputation; OV
+  certificates build reputation over time.
+
+### Release steps
+
+1. Obtain a code-signing certificate (PFX/P12) or set up Azure Trusted
+   Signing and export a PFX.
+2. Install a signer on the build machine:
+   - Linux/macOS: `osslsigncode` (signs Windows PE files)
+   - Windows: `signtool` (Windows SDK)
+3. Set the environment variables:
+
+   ```sh
+   export NORSA_SIGN_CERT=/path/to/cert.pfx
+   export NORSA_SIGN_PASSWORD=your-password
+   # optional
+   export NORSA_SIGN_TOOL=osslsigncode
+   export NORSA_SIGN_TIMESTAMP_URL=http://timestamp.digicert.com
+   ```
+4. Build all release archives. Signing is automatic and env-gated, so builds
+   without a certificate are still produced (unsigned):
+
+   ```sh
+   bash scripts/build-all.sh
+   ```
+
+   `scripts/build-all.sh` signs `ns.exe` (and the loose `norsa-server.exe`)
+   for the `windows-x64` target before zipping them.
+5. The embedded standalone server (`norsa-server.exe` extracted by
+   `ns build --binary`) is signed at framework build time when
+   `NORSA_SIGN_CERT` is set, so the same command also signs it:
+
+   ```sh
+   NORSA_SIGN_CERT=/path/to/cert.pfx NORSA_SIGN_PASSWORD=... zig build -Dtarget=x86_64-windows -Doptimize=ReleaseSmall
+   ```
+6. Verify the signature:
+
+   ```sh
+   osslsigncode verify -in zig-out/bin/ns.exe
+   # or, on Windows:
+   signtool verify /pa zig-out\bin\ns.exe
+   ```
+7. To sign an already-built file by hand, use the helper:
+
+   ```sh
+   SIGN_CERT=/path/to/cert.pfx SIGN_PASSWORD=... scripts/sign-windows.sh path/to/ns.exe
+   ```
+8. Upload `site/public/dist/ns-windows-x64.zip` (and the other archives) to
+   the host, update `site/public/version`, and run the deploy steps.
+
+### Notes
+
+- The certificate password is read from the environment; it is never stored in
+  the repository. Keep PFX files out of git (already covered by `.gitignore`).
+- `ns upgrade` compares against `site/public/version`; bump the version in
+  `build.zig.zon` and `site/public/version` together.
+- If Smart App Control still blocks a signed build, the certificate may need
+  reputation. EV certificates and Azure Trusted Signing get reputation
+  fastest; OV certificates improve over time as more users run the binary.
+- Users who cannot obtain a certificate can disable Smart App Control
+  temporarily in Windows Security > App & browser control > Smart App Control
+  settings, then re-enable it afterwards.
+
 ## Tests
 
 ```sh

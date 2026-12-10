@@ -45,6 +45,11 @@ pub fn build(b: *std.Build) void {
     // framework routes; the auth endpoints themselves live in src/auth.zig.
     build_options.addOption([]const u8, "auth_page", @embedFile("asset/auth.nsn"));
     build_options.addOption([]const u8, "protected_page", @embedFile("asset/protected.nsn"));
+    // Files `ns build --vercel` writes beside the bundle, so the output folder
+    // deploys to Vercel without any other source.
+    build_options.addOption([]const u8, "vercel_server_ts", @embedFile("asset/vercel/server.ts"));
+    build_options.addOption([]const u8, "vercel_json", @embedFile("asset/vercel/vercel.json"));
+    build_options.addOption([]const u8, "vercel_gitignore", @embedFile("asset/vercel/gitignore"));
 
     // The standalone production server. It is compiled once, here, as a small
     // release binary and embedded into `ns`; a project's `ns build --binary`
@@ -60,15 +65,60 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(standalone);
 
+    // Optional code signing for the standalone server when building for
+    // Windows with a certificate. Activated by NORSA_SIGN_CERT; otherwise
+    // the unsigned binary is embedded as before.
+    const sign_cert = b.graph.environ_map.get("NORSA_SIGN_CERT");
+    const sign_password = b.graph.environ_map.get("NORSA_SIGN_PASSWORD");
+    const sign_tool = b.graph.environ_map.get("NORSA_SIGN_TOOL");
+    const sign_timestamp = b.graph.environ_map.get("NORSA_TIMESTAMP_URL");
+    const is_windows_target = target.result.os.tag == .windows;
+    var standalone_bin_lp = standalone.getEmittedBin();
+    if (is_windows_target and sign_cert != null) {
+        const tool_name = sign_tool orelse "osslsigncode";
+        const sign_cmd = b.addSystemCommand(&.{tool_name});
+        sign_cmd.addArgs(&.{ "sign", "-pkcs12", sign_cert.?, "-pass", sign_password orelse "", "-n", "Norsa", "-i", "https://codeberg.org/sadikahasan6/norsa", "-t", sign_timestamp orelse "http://timestamp.digicert.com", "-in" });
+        _ = sign_cmd.addFileArg(standalone.getEmittedBin());
+        sign_cmd.addArg("-out");
+        standalone_bin_lp = sign_cmd.addOutputFileArg("norsa-server-signed.exe");
+    }
+
     // Copy the compiled server next to a tiny generated module so the CLI can
     // embed its bytes from inside that module's package. This keeps the
     // generated file out of the source tree and works for any target Zig
     // itself can build.
     const standalone_wf = b.addWriteFiles();
-    _ = standalone_wf.addCopyFile(standalone.getEmittedBin(), "norsa-server.bin");
+    _ = standalone_wf.addCopyFile(standalone_bin_lp, "norsa-server.bin");
     const standalone_bytes = b.createModule(.{
         .root_source_file = standalone_wf.add(
             "standalone_bytes.zig",
+            "pub const bytes = @embedFile(\"norsa-server.bin\");\n",
+        ),
+        .target = target,
+    });
+
+    // Vercel functions run on x86_64 Linux, so `ns build --vercel` writes this
+    // copy whatever machine built `ns`. ReleaseSmall plus strip keeps it as
+    // short as the target allows.
+    const vercel_target = b.resolveTargetQuery(.{
+        .cpu_arch = .x86_64,
+        .os_tag = .linux,
+        .abi = .musl,
+    });
+    const vercel_server = b.addExecutable(.{
+        .name = "norsa-server",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/standalone.zig"),
+            .target = vercel_target,
+            .optimize = .ReleaseSmall,
+            .strip = true,
+        }),
+    });
+    const vercel_wf = b.addWriteFiles();
+    _ = vercel_wf.addCopyFile(vercel_server.getEmittedBin(), "norsa-server.bin");
+    const vercel_bytes = b.createModule(.{
+        .root_source_file = vercel_wf.add(
+            "vercel_bytes.zig",
             "pub const bytes = @embedFile(\"norsa-server.bin\");\n",
         ),
         .target = target,
@@ -138,6 +188,7 @@ pub fn build(b: *std.Build) void {
                 .{ .name = "ns", .module = mod },
                 .{ .name = "build_options", .module = build_options.createModule() },
                 .{ .name = "standalone_bytes", .module = standalone_bytes },
+                .{ .name = "vercel_bytes", .module = vercel_bytes },
             },
         }),
     });

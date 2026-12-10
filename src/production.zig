@@ -972,7 +972,11 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
 
     // A POST never matches a built file: form actions and the `query()`
     // endpoint carry their intent in the query string or the body.
-    const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
+    // A GET whose target carries a query string is also rendered dynamically,
+    // so `page.url`/`page.query` reflect the request instead of the
+    // query-less document baked at build time.
+    const has_query = std.mem.indexOfScalar(u8, request.head.target, '?') != null;
+    const built: ?Asset = if (request.head.method == .POST) null else if (context.dynamic and has_query) null else assetFor(context.bundle, request.head.target);
 
     if (built) |asset| {
         try respondAsset(context, request, asset);

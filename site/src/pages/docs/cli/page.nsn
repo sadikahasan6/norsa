@@ -23,6 +23,7 @@
             <tr><td class="px-4 py-3 font-mono font-medium">ns build</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Build the production bundle into <code class="font-mono">dist/</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build --binary</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Emit a standalone server binary that runs without Zig installed.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build --static</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write a self-contained static site to <code class="font-mono">dist-static/</code> for any static host.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns build --vercel</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write <code class="font-mono">dist-vercel/</code>: the bundle, a linux-musl x86_64 server, and the Vercel files.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns serve</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Serve <code class="font-mono">dist/</code> without rebuilding it.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns serve --static</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Serve <code class="font-mono">dist-static/</code> as a static site, without dynamic rendering.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns db:studio</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Open a local browser for the project database.</td></tr>
@@ -50,6 +51,14 @@ ns dev</code></pre>
 ns serve --static</code></pre>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
     Every root-absolute link, script, form action and stylesheet <code class="font-mono">url()</code> is restated under the base, and the answer is kept in <code class="font-mono">dist-static/.norsa-base</code>. <code class="font-mono">ns serve --static</code> reads it, so the preview answers at the same <code class="font-mono">/norsa/…</code> urls the host will.
+</p>
+
+<h3 class="mt-8 text-lg font-semibold">Build for Vercel</h3>
+<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --vercel
+cd dist-vercel
+vercel --cwd .</code></pre>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">dist-vercel/</code> holds the bundle, a linux-musl x86_64 server, and the Vercel files. The project's <code class="font-mono">.env</code> is copied in when it exists; otherwise set the variables in Vercel. The server reads <code class="font-mono">.env</code> from the bundle root.
 </p>
 
 <h3 class="mt-8 text-lg font-semibold">Add a database</h3>
