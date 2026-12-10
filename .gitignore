@@ -21,6 +21,7 @@ AGENTS.md
 .freebuff
 .gortex
 .cloud-attachments
+.mcp.json
 
 # Benchmarks & Release Outputs
 benchmarks/
