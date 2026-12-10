@@ -146,21 +146,21 @@ pub const runtime_js =
     \\walk(root);
     \\};
     \\const flush = () => {
-    \\for (const loop of loops.slice()) loop.check();
+    \\for (const loop of loops.slice()) { try { loop.check(); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\for (const chain of chains) {
     \\let active = -1;
     \\for (let i = 0; i < chain.conds.length && active < 0; i++) {
     \\const cond = chain.conds[i];
-    \\if (cond === null || cond()) active = i;
+    \\if (cond === null) active = i; else { try { if (cond()) active = i; } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\}
     \\for (let i = 0; i < chain.conds.length; i++) {
     \\const el = lookup('data-n-i', chain.id + '.' + i);
     \\if (el) el.style.display = i === active ? 'contents' : 'none';
     \\}
     \\}
-    \\for (const item of attrs) applyAttr(item);
-    \\for (const item of titles) applyTitle(item);
-    \\for (const item of texts) applyText(item);
+    \\for (const item of attrs) { try { applyAttr(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
+    \\for (const item of titles) { try { applyTitle(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
+    \\for (const item of texts) { try { applyText(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\};
     \\// onMount(fn), onMount([fn, …]) and onMount({ name: fn }) queue callbacks
     \\// that run once, in order, while the page mounts: after the first flush
@@ -311,13 +311,20 @@ pub const runtime_js =
     \\// statements written literally in this project's sources are accepted:
     \\// the server holds that allowlist, so a value must arrive as a
     \\// `$1`-style parameter instead of being pasted into the SQL.
-    \\globalThis.query = (sql, params) => {
+    \\globalThis.query = (sql, params) => { if (globalThis.__norsaQueryMissing) return globalThis.__norsaQueryMissing = true, { rows: [] };
     \\const request = new XMLHttpRequest();
     \\request.open('POST', '/_norsa/query', false);
     \\request.setRequestHeader('content-type', 'application/json');
     \\const csrfMatch = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
     \\if (csrfMatch) request.setRequestHeader('x-csrf-token', decodeURIComponent(csrfMatch[1]));
     \\request.send(JSON.stringify({ sql, params: params || [] }));
+    \\// A static host has no `/_norsa/query`: the browser gets 404 (or 405,
+    \\// or a network failure as status 0). Treat that as "no rows" instead
+    \\// of throwing, so the rest of the page script still runs and the final
+    \\// `__n.flush()` applies the bindings (icons keep their size). A real
+    \\// server error still throws, so a broken query stays visible.
+    \\if (request.status === 0 || request.status === 404 || request.status === 405)
+    \\return globalThis.__norsaQueryMissing = true, { rows: [] };
     \\if (request.status < 200 || request.status >= 400)
     \\throw new Error('database query failed (' + request.status + '): ' + request.responseText);
     \\const parsed = JSON.parse(request.responseText || '{}');

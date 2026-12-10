@@ -975,7 +975,7 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     const built: ?Asset = if (request.head.method == .POST) null else assetFor(context.bundle, request.head.target);
 
     if (built) |asset| {
-        try respondAsset(request, asset);
+        try respondAsset(context, request, asset);
     } else if (context.dynamic) {
         // Read the cookie before anything iterates the body: header iteration
         // is only valid while the head is the reader's current state. Static
@@ -987,7 +987,7 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
         // `public/` fallback even looks for a file on disk.
         if (request.head.method == .GET and auth_token == null) {
             if (context.cache.get(context.io, request.head.target)) |cached| {
-                try respondAsset(request, .{
+                try respondAsset(context, request, .{
                     .body = cached,
                     .content_type = "text/html; charset=utf-8",
                     .cache_control = "no-store",
@@ -999,7 +999,7 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
         // so the build could not copy it; serve it from the source folder.
         if (!try respondPublicFile(context, request)) try respondDynamic(context, request, auth_token);
     } else {
-        try respondAsset(request, context.not_found);
+        try respondAsset(context, request, context.not_found);
     }
 }
 
@@ -1014,7 +1014,31 @@ fn respondTooLarge(request: *std.http.Server.Request) !void {
     });
 }
 
-fn respondAsset(request: *std.http.Server.Request, asset: Asset) !void {
+fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request, asset: Asset) !void {
+    // A built HTML page is sent as a plain file, without the dynamic renderer
+    // that issues the CSRF double-submit cookie. Without that cookie the
+    // browser cannot answer `query()`, form actions or auth POSTs, so issue it
+    // here too. A request that already carries the cookie keeps it.
+    if (std.mem.startsWith(u8, asset.content_type, "text/html")) {
+        var csrf_buf: [128]u8 = undefined;
+        if (auth.readCookie(request, auth.csrf_cookie_name, &csrf_buf) == null) {
+            const token = try auth.generateCsrfToken(context.io, context.allocator);
+            defer context.allocator.free(token);
+            const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
+            const cookie = try auth.csrfCookieAlloc(context.allocator, token, secure);
+            defer context.allocator.free(cookie);
+            try request.respond(asset.body, .{
+                .status = asset.status,
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = asset.content_type },
+                    .{ .name = "cache-control", .value = asset.cache_control },
+                    .{ .name = "x-content-type-options", .value = "nosniff" },
+                    .{ .name = "set-cookie", .value = cookie },
+                },
+            });
+            return;
+        }
+    }
     try request.respond(asset.body, .{
         .status = asset.status,
         .extra_headers = &.{
@@ -1146,7 +1170,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         return;
     };
     const page = resolved orelse {
-        try respondAsset(request, context.not_found);
+        try respondAsset(context, request, context.not_found);
         return;
     };
     defer if (page.body) |body| allocator.free(body);

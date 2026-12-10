@@ -440,9 +440,10 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
     var mapped: std.ArrayList(MappedSeg) = .empty;
     defer mapped.deinit(allocator);
 
-    // Where each part starts in the body: the runtime opens on line 1 and
-    // every part (when it has text) is followed by one newline of its own.
-    var line: usize = 1 + countLines(bindings.runtime_js) + 1;
+    // Where each part starts in the body: the runtime opens on line 1, the
+    // `try {` line follows it, and every part (when it has text) is followed
+    // by one newline of its own.
+    var line: usize = 1 + countLines(bindings.runtime_js) + 1 + 1;
     for (parts) |part| {
         for (part.segs) |segment| {
             try mapped.append(allocator, .{
@@ -460,6 +461,12 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
     errdefer body.deinit(allocator);
     try body.appendSlice(allocator, bindings.runtime_js);
     try body.append(allocator, '\n');
+    // A page script that throws must not skip the flush. `finally` keeps the
+    // error visible while it still applies the bindings that were already
+    // registered and runs the queued `onMount` callbacks. A static build with
+    // no query server is the common case: `query()` returns no rows, but a
+    // page script can still throw, and the icons must keep their size.
+    try body.appendSlice(allocator, "try {\n");
     for (parts) |part| {
         if (part.text.len == 0) continue;
         try body.appendSlice(allocator, part.text);
@@ -467,10 +474,11 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
     }
     try body.appendSlice(allocator, bindings_js);
     try body.appendSlice(allocator, form_action_dispatch_js);
+    try body.appendSlice(allocator, "} finally {\n");
     // Flush renders the initial state, then the mount callbacks registered with
     // `onMount` run (still before the load event) and flush once more so any
     // state they changed is visible.
-    try body.appendSlice(allocator, "__n.flush();\n__n.mount();\n");
+    try body.appendSlice(allocator, "__n.flush();\n__n.mount();\n}\n");
 
     const map = if (mapped.items.len > 0) try sourceMapTagAlloc(allocator, mapped.items) else null;
     defer if (map) |tag| allocator.free(tag);
@@ -2154,9 +2162,9 @@ test "the composed script carries a map of its source lines" {
     try std.testing.expect(std.mem.indexOf(u8, json, "\"f\":\"src/pages/demo.nsn\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"l\":1") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "let boom = missingName;") != null);
-    // The runtime opens the body on line 1 and the page follows it, so the
-    // segment starts on the line right after the runtime plus its separator.
-    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{countLines(bindings.runtime_js) + 2});
+    // The runtime opens the body on line 1, the `try {` line follows it, and
+    // then the page starts, so the segment lands one line past the separator.
+    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{countLines(bindings.runtime_js) + 3});
     defer allocator.free(expected);
     try std.testing.expect(std.mem.indexOf(u8, json, expected) != null);
 }

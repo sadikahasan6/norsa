@@ -626,6 +626,9 @@ pub fn css(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
 fn cssSpaceNeeded(prev: ?u8, next: u8) bool {
     const p = prev orelse return false;
     if (next == 0) return false;
+    // A minus that starts a negative value keeps its space: `6px -1px` must
+    // not fuse into the invalid `6px-1px`.
+    if (next == '-') return true;
     if (p == '{' or p == '}' or p == ';' or p == ',' or p == ':') return false;
     if (next == '}' or next == ';' or next == ',') return false;
     if (next == ':') return false;
@@ -775,6 +778,13 @@ test "css drops comments, spaces and the last semicolon" {
     const out = try css(allocator, src);
     defer allocator.free(out);
     try std.testing.expectEqualStrings("div,p>span{color:red}", out);
+}
+
+test "css keeps the space before a negative value" {
+    const allocator = std.testing.allocator;
+    const out = try css(allocator, "a{box-shadow:0 4px 6px -1px rgb(0 0 0/0.1);margin:0 -1px}");
+    defer allocator.free(out);
+    try std.testing.expectEqualStrings("a{box-shadow:0 4px 6px -1px rgb(0 0 0/0.1);margin:0 -1px}", out);
 }
 
 test "css keeps the descendant combinator space" {
