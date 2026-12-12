@@ -200,8 +200,9 @@ DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
 ```
 
-The file is created on first use. A `DB_DATABASE` ending in `.db`, `.sqlite` or
-`.sqlite3` also selects SQLite without `DB_ENGINE`. `DB_CONNECTION` is accepted as an
+The file is created on first use, at the path in `DB_DATABASE`. That path can be
+anywhere; `db/app.db` is only the default. A `DB_DATABASE` ending in `.db`,
+`.sqlite` or `.sqlite3` also selects SQLite without `DB_ENGINE`. `DB_CONNECTION` is accepted as an
 alias for `DB_ENGINE`.
 
 Both engines share the same `query` API and `$1`/`?` placeholders. Browse and edit
@@ -213,7 +214,7 @@ Configure a database from the CLI with:
 
 ```sh
 ns init db                         # SQLite in db/app.db
-ns init db --database db/myapp.db  # custom SQLite file under db/
+ns init db --database db/myapp.db  # custom SQLite file path
 ns init db --engine postgres       # use PostgreSQL + existing DB_* settings
 ns init db --force                 # replace an existing DB_* choice
 ```

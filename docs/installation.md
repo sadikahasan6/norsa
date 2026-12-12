@@ -121,7 +121,7 @@ PORT=8080
 # HOST=127.0.0.1
 # STUDIO_PORT=4983
 
-# SQLite — created on first use, always under db/
+# SQLite — created on first use, at the DB_DATABASE path
 # DB_ENGINE=sqlite
 # DB_DATABASE=db/app.db
 ```

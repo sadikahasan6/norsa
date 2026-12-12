@@ -12,7 +12,7 @@ ns init db --database db/myapp.db
 ns init db --force
 ```
 
-SQLite files are always created under `db/`, never in the project root. A `DB_DATABASE` ending in `.db`, `.sqlite`, or `.sqlite3` selects SQLite even without `DB_ENGINE`.
+`DB_DATABASE` is a file path, so the file can live anywhere, for example `data/myapp.db`. `ns init db` writes `db/app.db` when you give no path. A `DB_DATABASE` ending in `.db`, `.sqlite`, or `.sqlite3` selects SQLite even without `DB_ENGINE`.
 
 ```
 # .env

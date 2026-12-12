@@ -13,7 +13,7 @@
 ns init db --database db/myapp.db
 ns init db --force</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    SQLite files are always created under <code class="font-mono">db/</code>, never in the project root. A <code class="font-mono">DB_DATABASE</code> ending in <code class="font-mono">.db</code>, <code class="font-mono">.sqlite</code>, or <code class="font-mono">.sqlite3</code> selects SQLite even without <code class="font-mono">DB_ENGINE</code>.
+    <code class="font-mono">DB_DATABASE</code> is a file path, so the file can live anywhere, for example <code class="font-mono">data/myapp.db</code>. <code class="font-mono">ns init db</code> writes <code class="font-mono">db/app.db</code> when you give no path. A <code class="font-mono">DB_DATABASE</code> ending in <code class="font-mono">.db</code>, <code class="font-mono">.sqlite</code>, or <code class="font-mono">.sqlite3</code> selects SQLite even without <code class="font-mono">DB_ENGINE</code>.
 </p>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># .env
 DB_ENGINE=sqlite
