@@ -95,10 +95,13 @@ class Converter(HTMLParser):
             self.href = None
             if not label:
                 return
-            if not href or href.startswith("#") or href.startswith("mailto:"):
-                self.parts.append(label)
+            text = label if (not href or href.startswith("#") or href.startswith("mailto:")) else "[%s](%s)" % (label, href)
+            # A link inside a table cell belongs to that cell, or the row would
+            # print its link before its label.
+            if self.in_cell:
+                self.cell.append(text)
             else:
-                self.parts.append("[%s](%s)" % (label, href))
+                self.parts.append(text)
         elif tag in ("td", "th") and self.cells is not None:
             self.in_cell = False
             self.cells.append(" ".join(self.cell).strip())

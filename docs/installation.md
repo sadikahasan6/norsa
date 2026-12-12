@@ -33,13 +33,13 @@ Release builds are signed when a certificate is available. An unsigned build has
 The installer above is a shell script. If you prefer a file, download the archive for your system. Each archive holds one file: `ns`, or `ns.exe` on Windows.
 
 - System — File
-[ns-linux-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz)
-- Linux x64 [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
-- Linux arm64 [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
-- macOS Intel [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
-- macOS Apple silicon [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
-- Windows x64 [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
-- Windows arm64
+
+- Linux x64 — [ns-linux-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz)
+- Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
+- macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
+- macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
+- Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
+- Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
 
 All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
 
