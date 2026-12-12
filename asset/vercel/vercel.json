@@ -3,7 +3,7 @@
   "bunVersion": "1.x",
   "functions": {
     "server.ts": {
-      "includeFiles": "**"
+      "includeFiles": "{norsa-server,dist/**,db/**,public/**,src/**}"
     }
   }
 }

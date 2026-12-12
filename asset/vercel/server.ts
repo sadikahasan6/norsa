@@ -1,10 +1,30 @@
 // server.ts
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const INTERNAL_PORT = 8080;
 const ROOT_DIR = process.cwd();
 const BIN_PATH = join(ROOT_DIR, "norsa-server");
+
+// Vercel's function bundle is read-only, but SQLite needs to create journal
+// files next to the database. Copy the bundled DB to /tmp on cold start so
+// reads (and writes) work. The copy lives for the life of the instance.
+function resolveDatabasePath(): string | undefined {
+  const configured = process.env.DB_DATABASE;
+  const bundled = join(ROOT_DIR, "db", "azmayn.db");
+  if (!process.env.VERCEL || !configured || !existsSync(bundled)) {
+    return configured;
+  }
+  const tmpDir = "/tmp/norsa-db";
+  const tmpDb = join(tmpDir, "azmayn.db");
+  if (!existsSync(tmpDb)) {
+    mkdirSync(tmpDir, { recursive: true });
+    copyFileSync(bundled, tmpDb);
+  }
+  return tmpDb;
+}
+
+const DB_PATH = resolveDatabasePath();
 
 let proc: ReturnType<typeof Bun.spawn> | null = null;
 let readyPromise: Promise<void> | null = null;
@@ -28,7 +48,11 @@ function ensureServerRunning() {
     // lives next to it in the bundle root, so run it from the root.
     proc = Bun.spawn([BIN_PATH], {
       cwd: ROOT_DIR,
-      env: { ...process.env, PORT: String(INTERNAL_PORT) },
+      env: {
+        ...process.env,
+        PORT: String(INTERNAL_PORT),
+        ...(DB_PATH ? { DB_DATABASE: DB_PATH } : {}),
+      },
       stdout: "inherit",
       stderr: "inherit",
     });

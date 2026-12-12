@@ -1,0 +1,9 @@
+!norsa-server
+!src/
+!src/**
+!db/
+!db/**
+!dist/
+!dist/**
+!public/
+!public/**
