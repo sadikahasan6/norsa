@@ -35,6 +35,13 @@ curl -fsSL "$URL" -o "$TMP_DIR/$TARGET.tar.gz"
 tar -xzf "$TMP_DIR/$TARGET.tar.gz" -C "$INSTALL_DIR"
 chmod +x "$INSTALL_DIR/$APP_NAME"
 
+# macOS marks files that a browser or Mail saved with a quarantine flag, and
+# Gatekeeper then refuses to run the unsigned binary. curl does not set it,
+# but clearing it is harmless and covers an archive moved from Downloads.
+if [ "$OS" = "darwin" ] && command -v xattr >/dev/null 2>&1; then
+    xattr -d com.apple.quarantine "$INSTALL_DIR/$APP_NAME" 2>/dev/null || true
+fi
+
 # 3. Add to PATH
 SHELL_PROFILE=""
 case "${SHELL:-}" in
