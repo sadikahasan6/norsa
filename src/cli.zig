@@ -660,7 +660,7 @@ fn fetchLatestVersion(init: std.process.Init, allocator: std.mem.Allocator) ![]u
     const result = if (build_target.os.tag == .windows) blk: {
         const script = try std.fmt.allocPrint(
             allocator,
-            "(Invoke-WebRequest -UseBasicParsing -Uri '{s}').Content",
+            "$r = Invoke-WebRequest -UseBasicParsing -Uri '{s}'; $c = $r.Content; if ($c -is [byte[]]) {{ [System.Text.Encoding]::UTF8.GetString($c) }} else {{ $c }}",
             .{url},
         );
         defer allocator.free(script);
