@@ -18,6 +18,7 @@
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app with pages, layouts, <code class="font-mono">public/</code>, and the shad-norsa components.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init db</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Configure PostgreSQL or SQLite in <code class="font-mono">.env</code>.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns init data</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write the sample todo page at <code class="font-mono">/data</code>, and allow its browser queries in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init auth</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Add session auth with login, register, and logout routes.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns dev</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Start the development server with hot reload. Defaults to <code class="font-mono">127.0.0.1:8080</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Build the production bundle into <code class="font-mono">dist/</code>.</td></tr>
@@ -64,6 +65,9 @@ vercel --cwd .</code></pre>
 <h3 class="mt-8 text-lg font-semibold">Add a database</h3>
 <pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init db
 ns db:studio</code></pre>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">ns init db</code> also writes the sample <code class="font-mono">/data</code> todo page and, unless <code class="font-mono">.env</code> already answers it, sets <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> there, so the page's browser queries work under <code class="font-mono">ns serve</code> too.
+</p>
 
 <h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Flags</h2>
 <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">

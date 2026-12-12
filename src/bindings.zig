@@ -304,9 +304,10 @@ pub const runtime_js =
     \\globalThis.onMount = __n.onMount;
     \\// `formData()` is the fields submitted to a form action, or an empty
     \\// object on a plain page load, so a page can read it without guarding.
-    \\// The submitted fields arrive only for a form action; on a plain page
-    \\// load the name is never declared, so `typeof` keeps the call safe.
-    \\globalThis.formData = () => typeof __n_formData === 'undefined' ? {} : __n_formData;
+    \\// An action page's state blocks run inside the compiled script's `try`
+    \\// block, so they publish the fields on `globalThis` for this scope.
+    \\globalThis.__n_formData = {};
+    \\globalThis.formData = () => (globalThis.__n_formData == null ? {} : globalThis.__n_formData);
     \\// `query(sql, params)` talks to the server's `POST /_norsa/query`,
     \\// which runs the SQL against Postgres and returns `{ rows }`. Synchronous
     \\// so a Norsa script can use its result like an ordinary value. Only

@@ -180,7 +180,7 @@
             <div class="order-2 text-center lg:order-1 lg:text-left">
                 <div class="norsa-fade-up norsa-delay-1 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                    Zig 0.17.1 · v0.0.5 · zero runtime dependencies
+                    Zig 0.17.1 · v0.0.7 · zero runtime dependencies
                 </div>
                 <h1 class="norsa-fade-up norsa-delay-2 mt-8 text-4xl font-bold tracking-tight sm:text-5xl xl:text-6xl">
                     Ship web apps at

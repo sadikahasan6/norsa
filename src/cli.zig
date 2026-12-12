@@ -579,7 +579,8 @@ fn resolveHost(init: std.process.Init, io: std.Io, cli_host: ?[]const u8) ![]con
     return if (trimmed.len == 0) default_host else trimmed;
 }
 
-fn printWelcome() !void {    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m v{s}\nRun ns --help for help\n", .{build_options.version});
+fn printWelcome() !void {
+    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m v{s}\nRun ns --help for help\n", .{build_options.version});
 }
 
 fn printHelp() !void {
@@ -1359,9 +1360,9 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_SSLROOTCERT=
         \\
         \\# `query(sql, params)` runs project SQL with the server's database
-        \\# identity, so /_norsa/query requires a signed-in session. Set this
-        \\# to 1 only when every statement the project registers is safe for
-        \\# anyone to run, e.g. read-only data on a public page.
+        \\# identity, so /_norsa/query requires a signed-in session. Only
+        \\# statements written in the project's own sources can run. The sample
+        \\# /data page queries from the browser, so `ns init data` sets this on.
         \\# QUERY_ALLOW_ANONYMOUS=1
         \\
         \\# Set this to 1 only when a TLS proxy terminates HTTPS in front of
@@ -1423,9 +1424,9 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_SSLROOTCERT=
         \\
         \\# `query(sql, params)` runs project SQL with the server's database
-        \\# identity, so /_norsa/query requires a signed-in session. Set this
-        \\# to 1 only when every statement the project registers is safe for
-        \\# anyone to run, e.g. read-only data on a public page.
+        \\# identity, so /_norsa/query requires a signed-in session. Only
+        \\# statements written in the project's own sources can run. The sample
+        \\# /data page queries from the browser, so `ns init data` sets this on.
         \\# QUERY_ALLOW_ANONYMOUS=1
         \\
         \\# Set this to 1 only when a TLS proxy terminates HTTPS in front of
@@ -1473,7 +1474,7 @@ fn initializeProject(init: std.process.Init) !void {
         printCurrentDatabase(settings);
         // A project with a configured database gets the same sample /data page
         // that `ns init db` writes.
-        try scaffoldDataPage(init.io);
+        try scaffoldDataPage(init);
     } else if (prompt.isInteractive(init.io)) {
         var name_buf: [512]u8 = undefined;
         if (try askDatabase(init.io, &name_buf)) |chosen| {
@@ -1483,7 +1484,7 @@ fn initializeProject(init: std.process.Init) !void {
             // The first run that configures a database also gets the sample
             // /data page, so `ns init` leaves a usable CRUD example behind
             // just like `ns init db` does.
-            try scaffoldDataPage(init.io);
+            try scaffoldDataPage(init);
         } else {
             std.debug.print("No database written. `ns init db` asks the same questions whenever you're ready.\n", .{});
         }
@@ -1648,7 +1649,7 @@ fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
     // Scaffold the sample todo data page regardless of whether the database
     // is being configured for the first time or already exists, so `ns init db`
     // always leaves a usable /data page behind.
-    try scaffoldDataPage(io);
+    try scaffoldDataPage(init);
 
     const existing = try resolveDbSettings(init, io, allocator);
     if (existing) |settings| {
@@ -1778,6 +1779,71 @@ fn writeDbEnv(io: std.Io, allocator: std.mem.Allocator, engine: db.Engine, datab
     defer allocator.free(updated);
 
     try cwd.writeFile(io, .{ .sub_path = ".env", .data = updated });
+}
+
+/// The one note both notices print.
+const anonymous_query_warning =
+    "\x1b[33mnote:\x1b[0m the /data page runs its query(...) calls in the browser, but QUERY_ALLOW_ANONYMOUS is off: `ns dev` and `ns serve` answer them with 401 sign in required. Set QUERY_ALLOW_ANONYMOUS=1 to use the page.";
+
+/// Whether startup says the sample page's queries are refused.
+fn dataPageNeedsWarning(has_page: bool, allow_anonymous: bool) bool {
+    return has_page and !allow_anonymous;
+}
+
+/// Warns at startup when the project ships `/data` but its queries are
+/// refused. The note at scaffold time cannot help a project that changed the
+/// setting later, so both servers say it again before the first request.
+fn warnDataPageNeedsAnonymousQueries(init: std.process.Init, allow_anonymous: bool) void {
+    if (allow_anonymous) return;
+    const has_page = if (std.Io.Dir.cwd().access(init.io, "src/pages/data/page.nsn", .{})) |_| true else |_| false;
+    if (!dataPageNeedsWarning(has_page, allow_anonymous)) return;
+    std.debug.print("{s}\n", .{anonymous_query_warning});
+}
+
+/// What `ns init data` does about the setting for a newly written page.
+const AnonymousQueryAction = enum { none, warn, enable };
+
+/// `allowed` is the answer the servers give; `exported` and `in_env` say where
+/// an off answer comes from.
+fn anonymousQueryAction(allowed: bool, exported: bool, in_env: bool) AnonymousQueryAction {
+    if (allowed) return .none;
+    if (exported or in_env) return .warn;
+    return .enable;
+}
+
+/// Turns `QUERY_ALLOW_ANONYMOUS=1` on for a newly written `/data` page.
+///
+/// The page calls `query(...)` from the browser, and the endpoint refuses that
+/// without a session. The decision comes from `resolveQueryAllowAnonymous`
+/// with the default `ns serve` uses, so the line written here and the server
+/// that reads it agree. An answer the project already gave is kept: the note
+/// says what it costs instead of changing a security setting behind the
+/// operator's back.
+fn enableAnonymousQueries(init: std.process.Init) void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const allowed = resolveQueryAllowAnonymous(init, io, allocator, false) catch return;
+
+    const contents = std.Io.Dir.cwd().readFileAlloc(io, ".env", allocator, .limited(env_file_limit)) catch |err| switch (err) {
+        error.FileNotFound => allocator.dupe(u8, fresh_env_header) catch return,
+        else => return,
+    };
+    defer allocator.free(contents);
+
+    const exported = getEnv(init, "QUERY_ALLOW_ANONYMOUS") != null;
+    switch (anonymousQueryAction(allowed, exported, activeEnvLine(contents, "QUERY_ALLOW_ANONYMOUS"))) {
+        .none => return,
+        .warn => {
+            std.debug.print("{s}\n", .{anonymous_query_warning});
+            return;
+        },
+        .enable => {},
+    }
+
+    const updated = setEnvValue(allocator, contents, "QUERY_ALLOW_ANONYMOUS", "1") catch return;
+    defer allocator.free(updated);
+    std.Io.Dir.cwd().writeFile(io, .{ .sub_path = ".env", .data = updated }) catch return;
+    std.debug.print("Anonymous queries: \x1b[32menabled\x1b[0m QUERY_ALLOW_ANONYMOUS=1 in .env for the /data page\n", .{});
 }
 
 /// The `KEY` of a `KEY=value` line, with whitespace and an optional leading
@@ -2045,13 +2111,14 @@ fn initializeAuthProject(init: std.process.Init) !void {
 
 fn initializeData(init: std.process.Init) !void {
     try requireProject(init.io, "ns init data");
-    try scaffoldDataPage(init.io);
+    try scaffoldDataPage(init);
 }
 
 /// Writes the sample todo page into an initialized project; an existing page
 /// is kept. `ns init` (once it configures a database), `ns init db` and
 /// `ns init data` all leave the same /data page behind.
-fn scaffoldDataPage(io: Io) !void {
+fn scaffoldDataPage(init: std.process.Init) !void {
+    const io = init.io;
     const cwd = std.Io.Dir.cwd();
     cwd.createDirPath(io, "src/pages/data") catch {};
     const created = createTemplateFile(io, "src/pages/data/page.nsn", build_options.data_nsn) catch |err| {
@@ -2061,6 +2128,9 @@ fn scaffoldDataPage(io: Io) !void {
     std.debug.print("Data page: \x1b[32m{s}src/pages/data/page.nsn\x1b[0m\n", .{
         if (created) "created " else "kept existing ",
     });
+    // Only the run that writes the page touches `.env`: a page the project
+    // already had keeps the answer it was written with.
+    if (created) enableAnonymousQueries(init);
 }
 
 fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
@@ -2259,12 +2329,18 @@ fn copyUsedSrcTree(io: std.Io, allocator: std.mem.Allocator) !void {
                 const idx = std.mem.indexOfPos(u8, content, search_pos, "nsnsrc") orelse break;
                 var j = idx + "nsnsrc".len;
                 while (j < content.len and (content[j] == ' ' or content[j] == '\t' or content[j] == '\n' or content[j] == '\r')) j += 1;
-                if (j >= content.len or content[j] != '=') { search_pos = idx + 1; continue; }
+                if (j >= content.len or content[j] != '=') {
+                    search_pos = idx + 1;
+                    continue;
+                }
                 j += 1;
                 while (j < content.len and (content[j] == ' ' or content[j] == '\t')) j += 1;
                 if (j >= content.len) break;
                 var quote: u8 = 0;
-                if (content[j] == '"' or content[j] == '\'') { quote = content[j]; j += 1; }
+                if (content[j] == '"' or content[j] == '\'') {
+                    quote = content[j];
+                    j += 1;
+                }
                 const start = j;
                 if (quote != 0) {
                     while (j < content.len and content[j] != quote) j += 1;
@@ -2493,6 +2569,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     if (allow_anonymous_queries) {
         std.debug.print("\x1b[33m/_norsa/query\x1b[0m accepts requests without a session (QUERY_ALLOW_ANONYMOUS is set).\n", .{});
     }
+    warnDataPageNeedsAnonymousQueries(init, allow_anonymous_queries);
 
     production.serve(io, allocator, host, port, .{
         .dist_dir = dist_dir,
@@ -2586,6 +2663,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     defer server.deinit(io);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Development \x1b[0m\n\nServer running at http://127.0.0.1:{d}/\n", .{ build_options.version, port });
+    warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
 
     while (true) {
         const stream = try server.accept(io);
@@ -2898,6 +2976,10 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 /// "what the server has now". Client-side navigation swaps that tag along
 /// with the content, which is what stops a normal navigation from looking
 /// like a file edit.
+///
+/// A form action url runs its action on every render it answers, so a refresh
+/// on one of those (`/form?/save`) drops the action part first: an edit must
+/// never submit the form again with no fields in it.
 /// The database notice the development client shows in the page corner,
 /// already JSON (`{"ok":true,"info":"…"}` or `{"ok":false,"error":"…"}`).
 /// Empty when the project configures no database: nothing is injected then,
@@ -3200,6 +3282,15 @@ const hot_reload_client =
     \\const link = document.querySelector('link[rel="stylesheet"][href*="/_norsa.css"]');
     \\if (link) link.href = '/_norsa.css?rev=' + cssHash;
     \\};
+    \\// A form action url (`?/save`) answers every render by running the action,
+    \\// and a refresh has no fields to send, so the action part goes first: an
+    \\// edit must not submit the form again. The path alone is the page the
+    \\// action's own `goto(location.pathname)` shows.
+    \\const refresh = () => {
+    \\if (location.search.indexOf('?/') === 0) history.replaceState(history.state, '', location.pathname);
+    \\if (window.Norsa && typeof window.Norsa.refresh === 'function') window.Norsa.refresh();
+    \\else location.reload();
+    \\};
     \\async function check() {
     \\try {
     \\const path = location.pathname + location.search;
@@ -3220,8 +3311,7 @@ const hot_reload_client =
     \\const shown = meta ? meta.getAttribute('data-norsa-page') : '';
     \\if (shown !== '' && nextPage !== shown && actedOn !== nextPage) {
     \\actedOn = nextPage;
-    \\if (window.Norsa && typeof window.Norsa.refresh === 'function') window.Norsa.refresh();
-    \\else location.reload();
+    \\refresh();
     \\}
     \\}
     \\} catch (err) {}
@@ -3271,6 +3361,10 @@ test "hot reload client is placed in the head and stays idempotent" {
     try std.testing.expect(std.mem.indexOf(u8, document, "__norsa_reload=1") != null);
     // Parse errors are located in place; only the poll's last resort reloads.
     try std.testing.expect(std.mem.indexOf(u8, document, "__norsaShowParseError") != null);
+    // A refresh on a form action url drops the action part first, so an edit
+    // never runs the action again with no fields.
+    try std.testing.expect(std.mem.indexOf(u8, document, "location.search.indexOf('?/') === 0") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "history.replaceState(history.state, '', location.pathname)") != null);
 
     // The tag carries the hash of the markup beside it, so a navigation
     // brings its own baseline instead of leaving the poller to compare
@@ -3488,6 +3582,26 @@ test "an active env line is updated where it stands" {
     const database = try setEnvValue(allocator, engine, "DB_DATABASE", "shop.db");
     defer allocator.free(database);
     try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\nDB_DATABASE=shop.db\n", database);
+}
+
+test "the data page warning and the enabling path share one rule" {
+    // Startup says it only when the page is there and its queries are refused.
+    try std.testing.expect(dataPageNeedsWarning(true, false));
+    try std.testing.expect(!dataPageNeedsWarning(true, true));
+    try std.testing.expect(!dataPageNeedsWarning(false, false));
+    try std.testing.expect(!dataPageNeedsWarning(false, true));
+
+    // Scaffolding writes the line only when nothing answered the question; an
+    // answer from the environment or `.env` is never overwritten.
+    try std.testing.expectEqual(AnonymousQueryAction.none, anonymousQueryAction(true, false, false));
+    try std.testing.expectEqual(AnonymousQueryAction.warn, anonymousQueryAction(false, true, false));
+    try std.testing.expectEqual(AnonymousQueryAction.warn, anonymousQueryAction(false, false, true));
+    try std.testing.expectEqual(AnonymousQueryAction.enable, anonymousQueryAction(false, false, false));
+
+    // Both notices print the same text, which names the page and the fix.
+    try std.testing.expect(std.mem.indexOf(u8, anonymous_query_warning, "/data") != null);
+    try std.testing.expect(std.mem.indexOf(u8, anonymous_query_warning, "QUERY_ALLOW_ANONYMOUS=1") != null);
+    try std.testing.expect(std.mem.indexOf(u8, anonymous_query_warning, "401 sign in required") != null);
 }
 
 test "the commented example whose value matches is the one switched on" {

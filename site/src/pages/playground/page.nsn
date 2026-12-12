@@ -157,16 +157,39 @@
 
     onMount(() => {
         loadPreset("greeting");
+        // The Run button has a keyboard twin: Ctrl+Enter, or Cmd+Enter on a Mac.
+        document.addEventListener("keydown", (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                event.preventDefault();
+                render();
+            }
+        });
     });
 </norsa:script>
 <section class="mx-auto max-w-6xl px-6 py-20">
 <Badge variant="secondary">Try it live</Badge>
 <h1 class="mt-4 text-4xl font-bold tracking-tight">Playground</h1>
 <p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
-    Edit a template and its state, then press <Kbd>Run</Kbd>. This mini REPL implements the core binding model — <code class="font-mono">&#123;expr&#125;</code>, <code class="font-mono">&#123;#if&#125;</code>, and <code class="font-mono">&#123;#each&#125;</code> — so you can feel how Norsa thinks.
+    Type a template and some state, then press <Kbd>Run</Kbd>. This page is a small copy of the binding rules: <code class="font-mono">&#123;expr&#125;</code>, <code class="font-mono">&#123;#if&#125;</code> and <code class="font-mono">&#123;#each&#125;</code>. It is not the real compiler, so events and components do not run here.
 </p>
 
-<div class="mt-8 flex flex-wrap gap-2">
+<ol class="mt-8 grid gap-3 text-sm leading-6 text-slate-600 sm:grid-cols-3 dark:text-slate-400">
+    <li class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        <span class="font-semibold text-slate-900 dark:text-white">1. Pick a preset</span><br />
+        Each preset shows one idea: text, a loop, a condition, or nesting.
+    </li>
+    <li class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        <span class="font-semibold text-slate-900 dark:text-white">2. Edit the two boxes</span><br />
+        The left box is the template. The box below it is the state, as JSON.
+    </li>
+    <li class="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+        <span class="font-semibold text-slate-900 dark:text-white">3. Press Run</span><br />
+        The right side shows the result and the HTML it produced.
+    </li>
+</ol>
+
+<div class="mt-8 text-xs font-semibold uppercase tracking-widest text-slate-500">Presets</div>
+<div class="mt-3 flex flex-wrap gap-2">
     <button type="button" data-preset="greeting" onclick={()=> loadPreset('greeting')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Greeting</button>
     <button type="button" data-preset="each" onclick={()=> loadPreset('each')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Each loop</button>
     <button type="button" data-preset="conditional" onclick={()=> loadPreset('conditional')} class="rounded-lg px-3 py-1.5 text-xs font-medium transition-colors">Conditional</button>
@@ -187,9 +210,10 @@
             <div class="border-b border-slate-200 px-4 py-2.5 font-mono text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">state.json</div>
             <textarea id="play-state" rows="8" class="w-full resize-y bg-transparent px-4 py-3 font-mono text-sm leading-6 outline-none"></textarea>
         </div>
-        <div class="flex items-center gap-3">
-            <Button onclick={render}>Run template →</Button>
-            <Button variant="ghost" onclick={()=> loadPreset(activePreset)}>Reset</Button>
+        <div class="flex flex-wrap items-center gap-3">
+            <Button onclick={render}>Run</Button>
+            <Button variant="ghost" onclick={()=> loadPreset(activePreset)}>Reset this preset</Button>
+            <span class="text-xs text-slate-500 dark:text-slate-400">or <Kbd>Ctrl</Kbd> + <Kbd>Enter</Kbd></span>
         </div>
         <div id="play-error" class="min-h-5 font-mono text-xs text-red-600 dark:text-red-400"></div>
     </div>

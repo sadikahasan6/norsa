@@ -440,8 +440,8 @@ pub fn parseFormAction(request_target: []const u8) ?[]const u8 {
 }
 
 /// Prepends `__n_formAction` and `__n_formData` state blocks to `source` so the
-/// page's script can read the submitted form (`const formData = __n_formData || {}`)
-/// and dispatch `Actions[__n_formAction]()` before rendering.
+/// page's script can read the submitted form (`formData()`) and dispatch
+/// `Actions[__n_formAction]()` before rendering.
 fn injectFormStateAlloc(
     allocator: std.mem.Allocator,
     action: []const u8,
@@ -467,7 +467,12 @@ fn injectFormStateAlloc(
 
     return std.fmt.allocPrint(
         allocator,
-        "<norsa:script>const __n_formAction = {s};</norsa:script>\n<norsa:script>const __n_formData = {s};</norsa:script>\n{s}",
+        // Only the fields are also published on `globalThis`: the page script
+        // runs inside the compiled script's `try` block, while `formData()` is
+        // defined outside it, so a plain `const` is not visible there. The
+        // blocks still open with `const ` so `pageStatePrefix` keeps skipping
+        // these generated lines in the source map.
+        "<norsa:script>const __n_formAction = {s};</norsa:script>\n<norsa:script>const __n_formData = globalThis.__n_formData = {s};</norsa:script>\n{s}",
         .{ action_lit.items, fields_lit.items, source },
     );
 }

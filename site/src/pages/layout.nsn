@@ -76,7 +76,12 @@
                 const href = link.getAttribute("href");
                 if (href && href.startsWith("/") && !href.startsWith("//")) {
                     const loader = document.getElementById("page-loader");
-                    if (loader) loader.classList.remove("hidden");
+                    if (loader) {
+                        loader.classList.remove("hidden");
+                        // The swapped page brings its own hidden loader; this
+                        // timer covers a click that never swaps (hash link).
+                        setTimeout(hidePageLoader, 4000);
+                    }
                 }
             }
             const tabButton = event.target.closest("[data-install-tab]");
@@ -100,11 +105,12 @@
             <a href="/" class="flex items-center gap-2.5">
                 <img src="/favicon.svg" alt="Norsa" class="h-8 w-8" />
                 <span class="text-lg font-semibold tracking-tight">Norsa</span>
-                <Badge variant="success">v0.0.5</Badge>
+                <Badge variant="success">v0.0.7</Badge>
             </a>
 
             <nav class="ml-auto hidden items-center gap-1 text-sm text-slate-600 md:flex dark:text-slate-400">
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
+                <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
             </nav>
@@ -118,13 +124,14 @@
         <div class="border-t border-slate-200 md:hidden dark:border-slate-800">
             <nav class="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-1 px-6 py-2 text-xs text-slate-600 dark:text-slate-400">
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
+                <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="py-1">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="py-1">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="py-1">Playground</a>
             </nav>
         </div>
     </header>
 
-    <div id="page-loader" class="pointer-events-none fixed right-4 top-4 z-[100] flex items-center justify-center">
+    <div id="page-loader" class="pointer-events-none fixed right-4 top-4 z-[100] hidden">
         <div class="size-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-500 dark:border-slate-700 dark:border-t-emerald-400"></div>
     </div>
 

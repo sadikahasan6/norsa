@@ -1,6 +1,10 @@
 #!/bin/bash
 set -e
 
+# Run from the project root, wherever this script is called from.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
 echo "=== Building cross-platform binaries ==="
 rm -rf zig-out
 mkdir -p site/public/dist
@@ -32,7 +36,6 @@ echo "Output in site/public/dist/:"
 ls -la site/public/dist/
 echo ""
 echo "=== To build static site (ns build --static) ==="
-echo "Run these commands manually:"
-echo "  cd /home/sadik/Desktop/Programming/Norsa\ 🌿/site"
-echo "  /home/sadik/Desktop/Programming/Norsa\ 🌿/zig-out/bin/ns build --static"
-echo "This builds a static site into site/dist-static/ (verified: 67 routes + 8 assets)"
+echo "  cd \"$ROOT/site\""
+echo "  \"$ROOT/zig-out/bin/ns\" build --static"
+echo "This builds a static site into site/dist-static/"

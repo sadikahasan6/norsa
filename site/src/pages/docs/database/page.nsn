@@ -37,20 +37,26 @@ DB_SSLMODE=require</code></pre>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Query from a page</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
-  let rows = [];
-
-  onMount(async () =&gt; &#123;
-    rows = await query("SELECT id, title FROM posts ORDER BY id DESC LIMIT 10");
-  &#125;);
+  const posts = query("SELECT id, title FROM posts ORDER BY id DESC LIMIT 10").rows;
 &lt;/norsa:script&gt;
 
 &lt;ul&gt;
-  &#123;#each rows as row&#125;
-    &lt;li&gt;&#123;row.title&#125;&lt;/li&gt;
+  &#123;#each posts as post&#125;
+    &lt;li&gt;&#123;post.title&#125;&lt;/li&gt;
   &#123;/each&#125;
 &lt;/ul&gt;</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    The same call works with PostgreSQL. PostgreSQL statements use <code class="font-mono">$1</code> placeholders; SQLite accepts both <code class="font-mono">$1</code> and <code class="font-mono">?</code>.
+    <code class="font-mono">query(sql, params)</code> is synchronous and returns <code class="font-mono">&#123; rows &#125;</code>, so the page script reads the rows before the first render; no <code class="font-mono">await</code> is needed. The same call works with PostgreSQL. PostgreSQL statements use <code class="font-mono">$1</code> placeholders; SQLite accepts both <code class="font-mono">$1</code> and <code class="font-mono">?</code>.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Sample /data page</h2>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">ns init db</code> and <code class="font-mono">ns init data</code> write a small todo app at <code class="font-mono">/data</code>. The page calls <code class="font-mono">query(...)</code> from the browser, so the command that creates it also writes <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> into <code class="font-mono">.env</code>. An answer the project already gave, in <code class="font-mono">.env</code> or in the environment, is left alone; the server then prints a note when the page's queries are refused.
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># .env
+QUERY_ALLOW_ANONYMOUS=1</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Without that line a production <code class="font-mono">ns serve</code> answers the page's queries with <code class="font-mono">401 sign in required</code>. Comment the line out to require a signed-in session again: the endpoint runs only statements written in the project's own sources, so it never runs more than the pages already ask for.
 </p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Studio</h2>

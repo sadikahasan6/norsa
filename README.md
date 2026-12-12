@@ -226,6 +226,15 @@ preserved. When the file already uses the `DB_CONNECTION` alias, that line is
 updated instead of adding a second engine setting. Repeat it without flags to see
 the current database, or use `--force` to replace it.
 
+The sample `/data` page runs its `query(...)` calls in the browser, so the
+command that creates it also writes `QUERY_ALLOW_ANONYMOUS=1` into `.env`. An
+answer the project already gave is left alone; the server prints a note when
+the page's queries are refused. Without that line a production `ns serve`
+answers the page's queries with `401 sign in required`. Comment it out to
+require a
+signed-in session again; the endpoint still runs only statements written in the
+project's own sources.
+
 ## Authentication
 
 Norsa has built-in cookie-session authentication. It is only useful when a
@@ -375,6 +384,18 @@ Recommended options:
 - Users who cannot obtain a certificate can disable Smart App Control
   temporarily in Windows Security > App & browser control > Smart App Control
   settings, then re-enable it afterwards.
+
+## Docs for AI agents
+
+The site docs live in `site/src/pages/docs` as `.nsn` pages, which mix HTML and
+Tailwind classes. `docs/` holds a plain Markdown copy of the same pages, so an
+agent can read the docs without parsing markup:
+
+```sh
+python3 scripts/docs-to-text.py
+```
+
+Run that after editing a docs page. Start at `docs/README.md`.
 
 ## Tests
 

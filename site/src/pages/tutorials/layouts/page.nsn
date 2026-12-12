@@ -1,0 +1,58 @@
+<norsa:head>
+    <title>Layouts and routes — Norsa</title>
+</norsa:head>
+
+<section class="mx-auto max-w-3xl px-6 py-20">
+    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+    <h1 class="mt-4 text-4xl font-bold tracking-tight">Layouts and routes</h1>
+    <p class="mt-3 text-slate-600 dark:text-slate-400">About 10 minutes. You need a project from <a href="/tutorials/first-page" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Your first page</a>.</p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">1. Wrap every page</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A <code class="font-mono">layout.nsn</code> in a folder wraps every page below it. The page goes where you put <code class="font-mono">&lt;slot /&gt;</code>. Edit <code class="font-mono">src/pages/layout.nsn</code>:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;header class="border-b border-slate-200 p-4"&gt;
+    &lt;a href="/"&gt;Home&lt;/a&gt;
+    &lt;a href="/about"&gt;About&lt;/a&gt;
+&lt;/header&gt;
+
+&lt;main class="p-6"&gt;
+    &lt;slot /&gt;
+&lt;/main&gt;</code></pre>
+    <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        Every page now has the same header. The page file holds only its own content.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Add a section with its own layout</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Layouts nest. Make <code class="font-mono">src/pages/blog/layout.nsn</code>:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;div class="flex gap-6"&gt;
+    &lt;aside class="w-40 text-sm"&gt;
+        &lt;a href="/blog"&gt;All posts&lt;/a&gt;
+        &lt;a href="/blog/hello"&gt;Hello&lt;/a&gt;
+    &lt;/aside&gt;
+    &lt;article class="flex-1"&gt;
+        &lt;slot /&gt;
+    &lt;/article&gt;
+&lt;/div&gt;</code></pre>
+    <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        Pages under <code class="font-mono">src/pages/blog/</code> get the outer layout and this one. There is nothing to register.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">3. Add the pages</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Two files give two routes:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>src/pages/blog/page.nsn        →  /blog
+src/pages/blog/hello/page.nsn  →  /blog/hello</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A folder with a name in square brackets takes a value from the URL: <code class="font-mono">blog/[slug]/page.nsn</code> answers <code class="font-mono">/blog/any-name</code>.
+        The value is available in the page script as <code class="font-mono">slug</code>.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Read <a href="/docs/routing" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Routing</a> for dynamic segments, error pages and redirects.
+    </p>
+</section>

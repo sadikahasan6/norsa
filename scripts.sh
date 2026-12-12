@@ -1,8 +1,9 @@
 #!/bin/bash
 # Norsa Script Menu - Auto-detects scripts in scripts/ folder
 
-# Absolute path to scripts directory
-SCRIPTS_DIR="/home/sadik/Desktop/Programming/Norsa 🌿/scripts"
+# The scripts live beside this menu, so it works in any checkout.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
 
 # Collect script names (excluding this menu script itself)
 SCRIPTS=()

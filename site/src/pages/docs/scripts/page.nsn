@@ -49,19 +49,24 @@
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Form actions</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
-  Actions.save = async () =&gt; &#123;
+  fn save() &#123;
     const data = formData();
-    await query("INSERT INTO notes (body) VALUES (?)", [data.body]);
+    if (!data.body) &#123;
+      return;
+    &#125;
+    query("INSERT INTO notes (body) VALUES ($1)", [data.body]);
     goto("/notes");
-  &#125;;
+  &#125;
+
+  Actions = &#123; save &#125;;
 &lt;/norsa:script&gt;
 
-&lt;form action="save"&gt;
+&lt;form method="POST" action="?/save"&gt;
   &lt;Input name="body" /&gt;
   &lt;Button type="submit"&gt;Save note&lt;/Button&gt;
 &lt;/form&gt;</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    Actions run on the server through Norsa's own endpoints, so validation and writes stay out of the browser bundle.
+    The form posts to <code class="font-mono">?/save</code>; the page that comes back reads the fields with <code class="font-mono">formData()</code> and runs <code class="font-mono">save()</code>. <code class="font-mono">query(sql, params)</code> is synchronous, so the insert completes before the <code class="font-mono">goto</code> that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
 </p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Scope stays local</h2>

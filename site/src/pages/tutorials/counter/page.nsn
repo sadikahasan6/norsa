@@ -1,0 +1,64 @@
+<norsa:head>
+    <title>State and events — Norsa</title>
+</norsa:head>
+
+<section class="mx-auto max-w-3xl px-6 py-20">
+    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+    <h1 class="mt-4 text-4xl font-bold tracking-tight">State and events</h1>
+    <p class="mt-3 text-slate-600 dark:text-slate-400">About 10 minutes. You need a project from <a href="/tutorials/first-page" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Your first page</a>.</p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">1. Add state</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Make <code class="font-mono">src/pages/counter/page.nsn</code>. A <code class="font-mono">&lt;norsa:script&gt;</code> block holds state and functions:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
+    let count = 0;
+
+    fn increment() {
+        count = count + 1;
+    }
+&lt;/norsa:script&gt;
+
+&lt;h1&gt;Clicks: &lt;span&gt;&#123;count&#125;&lt;/span&gt;&lt;/h1&gt;
+&lt;Button onclick=&#123;increment&#125;&gt;Click me&lt;/Button&gt;</code></pre>
+    <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        <code class="font-mono">&#123;count&#125;</code> is a binding. When the value changes, the text changes in the same tab. There is no page reload.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Add a second action</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Functions in the same block can share state. Add a reset button:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
+    let count = 0;
+
+    fn increment() {
+        count = count + 1;
+    }
+
+    fn reset() {
+        count = 0;
+    }
+&lt;/norsa:script&gt;
+
+&lt;h1&gt;Clicks: &lt;span&gt;&#123;count&#125;&lt;/span&gt;&lt;/h1&gt;
+&lt;div class="flex gap-2"&gt;
+    &lt;Button onclick=&#123;increment&#125;&gt;Click me&lt;/Button&gt;
+    &lt;Button variant="outline" onclick=&#123;reset&#125;&gt;Reset&lt;/Button&gt;
+&lt;/div&gt;</code></pre>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">3. Use the value twice</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        One value can drive many places. This adds a line that shows whether the count is even:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;p&gt;&#123;count % 2 === 0 ? "Even" : "Odd"&#125;&lt;/p&gt;
+&lt;input value=&#123;count&#125; readonly /&gt;</code></pre>
+    <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+        Any JavaScript expression works inside braces. Attribute bindings such as <code class="font-mono">value=&#123;count&#125;</code> update the same way as text.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Give every page a shared header: <a href="/tutorials/layouts" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Layouts and routes</a>.
+    </p>
+</section>
