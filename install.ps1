@@ -29,7 +29,13 @@ $ExistingExe = Join-Path $InstallDir "$AppName.exe"
 $OldExe = Join-Path $InstallDir "$AppName.exe.old"
 if (Test-Path $ExistingExe) {
     Remove-Item $OldExe -Force -ErrorAction SilentlyContinue
-    Rename-Item $ExistingExe "$AppName.exe.old" -Force -ErrorAction SilentlyContinue
+    try {
+        Rename-Item $ExistingExe "$AppName.exe.old" -Force -ErrorAction Stop
+    }
+    catch {
+        Write-Error "Could not rename the running ns.exe to ns.exe.old: $($_.Exception.Message)"
+        exit 1
+    }
 }
 
 $Archive = $null
