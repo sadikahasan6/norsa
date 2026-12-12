@@ -58,4 +58,4 @@ The form posts to `?/save`; the page that comes back reads the fields with `form
 
 State declared in a page belongs to that page. Component scripts are compiled into the same document under their own scope, so two instances of a component do not share state.
 
-Try the playground[playground](/playground) to see bindings, loops, and conditions update live without leaving the browser.
+Try the [playground](/playground) to see bindings, loops, and conditions update live without leaving the browser.

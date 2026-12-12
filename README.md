@@ -381,9 +381,10 @@ Recommended options:
 - If Smart App Control still blocks a signed build, the certificate may need
   reputation. EV certificates and Azure Trusted Signing get reputation
   fastest; OV certificates improve over time as more users run the binary.
-- Users who cannot obtain a certificate can disable Smart App Control
-  temporarily in Windows Security > App & browser control > Smart App Control
-  settings, then re-enable it afterwards.
+- Users who cannot obtain a certificate can turn Smart App Control off in
+  Windows Security > App & browser control > Smart App Control. Microsoft
+  says a PC cannot turn it back on without a reset of Windows, so say that
+  before you suggest it.
 
 ## Docs for AI agents
 

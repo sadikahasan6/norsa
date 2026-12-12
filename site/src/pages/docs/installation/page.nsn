@@ -16,15 +16,79 @@
     <InstallTabs />
 </div>
 <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">
-    On Windows, run the command in PowerShell. Check the install with <code class="font-mono">ns version</code>.
+    On Windows, run the command in PowerShell. It puts <code class="font-mono">ns.exe</code> in <code class="font-mono">%USERPROFILE%\.norsa\bin</code> and adds that folder to your PATH. Check the install with <code class="font-mono">ns version</code> in a new terminal.
 </p>
 
-<Alert class="mt-6">
-    <AlertTitle>Windows Smart App Control</AlertTitle>
-    <AlertDescription>
-        If Windows blocks <code class="font-mono">ns.exe</code> with "An Application Control policy has blocked this file", Smart App Control is in enforcement mode and the binary is unsigned. Disable Smart App Control temporarily in Windows Security &gt; App &amp; browser control &gt; Smart App Control settings, run <code class="font-mono">ns</code>, then turn it back on. Release builds of Norsa are signed when a certificate is available.
-    </AlertDescription>
-</Alert>
+<h3 class="mt-10 text-xl font-semibold tracking-tight">Windows: if SmartScreen blocks ns.exe</h3>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Windows can stop <code class="font-mono">ns.exe</code> the first time you run it. Do these steps in order.
+</p>
+<ul class="mt-3 space-y-4 leading-7 text-slate-600 dark:text-slate-400">
+    <li>
+        <strong class="text-slate-900 dark:text-white">1. Allow the downloaded file.</strong> PowerShell can mark it as safe:
+        <pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>Unblock-File -Path "$env:USERPROFILE\.norsa\bin\ns.exe"</code></pre>
+    </li>
+    <li>
+        <strong class="text-slate-900 dark:text-white">2. "Windows protected your PC".</strong> This is SmartScreen. Press <code class="font-mono">More info</code>, then <code class="font-mono">Run anyway</code>. It asks once for an unsigned file.
+    </li>
+    <li>
+        <strong class="text-slate-900 dark:text-white">3. "An Application Control policy has blocked this file".</strong> Smart App Control is on. Turn it off in Windows Security &gt; App &amp; browser control &gt; Smart App Control, then run <code class="font-mono">ns version</code>.
+        <span class="mt-2 block text-sm leading-6 text-slate-500 dark:text-slate-400">
+            Microsoft says a PC that turns Smart App Control off cannot turn it on again without a reset of Windows. Turn it off only if you accept that.
+        </span>
+    </li>
+    <li>
+        <strong class="text-slate-900 dark:text-white">4. Still blocked?</strong> Use <a href="#build-from-source" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">build from source</a>, or ask your administrator to allow the file. A new release is a new file, so <code class="font-mono">ns upgrade</code> can bring the warning back.
+    </li>
+</ul>
+<p class="mt-4 text-sm leading-6 text-slate-500 dark:text-slate-400">
+    Release builds are signed when a certificate is available. An unsigned build has no publisher name, which is why Windows warns.
+</p>
+
+<h3 class="mt-10 text-xl font-semibold tracking-tight">Or download the file directly</h3>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    The installer above is a shell script. If you prefer a file, download the archive for your system. Each archive holds one file: <code class="font-mono">ns</code>, or <code class="font-mono">ns.exe</code> on Windows.
+</p>
+<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+            <tr><th class="px-4 py-3">System</th><th class="px-4 py-3">File</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3">Linux x64</td><td class="px-4 py-3 font-mono text-xs"><a href="https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz" class="text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">ns-linux-x64.tar.gz</a></td></tr>
+            <tr><td class="px-4 py-3">Linux arm64</td><td class="px-4 py-3 font-mono text-xs"><a href="https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz" class="text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">ns-linux-arm64.tar.gz</a></td></tr>
+            <tr><td class="px-4 py-3">macOS Intel</td><td class="px-4 py-3 font-mono text-xs"><a href="https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz" class="text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">ns-darwin-x64.tar.gz</a></td></tr>
+            <tr><td class="px-4 py-3">macOS Apple silicon</td><td class="px-4 py-3 font-mono text-xs"><a href="https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz" class="text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">ns-darwin-arm64.tar.gz</a></td></tr>
+            <tr><td class="px-4 py-3">Windows x64</td><td class="px-4 py-3 font-mono text-xs"><a href="https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip" class="text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">ns-windows-x64.zip</a></td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">
+    All files are also listed at <a href="https://sadikahasan6.codeberg.page/norsa/dist/" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">/dist/</a>. The Windows archive is x64 only.
+</p>
+
+<h4 class="mt-6 text-base font-semibold tracking-tight">Linux and macOS</h4>
+<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
+tar -xzf ns-linux-x64.tar.gz
+mkdir -p ~/.local/bin
+mv ns ~/.local/bin/
+chmod +x ~/.local/bin/ns
+export PATH="$HOME/.local/bin:$PATH"
+ns version</code></pre>
+<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+    Change the file name for arm64 or macOS. Add the <code class="font-mono">export</code> line to <code class="font-mono">~/.bashrc</code> or <code class="font-mono">~/.zshrc</code> to keep it on the PATH.
+</p>
+
+<h4 class="mt-6 text-base font-semibold tracking-tight">Windows</h4>
+<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>$bin = "$env:USERPROFILE\.norsa\bin"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Invoke-WebRequest "https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip" -OutFile "$env:TEMP\ns.zip"
+Expand-Archive "$env:TEMP\ns.zip" -DestinationPath $bin -Force
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$bin;$userPath", "User")</code></pre>
+<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+    Open a new terminal, then run <code class="font-mono">ns version</code>. The SmartScreen steps above apply here too.
+</p>
 
 <Alert class="mt-6">
     <AlertTitle>Keep the CLI up to date</AlertTitle>
@@ -36,7 +100,7 @@
     </AlertDescription>
 </Alert>
 
-<h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Or build the CLI from source</h2>
+<h2 id="build-from-source" class="mt-10 text-2xl font-semibold tracking-tight">2. Or build the CLI from source</h2>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">From the framework checkout:</p>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>git clone https://codeberg.org/sadikahasan6/Norsa.git
 cd Norsa

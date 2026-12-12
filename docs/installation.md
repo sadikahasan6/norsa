@@ -8,8 +8,65 @@ Norsa needs Zig 0.17.1 or later to build the CLI and your app. The apps it produ
 
 One command downloads `ns` and puts it on your PATH. It needs no Zig, no npm and no root.
 
-On Windows, run the command in PowerShell. Check the install with `ns version`.
-Windows Smart App Control If Windows blocks `ns.exe` with "An Application Control policy has blocked this file", Smart App Control is in enforcement mode and the binary is unsigned. Disable Smart App Control temporarily in Windows Security > App & browser control > Smart App Control settings, run `ns`, then turn it back on. Release builds of Norsa are signed when a certificate is available. Keep the CLI up to date `ns upgrade` reads the newest release from the Norsa site. When that release is newer than your copy, it downloads and installs it, then prints the old and new version. When your copy is current, it says so and changes nothing. For releases: raise the version in `build.zig.zon` and in `site/public/version` together. `ns upgrade` compares against `site/public/version`.
+On Windows, run the command in PowerShell. It puts `ns.exe` in `%USERPROFILE%\.norsa\bin` and adds that folder to your PATH. Check the install with `ns version` in a new terminal.
+
+### Windows: if SmartScreen blocks ns.exe
+
+Windows can stop `ns.exe` the first time you run it. Do these steps in order.
+
+- 1. Allow the downloaded file. PowerShell can mark it as safe:
+
+```
+Unblock-File -Path "$env:USERPROFILE\.norsa\bin\ns.exe"
+```
+
+- 2. "Windows protected your PC". This is SmartScreen. Press `More info`, then `Run anyway`. It asks once for an unsigned file.
+- 3. "An Application Control policy has blocked this file". Smart App Control is on. Turn it off in Windows Security > App & browser control > Smart App Control, then run `ns version`. Microsoft says a PC that turns Smart App Control off cannot turn it on again without a reset of Windows. Turn it off only if you accept that.
+- 4. Still blocked? Use build from source, or ask your administrator to allow the file. A new release is a new file, so `ns upgrade` can bring the warning back.
+
+Release builds are signed when a certificate is available. An unsigned build has no publisher name, which is why Windows warns.
+
+### Or download the file directly
+
+The installer above is a shell script. If you prefer a file, download the archive for your system. Each archive holds one file: `ns`, or `ns.exe` on Windows.
+
+- System — File
+[ns-linux-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz)
+- Linux x64 [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
+- Linux arm64 [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
+- macOS Intel [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
+- macOS Apple silicon [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
+- Windows x64
+
+All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The Windows archive is x64 only.
+
+#### Linux and macOS
+
+```
+curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
+tar -xzf ns-linux-x64.tar.gz
+mkdir -p ~/.local/bin
+mv ns ~/.local/bin/
+chmod +x ~/.local/bin/ns
+export PATH="$HOME/.local/bin:$PATH"
+ns version
+```
+
+Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH.
+
+#### Windows
+
+```
+$bin = "$env:USERPROFILE\.norsa\bin"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Invoke-WebRequest "https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip" -OutFile "$env:TEMP\ns.zip"
+Expand-Archive "$env:TEMP\ns.zip" -DestinationPath $bin -Force
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$bin;$userPath", "User")
+```
+
+Open a new terminal, then run `ns version`. The SmartScreen steps above apply here too.
+Keep the CLI up to date `ns upgrade` reads the newest release from the Norsa site. When that release is newer than your copy, it downloads and installs it, then prints the old and new version. When your copy is current, it says so and changes nothing. For releases: raise the version in `build.zig.zon` and in `site/public/version` together. `ns upgrade` compares against `site/public/version`.
 
 ## 2. Or build the CLI from source
 

@@ -84,4 +84,4 @@ ns db:studio
 
 Optional project settings live in a `.nsn` file at the project root. The supported keys are `port`, `host`, `database`, `auth`, and `publicDir`. Command-line flags win over the config file.
 
-← Installation[← Installation](/docs/installation) Deploy to production →[Deploy to production →](/docs/production)
+[← Installation](/docs/installation) [Deploy to production →](/docs/production)

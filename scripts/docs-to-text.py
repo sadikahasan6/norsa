@@ -113,8 +113,10 @@ class Converter(HTMLParser):
     def handle_data(self, data):
         if self.skip:
             return
+        # A link's label is written once, wrapped, when the `</a>` arrives.
         if self.href is not None and not self.pre:
             self.link_text.append(re.sub(r"\s+", " ", data))
+            return
         # A table cell holds its own text: appending it here would print every
         # cell twice, once raw and once in its row line.
         if self.in_cell and not self.pre:

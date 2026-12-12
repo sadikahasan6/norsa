@@ -60,4 +60,4 @@ Rendered inline, no network request.
 
 `dark:` utilities compile to a descendant selector. Add `class="dark"` to a root element to switch themes; the starter layout does this from a localStorage setting with a system fallback.
 
-Full component notes ship inside your project at `src/lib/shad-norsa/README.md`. See the visual gallery[visual gallery](/components) for live examples.
+Full component notes ship inside your project at `src/lib/shad-norsa/README.md`. See the [visual gallery](/components) for live examples.
