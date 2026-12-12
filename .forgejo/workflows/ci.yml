@@ -3,6 +3,9 @@ name: CI
 on:
   push:
   pull_request:
+  # Also startable by hand from the Actions tab, for the first run after the
+  # repository enables Actions.
+  workflow_dispatch:
 
 jobs:
   build:
