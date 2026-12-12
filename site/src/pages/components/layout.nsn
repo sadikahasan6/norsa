@@ -33,7 +33,9 @@
                 const view = viewButton.getAttribute("data-view");
                 const views = root.querySelectorAll("[data-view]");
                 for (let i = 0; i < views.length; i++) {
-                    views[i].classList.toggle("preview-tab-active", views[i] === viewButton);
+                    const on = views[i] === viewButton;
+                    views[i].classList.toggle("preview-tab-active", on);
+                    views[i].setAttribute("aria-selected", on ? "true" : "false");
                 }
                 const panels = root.querySelectorAll("[data-panel]");
                 for (let i = 0; i < panels.length; i++) {

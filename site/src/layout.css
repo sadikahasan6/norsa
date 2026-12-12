@@ -58,28 +58,30 @@
   transition: background-color 150ms, color 150ms;
 }
 
-.preview-tab:hover {
+.preview-tab:hover:not(.preview-tab-active) {
   background-color: #f1f5f9;
   color: #0f172a;
 }
 
 .preview-tab-active {
-  background-color: #f1f5f9;
+  background-color: #ffffff;
   color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .dark .preview-tab {
   color: #94a3b8;
 }
 
-.dark .preview-tab:hover {
+.dark .preview-tab:hover:not(.preview-tab-active) {
   background-color: #1e293b;
   color: #ffffff;
 }
 
 .dark .preview-tab-active {
-  background-color: #1e293b;
+  background-color: #334155;
   color: #ffffff;
+  box-shadow: none;
 }
 
 .install-tab {
@@ -91,7 +93,7 @@
   transition: background-color 150ms, color 150ms;
 }
 
-.install-tab:hover {
+.install-tab:hover:not(.install-tab-active) {
   background-color: #e2e8f0;
   color: #0f172a;
 }
@@ -106,7 +108,7 @@
   color: #94a3b8;
 }
 
-.dark .install-tab:hover {
+.dark .install-tab:hover:not(.install-tab-active) {
   background-color: #1e293b;
   color: #ffffff;
 }

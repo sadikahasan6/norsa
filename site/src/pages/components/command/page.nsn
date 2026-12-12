@@ -9,13 +9,13 @@
     <div class="min-w-0">
         <div id="preview" data-preview-root class="mt-2 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Command.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Command class="max-w-sm rounded-lg border border-slate-200 dark:border-slate-800">
                     <CommandInput placeholder="Type a command or search..." />
                     <CommandList>
@@ -55,7 +55,7 @@
                     </CommandList>
                 </Command>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
@@ -154,13 +154,13 @@
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">A simple command menu in a dialog. <code class="font-mono">CommandDialog</code> wraps its children in a <code class="font-mono">Command</code>, so the palette is ready to search.</p>
         <div id="preview-basic" data-preview-root class="mt-4 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Basic.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Button variant="outline" class="w-fit" onclick={() => window.norsaCommandDialog('basic')}>Open Menu</Button>
                 <CommandDialog id="basic">
                     <CommandInput placeholder="Type a command or search..." />
@@ -183,7 +183,7 @@
                     </CommandList>
                 </CommandDialog>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
@@ -210,13 +210,13 @@
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Command items with keyboard shortcuts, aligned to the right with <code class="font-mono">CommandShortcut</code>.</p>
         <div id="preview-shortcuts" data-preview-root class="mt-4 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Shortcuts.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Button variant="outline" class="w-fit" onclick={() => window.norsaCommandDialog('shortcuts')}>Open Menu</Button>
                 <CommandDialog id="shortcuts">
                     <CommandInput placeholder="Type a command or search..." />
@@ -242,7 +242,7 @@
                     </CommandList>
                 </CommandDialog>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
@@ -278,13 +278,13 @@
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">A command menu with groups, icons and separators. Groups collapse when their items no longer match.</p>
         <div id="preview-groups" data-preview-root class="mt-4 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Groups.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Button variant="outline" class="w-fit" onclick={() => window.norsaCommandDialog('groups')}>Open Menu</Button>
                 <CommandDialog id="groups">
                     <CommandInput placeholder="Type a command or search..." />
@@ -325,7 +325,7 @@
                     </CommandList>
                 </CommandDialog>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
@@ -375,13 +375,13 @@
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">A long list scrolls inside <code class="font-mono">CommandList</code>; the selected row is kept in view as you arrow through it.</p>
         <div id="preview-scrollable" data-preview-root class="mt-4 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Scrollable.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Button variant="outline" class="w-fit" onclick={() => window.norsaCommandDialog('scrollable')}>Open Menu</Button>
                 <CommandDialog id="scrollable">
                     <CommandInput placeholder="Type a command or search..." />
@@ -424,7 +424,7 @@
                     </CommandList>
                 </CommandDialog>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
@@ -476,13 +476,13 @@
         <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Use <code class="font-mono">Command</code> inline without a dialog. Give an item a <code class="font-mono">value</code> when its label differs from what people search for, and <code class="font-mono">keywords</code> for extra aliases.</p>
         <div id="preview-standalone" data-preview-root class="mt-4 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
             <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-                <div class="flex items-center gap-1">
-                    <button type="button" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
-                    <button type="button" data-view="code" class="preview-tab">Code</button>
+                <div class="flex items-center gap-1" role="tablist" aria-label="Component preview">
+                    <button type="button" role="tab" aria-selected="true" data-view="preview" class="preview-tab preview-tab-active">Preview</button>
+                    <button type="button" role="tab" aria-selected="false" data-view="code" class="preview-tab">Code</button>
                 </div>
                 <span class="font-mono text-xs text-slate-400">Standalone.nsn</span>
             </div>
-            <div data-panel="preview" class="bg-white p-8 dark:bg-slate-900">
+            <div data-panel="preview" role="tabpanel" class="bg-white p-8 dark:bg-slate-900">
                 <Command class="max-w-sm rounded-lg border border-slate-200 dark:border-slate-800">
                     <CommandInput placeholder="Search files..." />
                     <CommandList>
@@ -506,7 +506,7 @@
                     </CommandList>
                 </Command>
             </div>
-            <div data-panel="code" class="hidden"><div data-code class="overflow-hidden">
+            <div data-panel="code" role="tabpanel" class="hidden"><div data-code class="overflow-hidden">
                 <div class="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-900">
                     <span class="font-mono text-xs text-slate-500 dark:text-slate-400">norsa</span>
                     <button type="button" data-copy class="rounded-md px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white">Copy</button>
