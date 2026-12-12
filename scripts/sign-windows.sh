@@ -24,6 +24,7 @@ CERT="${SIGN_CERT:-${NORSA_SIGN_CERT:-}}"
 KEY="${SIGN_KEY:-${NORSA_SIGN_KEY:-}}"
 PASSWORD="${SIGN_PASSWORD:-${NORSA_SIGN_PASSWORD:-}}"
 TOOL="${SIGN_TOOL:-${NORSA_SIGN_TOOL:-}}"
+CAFILE="${SIGN_CAFILE:-${NORSA_SIGN_CAFILE:-}}"
 TIMESTAMP="${SIGN_TIMESTAMP_URL:-${NORSA_TIMESTAMP_URL:-http://timestamp.digicert.com}}"
 NAME="${SIGN_NAME:-${NORSA_SIGN_NAME:-Norsa}}"
 URL="${SIGN_URL:-${NORSA_SIGN_URL:-https://codeberg.org/sadikahasan6/norsa}}"
@@ -75,6 +76,14 @@ while [ $# -gt 0 ]; do
             INPLACE=1
             shift
             ;;
+        --cafile)
+            CAFILE="$2"
+            shift 2
+            ;;
+        --cafile=*)
+            CAFILE="${1#--cafile=}"
+            shift
+            ;;
         *)
             FILES+=("$1")
             shift
@@ -87,7 +96,7 @@ INPLACE="${INPLACE:-1}"
 TARGETS=()
 if [ "${#FILES[@]}" -eq 0 ]; then
     echo "error: no input file given." >&2
-    echo "usage: $0 [--in-place] <file.exe> [file2.exe ...]" >&2
+    echo "usage: $0 [--in-place] [--cafile <cert.pem>] <file.exe> [file2.exe ...]" >&2
     exit 2
 fi
 for f in "${FILES[@]}"; do
@@ -150,15 +159,31 @@ for t in "${TARGETS[@]}"; do
     fi
 done
 
-# Best-effort verification pass.
+# Verification pass. A failed check now fails the script, so a bad signature
+# cannot ship with exit 0. A self-signed test certificate only verifies when
+# its CA is given with --cafile / SIGN_CAFILE.
 for t in "${TARGETS[@]}"; do
     check="$t"
     [ "$INPLACE" != "1" ] && check="${t%.exe}.signed.exe"
     if is_ossl; then
-        if "$TOOL" verify -in "$check" >/dev/null 2>&1; then
+        v_args=(verify -in "$check")
+        [ -n "$CAFILE" ] && v_args=(verify -CAfile "$CAFILE" -in "$check")
+        if "$TOOL" "${v_args[@]}" >/dev/null 2>&1; then
             echo "verified: $check"
         else
-            echo "warning: verification failed for $check (expected for self-signed certs)" >&2
+            echo "error: verification failed for $check" >&2
+            if [ -z "$CAFILE" ]; then
+                echo "       pass --cafile <cert.pem> (or SIGN_CAFILE) for a self-signed test certificate" >&2
+            fi
+            fail=1
+        fi
+    elif is_signtool; then
+        if command -v signtool >/dev/null 2>&1; then st=signtool; else st=signtool.exe; fi
+        if "$st" verify /pa "$check" >/dev/null 2>&1; then
+            echo "verified: $check"
+        else
+            echo "error: verification failed for $check" >&2
+            fail=1
         fi
     fi
 done

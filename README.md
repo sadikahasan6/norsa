@@ -351,6 +351,8 @@ Recommended options:
 
    `scripts/build-all.sh` signs `ns.exe` (and the loose `norsa-server.exe`)
    for the `windows-x64` and `windows-arm64` targets before zipping them.
+   The script now fails when `osslsigncode verify` fails; for a self-signed test
+   certificate, pass `--cafile cert.pem` (or set `SIGN_CAFILE`) so that check passes.
 5. The embedded standalone server (`norsa-server.exe` extracted by
    `ns build --binary`) is signed at framework build time when
    `NORSA_SIGN_CERT` is set, so the same command also signs it:
