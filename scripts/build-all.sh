@@ -9,13 +9,14 @@ echo "=== Building cross-platform binaries ==="
 rm -rf zig-out
 mkdir -p site/public/dist
 
-for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x86_64-macos darwin-arm64:aarch64-macos windows-x64:x86_64-windows; do
+for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x86_64-macos darwin-arm64:aarch64-macos windows-x64:x86_64-windows windows-arm64:aarch64-windows; do
     name=$(echo $t | cut -d: -f1)
     target=$(echo $t | cut -d: -f2)
     echo "=== Building $name ($target) ==="
     zig build -Dtarget=$target -Doptimize=ReleaseSmall
     
-    if [ "$name" = "windows-x64" ]; then
+    case "$name" in
+    windows-*)
         # Sign the Windows binary when a code-signing certificate is available.
         # This keeps Smart App Control from blocking ns.exe. Unsigned builds
         # still work, so CI without a certificate is unaffected.
@@ -25,9 +26,11 @@ for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x
             "$(dirname "$0")/sign-windows.sh" zig-out/bin/ns.exe zig-out/bin/norsa-server.exe || true
         fi
         python3 -m zipfile -c site/public/dist/ns-$name.zip zig-out/bin/ns.exe
-    else
+        ;;
+    *)
         tar -czf site/public/dist/ns-$name.tar.gz -C zig-out/bin ns
-    fi
+        ;;
+    esac
 done
 
 echo ""

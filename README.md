@@ -314,7 +314,7 @@ which propagates them to `test/src/lib/shad-norsa/` and repacks
 ## Code signing (Windows releases)
 
 Windows Smart App Control blocks unsigned executables. The `ns.exe` shipped in
-the `ns-windows-x64.zip` release must therefore be signed with a certificate
+the `ns-windows-x64.zip` and `ns-windows-arm64.zip` releases must therefore be signed with a certificate
 issued by a certificate authority in Microsoft's Trusted Root Program. A
 self-signed certificate is not enough for Smart App Control.
 
@@ -350,13 +350,14 @@ Recommended options:
    ```
 
    `scripts/build-all.sh` signs `ns.exe` (and the loose `norsa-server.exe`)
-   for the `windows-x64` target before zipping them.
+   for the `windows-x64` and `windows-arm64` targets before zipping them.
 5. The embedded standalone server (`norsa-server.exe` extracted by
    `ns build --binary`) is signed at framework build time when
    `NORSA_SIGN_CERT` is set, so the same command also signs it:
 
    ```sh
    NORSA_SIGN_CERT=/path/to/cert.pfx NORSA_SIGN_PASSWORD=... zig build -Dtarget=x86_64-windows -Doptimize=ReleaseSmall
+   NORSA_SIGN_CERT=/path/to/cert.pfx NORSA_SIGN_PASSWORD=... zig build -Dtarget=aarch64-windows -Doptimize=ReleaseSmall
    ```
 6. Verify the signature:
 

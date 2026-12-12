@@ -38,9 +38,10 @@ The installer above is a shell script. If you prefer a file, download the archiv
 - Linux arm64 [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
 - macOS Intel [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
 - macOS Apple silicon [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
-- Windows x64
+- Windows x64 [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
+- Windows arm64
 
-All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). There is no native Windows arm64 archive yet: on ARM64 Windows the installer downloads the x64 build, which Windows runs under emulation.
+All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
 
 #### Linux and macOS
 
