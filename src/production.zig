@@ -398,6 +398,11 @@ fn staticBaseRewrittenAlloc(allocator: std.mem.Allocator, contents: []const u8, 
 /// document's other references — `#fragment`, `?query`, protocol-relative
 /// `//cdn…` URLs, form actions written `?/name` — are left as they were,
 /// and a base of `/` changes nothing.
+///
+/// A quoted root-absolute path inside a script is a URL too, so it is
+/// restated as well. Only a path with a segment counts: a bare `'/'` is code
+/// that compares or joins strings, and rewriting it broke the runtime's own
+/// path helpers on a sub-path site.
 fn rewriteBaseAlloc(allocator: std.mem.Allocator, contents: []const u8, base: []const u8) ![]u8 {
     if (baseIsRoot(base)) return allocator.dupe(u8, contents);
     var out: std.ArrayList(u8) = .empty;
@@ -413,8 +418,7 @@ fn rewriteBaseAlloc(allocator: std.mem.Allocator, contents: []const u8, base: []
             // DocsPager's `href="{prevHref}"`) would otherwise keep its
             // root path and break under a sub-path. Rewrite the opening quote
             // and let the leading `/` follow, so `/docs` becomes `/norsa/docs`.
-            const isQuote = contents[cursor] == '"' or contents[cursor] == '\'' or contents[cursor] == '`';
-            if (isQuote and cursor + 2 < contents.len and contents[cursor + 1] == '/' and contents[cursor + 2] != '/') {
+            if (quotedPathAt(contents, cursor)) {
                 try out.append(allocator, contents[cursor]);
                 cursor += 1;
                 try out.appendSlice(allocator, base);
@@ -442,6 +446,23 @@ fn rewriteBaseAlloc(allocator: std.mem.Allocator, contents: []const u8, base: []
         }
     }
     return out.toOwnedSlice(allocator);
+}
+
+/// True when the quote at `at` opens a string that is a root-absolute path:
+/// `/` and then a character that can start a path segment. A bare `"/"`, a
+/// protocol-relative `"//cdn…"` and punctuation such as `'/'+p` are code,
+/// not paths, so they keep their bytes.
+fn quotedPathAt(contents: []const u8, at: usize) bool {
+    if (at + 3 >= contents.len) return false;
+    switch (contents[at]) {
+        '"', '\'', '`' => {},
+        else => return false,
+    }
+    if (contents[at + 1] != '/' or contents[at + 2] == '/') return false;
+    return switch (contents[at + 2]) {
+        '"', '\'', '`', ' ', '\t', '\n', '\r', ')', ',', ';', '+', '?', '#' => false,
+        else => true,
+    };
 }
 
 /// Length of the attribute prefix (`href=`, `src=`, `action=`) starting at
@@ -1325,6 +1346,20 @@ test "the static base restates root-absolute urls and keeps the rest" {
     const untouched = try rewriteBaseAlloc(allocator, "<a href=\"/docs\">", "/");
     defer allocator.free(untouched);
     try std.testing.expectEqualStrings("<a href=\"/docs\">", untouched);
+
+    // A script string is a URL only when it holds a path: the runtime's own
+    // `'/'` comparisons must keep their bytes, or `urlMatch` never matches
+    // on a sub-path site.
+    const rewritten_script = try rewriteBaseAlloc(
+        allocator,
+        "<script>const p='/';if(p.charAt(0)!=='/')p='/'+p;goto('/docs');</script>",
+        "/norsa",
+    );
+    defer allocator.free(rewritten_script);
+    try std.testing.expectEqualStrings(
+        "<script>const p='/';if(p.charAt(0)!=='/')p='/'+p;goto('/norsa/docs');</script>",
+        rewritten_script,
+    );
 }
 
 test "dynamic cache keys on the full target and owns its copy" {
