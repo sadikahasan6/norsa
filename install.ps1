@@ -21,6 +21,17 @@ $Candidates = if ($Arch -eq "arm64") { @("arm64", "x64") } else { @("x64") }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $TmpZip = "$env:TEMP\norsa-windows.zip"
 
+# Windows locks a running executable, so `ns.exe` cannot be overwritten while
+# `ns upgrade` is running. Rename the old binary out of the way first; the
+# rename is allowed even for a running file, and the new one is extracted in
+# its place. The leftover .old file is removed best-effort below.
+$ExistingExe = Join-Path $InstallDir "$AppName.exe"
+$OldExe = Join-Path $InstallDir "$AppName.exe.old"
+if (Test-Path $ExistingExe) {
+    Remove-Item $OldExe -Force -ErrorAction SilentlyContinue
+    Rename-Item $ExistingExe "$AppName.exe.old" -Force -ErrorAction SilentlyContinue
+}
+
 $Archive = $null
 foreach ($Name in $Candidates) {
     $Url = "$BaseUrl/$AppName-windows-$Name.zip"
@@ -43,6 +54,10 @@ if (-not $Archive) {
 # 3. Extract
 Expand-Archive -Path $TmpZip -DestinationPath $InstallDir -Force
 Remove-Item $TmpZip -Force
+
+# Drop the renamed old binary now that the new one is in place. This may fail
+# while the previous process is still running; the next install cleans it up.
+Remove-Item $OldExe -Force -ErrorAction SilentlyContinue
 
 # 4. Add to User PATH (No Admin required)
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
