@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    # Codeberg's hosted Forgejo runner. The label sets the time limit:
+    # they run on ghcr.io/catthehacker/ubuntu:act-latest by default.
+    runs-on: codeberg-medium
+    steps:
+      - uses: actions/checkout@v4
+
+      # No setup-zig action here, so the tarball for the pinned version is
+      # read from Zig's own index and unpacked once per job.
+      - name: Install Zig
+        run: |
+          set -eu
+          url=$(curl -fsSL https://ziglang.org/download/index.json \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['0.17.1']['x86_64-linux']['tarball'])")
+          curl -fsSL "$url" -o /tmp/zig.tar.xz
+          sudo mkdir -p /opt/zig
+          sudo tar -xJf /tmp/zig.tar.xz -C /opt/zig --strip-components=1
+          sudo ln -sf /opt/zig/zig /usr/local/bin/zig
+          zig version
+
+      - name: Build
+        run: zig build
+
+      - name: Test
+        run: zig build test
