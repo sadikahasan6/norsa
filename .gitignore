@@ -24,7 +24,6 @@ AGENTS.md
 .mcp.json
 
 # Benchmarks & Release Outputs
-benchmarks/
 dist/
 
 # Codeberg Pages worktree (built by deploy.sh)
