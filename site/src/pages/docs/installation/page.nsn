@@ -64,7 +64,7 @@
     </table>
 </div>
 <p class="mt-3 text-sm leading-6 text-slate-500 dark:text-slate-400">
-    All files are also listed at <a href="https://sadikahasan6.codeberg.page/norsa/dist/" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">/dist/</a>. The Windows archive is x64 only.
+    All files are also listed at <a href="https://sadikahasan6.codeberg.page/norsa/dist/" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">/dist/</a>. There is no native Windows arm64 archive yet: on ARM64 Windows the installer downloads the x64 build, which Windows runs under emulation.
 </p>
 
 <h4 class="mt-6 text-base font-semibold tracking-tight">Linux and macOS</h4>

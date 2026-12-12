@@ -13,19 +13,38 @@ $Arch = if ([Environment]::Is64BitOperatingSystem) {
     exit 1
 }
 
-$Target = "$AppName-windows-$Arch"
-$Url = "$BaseUrl/$Target.zip"
+# 2. Pick an archive. A native arm64 build is used when one is published;
+#    Windows on ARM runs the x64 build under emulation, so that is the fallback
+#    and ARM64 users are never left without a file.
+$Candidates = if ($Arch -eq "arm64") { @("arm64", "x64") } else { @("x64") }
 
-# 2. Download and Extract
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-$TmpZip = "$env:TEMP\$Target.zip"
+$TmpZip = "$env:TEMP\norsa-windows.zip"
 
-Write-Host "Downloading Norsa (windows-$Arch)..."
-Invoke-WebRequest -Uri $Url -OutFile $TmpZip
+$Archive = $null
+foreach ($Name in $Candidates) {
+    $Url = "$BaseUrl/$AppName-windows-$Name.zip"
+    Write-Host "Downloading Norsa (windows-$Name)..."
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $TmpZip -ErrorAction Stop
+        $Archive = $Url
+        break
+    }
+    catch {
+        Write-Host "  no windows-$Name archive at $Url"
+    }
+}
+
+if (-not $Archive) {
+    Write-Error "No Norsa archive found for windows-$Arch or windows-x64."
+    exit 1
+}
+
+# 3. Extract
 Expand-Archive -Path $TmpZip -DestinationPath $InstallDir -Force
 Remove-Item $TmpZip -Force
 
-# 3. Add to User PATH (No Admin required)
+# 4. Add to User PATH (No Admin required)
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($UserPath -notlike "*$InstallDir*") {
     [Environment]::SetEnvironmentVariable("Path", "$InstallDir;$UserPath", "User")

@@ -38,7 +38,7 @@ The installer above is a shell script. If you prefer a file, download the archiv
 - macOS Apple silicon [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
 - Windows x64
 
-All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The Windows archive is x64 only.
+All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). There is no native Windows arm64 archive yet: on ARM64 Windows the installer downloads the x64 build, which Windows runs under emulation.
 
 #### Linux and macOS
 
