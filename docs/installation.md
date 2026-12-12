@@ -10,6 +10,8 @@ One command downloads `ns` and puts it on your PATH. It needs no Zig, no npm and
 
 On Windows, run the command in PowerShell. It puts `ns.exe` in `%USERPROFILE%\.norsa\bin` and adds that folder to your PATH. Check the install with `ns version` in a new terminal.
 
+On macOS, the installer clears the quarantine flag, because Gatekeeper refuses an unsigned binary that carries it. A copy you download with a browser keeps the flag: run `xattr -d com.apple.quarantine ~/.norsa/bin/ns` once before the first run.
+
 ### Windows: if SmartScreen blocks ns.exe
 
 Windows can stop `ns.exe` the first time you run it. Do these steps in order.
@@ -52,7 +54,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ns version
 ```
 
-Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH.
+Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
 
 #### Windows
 
