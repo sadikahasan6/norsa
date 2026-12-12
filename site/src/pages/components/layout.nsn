@@ -18,11 +18,18 @@
 
             const copyButton = target.closest("[data-copy]");
             if (copyButton) {
-                const box = copyButton.closest("[data-code]");
+                const root = copyButton.closest("[data-preview-root]");
+                const box = copyButton.closest("[data-code]") || (root ? root.querySelector("[data-code]") : null);
                 const code = box ? box.querySelector("code") : null;
                 if (navigator.clipboard) navigator.clipboard.writeText(code ? code.innerText : "");
-                copyButton.textContent = "Copied";
-                setTimeout(() => { copyButton.textContent = "Copy"; }, 1200);
+                if (!copyButton._copyTimer) copyButton.dataset.originalHtml = copyButton.innerHTML;
+                copyButton.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>";
+                if (copyButton._copyTimer) clearTimeout(copyButton._copyTimer);
+                copyButton._copyTimer = setTimeout(() => {
+                    copyButton.innerHTML = copyButton.dataset.originalHtml || "";
+                    delete copyButton.dataset.originalHtml;
+                    copyButton._copyTimer = null;
+                }, 1200);
                 return;
             }
 
@@ -41,6 +48,13 @@
                 for (let i = 0; i < panels.length; i++) {
                     panels[i].classList.toggle("hidden", panels[i].getAttribute("data-panel") !== view);
                 }
+                const copyBtn = root.querySelector("[data-copy]");
+                const filename = root.querySelector("[data-filename]");
+                if (copyBtn) {
+                    if (view === "code") { copyBtn.classList.remove("hidden"); copyBtn.classList.add("inline-flex"); }
+                    else { copyBtn.classList.add("hidden"); copyBtn.classList.remove("inline-flex"); }
+                }
+                if (filename) filename.classList.toggle("hidden", view === "code");
             }
         });
     }
