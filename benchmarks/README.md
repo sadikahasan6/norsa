@@ -26,11 +26,11 @@ Or run this in a Colab cell:
 ```python
 %cd /content
 !apt-get -qq install xz-utils git time
-!wget https://ziglang.org/download/0.17.1/zig-linux-x86_64-0.17.1.tar.xz
-!tar -xf zig-linux-x86_64-0.17.1.tar.xz
+!wget https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+!tar -xf zig-x86_64-linux-0.17.1.tar.xz
 !git clone https://codeberg.org/sadikahasan6/Norsa.git
 %cd /content/Norsa
 import os
-os.environ['PATH'] = '/content/zig-linux-x86_64-0.17.1:' + os.environ['PATH']
+os.environ['PATH'] = '/content/zig-x86_64-linux-0.17.1:' + os.environ['PATH']
 !bash benchmarks/run.sh
 ```
