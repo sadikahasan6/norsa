@@ -105,7 +105,7 @@
             <a href="/" class="flex items-center gap-2.5">
                 <img src="/favicon.svg" alt="Norsa" class="h-8 w-8" />
                 <span class="text-lg font-semibold tracking-tight">Norsa</span>
-                <Badge variant="success">v0.0.7</Badge>
+                <Badge variant="success">v0.0.8</Badge>
             </a>
 
             <nav class="ml-auto hidden items-center gap-1 text-sm text-slate-600 md:flex dark:text-slate-400">
