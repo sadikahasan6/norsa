@@ -1,0 +1,662 @@
+# Norsa - full documentation
+
+> Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
+
+Version 0.0.8. Site: https://sadikahasan6.codeberg.page/norsa
+
+
+---
+
+<!-- Generated from site/src/pages/docs/installation/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Installation
+
+Norsa needs Zig 0.17.1 or later to build the CLI and your app. The apps it produces need nothing at runtime — not even Zig.
+
+## 1. Install the CLI
+
+One command downloads `ns` and puts it on your PATH. It needs no Zig, no npm and no root.
+
+On Windows, run the command in PowerShell. It puts `ns.exe` in `%USERPROFILE%\.norsa\bin` and adds that folder to your PATH. Check the install with `ns version` in a new terminal.
+
+On macOS, the installer clears the quarantine flag, because Gatekeeper refuses an unsigned binary that carries it. A copy you download with a browser keeps the flag: run `xattr -d com.apple.quarantine ~/.norsa/bin/ns` once before the first run.
+
+### Windows: if SmartScreen blocks ns.exe
+
+Windows can stop `ns.exe` the first time you run it. Do these steps in order.
+
+- 1. Allow the downloaded file. PowerShell can mark it as safe:
+
+```
+Unblock-File -Path "$env:USERPROFILE\.norsa\bin\ns.exe"
+```
+
+- 2. "Windows protected your PC". This is SmartScreen. Press `More info`, then `Run anyway`. It asks once for an unsigned file.
+- 3. "An Application Control policy has blocked this file". Smart App Control is on. Turn it off in Windows Security > App & browser control > Smart App Control, then run `ns version`. Microsoft says a PC that turns Smart App Control off cannot turn it on again without a reset of Windows. Turn it off only if you accept that.
+- 4. Still blocked? Use build from source, or ask your administrator to allow the file. A new release is a new file, so `ns upgrade` can bring the warning back.
+
+Release builds are signed when a certificate is available. An unsigned build has no publisher name, which is why Windows warns.
+
+### Or download the file directly
+
+The installer above is a shell script. If you prefer a file, download the archive for your system. Each archive holds one file: `ns`, or `ns.exe` on Windows.
+
+- System — File
+
+- Linux x64 — [ns-linux-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz)
+- Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
+- macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
+- macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
+- Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
+- Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
+
+All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
+
+#### Linux and macOS
+
+```
+curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
+tar -xzf ns-linux-x64.tar.gz
+mkdir -p ~/.local/bin
+mv ns ~/.local/bin/
+chmod +x ~/.local/bin/ns
+export PATH="$HOME/.local/bin:$PATH"
+ns version
+```
+
+Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
+
+#### Windows
+
+```
+$bin = "$env:USERPROFILE\.norsa\bin"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Invoke-WebRequest "https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip" -OutFile "$env:TEMP\ns.zip"
+Expand-Archive "$env:TEMP\ns.zip" -DestinationPath $bin -Force
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+[Environment]::SetEnvironmentVariable("Path", "$bin;$userPath", "User")
+```
+
+Open a new terminal, then run `ns version`. The SmartScreen steps above apply here too.
+Keep the CLI up to date `ns upgrade` reads the newest release from the Norsa site. When that release is newer than your copy, it downloads and installs it, then prints the old and new version. When your copy is current, it says so and changes nothing. For releases: raise the version in `build.zig.zon` and in `site/public/version` together. `ns upgrade` compares against `site/public/version`.
+
+## 2. Or build the CLI from source
+
+From the framework checkout:
+
+```
+git clone https://codeberg.org/sadikahasan6/Norsa.git
+cd Norsa
+zig build
+export PATH="$PWD/zig-out/bin:$PATH"
+ns version
+```
+
+On Windows, add `zig-out\bin` to your PATH instead. The CLI is one executable: `ns.exe`.
+
+## 3. Scaffold a project
+
+```
+mkdir my-app && cd my-app
+ns init
+ns dev
+```
+
+`ns init` creates a complete, runnable project. It never blocks a scripted shell waiting for a database answer; run `ns init db` later when you need one.
+
+project tree
+
+```
+my-app/
+├── .env
+├── db/
+├── public/favicon.svg
+├── src/
+│   ├── index.html
+│   ├── layout.css
+│   ├── pages/
+│   │   ├── layout.nsn
+│   │   ├── page.nsn
+│   │   └── error.nsn
+│   └── lib/
+│       ├── shad-norsa/
+│       └── tabler-icons v3.51.0/
+└── dist/          # after ns build
+```
+
+## 4. Configure the environment
+
+The generated `.env` documents every setting. All variables are optional; exported environment variables win over the file.
+
+```
+PORT=8080
+# HOST=127.0.0.1
+# STUDIO_PORT=4983
+
+# SQLite — created on first use, at the DB_DATABASE path
+# DB_ENGINE=sqlite
+# DB_DATABASE=db/app.db
+```
+
+## 5. Build for production
+
+```
+ns build              # dist/ bundle
+ns build --binary     # dist/ + ./norsa-server
+./norsa-server --port 8080
+```
+
+The binary is embedded in `ns` when the framework itself is compiled. A project that only needs to deploy can copy `dist/` and `norsa-server` to a machine with no Zig toolchain.
+No root .env needed `zig build` in the framework repository never reads `.env`. Only a project directory uses one, to configure its own server.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Build with Norsa
+
+Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This guide walks from a fresh directory to a single production binary.
+
+[01 · Installation Install the Zig toolchain, build the CLI, and scaffold your first project. Start here →](/docs/installation)
+
+[02 · Routing Pages, nested layouts, dynamic slugs, and protected routes. Learn the file map →](/docs/routing)
+
+[03 · Templates Bindings, control flow, shad-norsa components, and icons. Write a page →](/docs/templates)
+
+[04 · Scripts Reactive state, actions, and client-side behavior with .nsn scripts. Add interactivity →](/docs/scripts)
+
+[05 · Database & auth Sessions, users, and SQLite through the built-in auth and db modules. Store data →](/docs/database)
+
+[06 · Production Build the bundle, emit a standalone binary, and deploy without Zig. Ship it →](/docs/production)
+
+[07 · Components Browse all 55 shad-norsa components with previews and API references. Browse components →](/components)
+
+## The whole loop
+
+```
+mkdir my-app && cd my-app
+ns init
+ns dev
+ns build --binary
+./norsa-server --port 8080
+```
+
+Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.
+
+Good to know
+
+SQLite files always live in `db/`. Run `zig build` from the framework root; it does not need a `.env` file.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/routing/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Routing
+
+Routes come from the filesystem. No route table, no config file, no import graph — add a file and it becomes part of the app.
+
+## Pages and layouts
+
+Every `page.nsn` is a route. A `layout.nsn` in the same folder wraps every page below it, and layouts nest naturally.
+
+src/pages
+
+```
+layout.nsn              # wraps every route
+page.nsn                # /
+error.nsn               # 404 and 401 documents
+docs/
+  layout.nsn            # wraps /docs/*
+  page.nsn              # /docs
+  installation/page.nsn # /docs/installation
+products/
+  [slug]/page.nsn       # /products/anything
+```
+
+## Dynamic routes
+
+Name a folder `[slug]` and Norsa injects the matched segment into the page as `slug`. The same page handles every matching URL.
+
+```
+<norsa:head>
+  <title>Product: {slug}</title>
+</norsa:head>
+
+<h1>Product {slug}</h1>
+```
+
+## Protected routes
+
+Prefix a folder with `+`. The server checks the session before the page renders; anonymous visitors receive the project's 401 error page. With `ns init auth`, that error page also redirects them to `/auth`.
+
+```
+src/pages/+dashboard/page.nsn   # signed-in users only
+```
+
+Pages can read the resolved identity from `norsa.signedIn` and `norsa.user.name`. No client-side auth guard is needed.
+
+## Not found and errors
+
+`src/pages/error.nsn` is rendered for 404 and 401 responses. It receives `page.status`, `page.error.message`, and `page.url`, so you can style one polished error document for the whole app. `ns build` also writes a filled `dist/404.html` for static hosts.
+
+Tip: navigation between internal links is handled by the Norsa runtime, so active link styles update without a full reload.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/templates/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Templates & components
+
+A Norsa page is ordinary HTML plus a small set of bindings. Components are single `.nsn` files discovered by tag name, with no imports required.
+
+## Bindings
+
+Put an expression in braces to bind text, attributes, events, title, or conditional attributes. Bindings are evaluated in the browser against page state from `<norsa:script>`.
+
+`urlMatch(pattern):attr` is a special attribute directive: it applies `attr` only while the current URL matches `pattern` (or the element's own `href` when `pattern` is omitted). Handy for highlighting the active link, as in `urlMatch('/docs'):class={navActive}`.
+
+```
+<h1>{title}</h1>
+<input value={draft} />
+<button onclick={save}>Save</button>
+<a urlMatch('/docs'):class={navActive} href="/docs">Docs</a>
+```
+
+## Control flow
+
+```
+{#if signedIn}
+  <p>Welcome back, {user.name}</p>
+{:else}
+  <Button href="/auth">Sign in</Button>
+{/if}
+
+<ul>
+  {#each items as item}
+    <li>{item.label}</li>
+  {/each}
+</ul>
+```
+
+Static conditions are folded while the page builds. Dynamic ones ship as lightweight markers that update in place when state changes.
+
+## Using shad-norsa
+
+`ns init` unpacks 55 components into `src/lib/shad-norsa/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
+
+```
+<Card title="Deploy faster" description="One binary, zero runtime.">
+  <Badge variant="secondary">New</Badge>
+  <Button href="/docs/production">Read more</Button>
+</Card>
+```
+
+## Icons
+
+The complete Tabler Icons set is unpacked too. Point `nsnsrc` at the icon file and pass a size if needed.
+
+```
+<IconBolt nsnsrc="src/lib/tabler-icons v3.51.0/IconBolt.nsn" />
+```
+
+Rendered inline, no network request.
+
+## Dark mode
+
+`dark:` utilities compile to a descendant selector. Add `class="dark"` to a root element to switch themes; the starter layout does this from a localStorage setting with a system fallback.
+
+Full component notes ship inside your project at `src/lib/shad-norsa/README.md`. See the [visual gallery](/components) for live examples.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/scripts/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Scripts
+
+`<norsa:script>` holds page state and functions. The runtime keeps the DOM in sync with that state — no virtual DOM, no hydration bundle to download.
+
+Live counter
+
+Clicks: {count}
+
+```
+<norsa:script>
+  let count = 0;
+  fn increment() { count = count + 1; }
+</norsa:script>
+
+<span>{count}</span>
+<Button onclick={increment}>Increment</Button>
+```
+
+## Helpers the runtime provides
+
+- Helper — What it does
+
+- onMount(fn) — Runs once after the page mounts. Great for themes and focus.
+- urlMatch(pattern):attr — Attribute directive that applies an attribute only while the current URL matches pattern (or the element's own href when omitted). Used for active-link styling.
+- goto(url) — Client-side navigation with active-link updates.
+- redirect(url) — Full navigation to another document.
+- query(sql, params) — Runs SQL against the configured database and returns rows.
+- formData() — Reads the current form in an action handler.
+- Actions — Registers named handlers for action= forms.
+
+## Form actions
+
+```
+<norsa:script>
+  fn save() {
+    const data = formData();
+    if (!data.body) {
+      return;
+    }
+    query("INSERT INTO notes (body) VALUES ($1)", [data.body]);
+    goto("/notes");
+  }
+
+  Actions = { save };
+</norsa:script>
+
+<form method="POST" action="?/save">
+  <Input name="body" />
+  <Button type="submit">Save note</Button>
+</form>
+```
+
+The form posts to `?/save`; the page that comes back reads the fields with `formData()` and runs `save()`. `query(sql, params)` is synchronous, so the insert completes before the `goto` that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
+
+## Scope stays local
+
+State declared in a page belongs to that page. Component scripts are compiled into the same document under their own scope, so two instances of a component do not share state.
+
+Try the [playground](/playground) to see bindings, loops, and conditions update live without leaving the browser.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/database/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Database & auth
+
+Norsa ships with SQLite and PostgreSQL support, one query API, a browser studio, and cookie sessions. A project can stay database-free until it needs one. Supported database engines: PostgreSQL (the default) and SQLite.
+
+## Configure SQLite
+
+```
+ns init db
+ns init db --database db/myapp.db
+ns init db --force
+```
+
+`DB_DATABASE` is a file path, so the file can live anywhere, for example `data/myapp.db`. `ns init db` writes `db/app.db` when you give no path. A `DB_DATABASE` ending in `.db`, `.sqlite`, or `.sqlite3` selects SQLite even without `DB_ENGINE`.
+
+```
+# .env
+DB_ENGINE=sqlite
+DB_DATABASE=db/app.db
+```
+
+## Configure PostgreSQL
+
+PostgreSQL is the default engine when `DB_ENGINE` is unset.
+
+```
+# .env
+DB_ENGINE=postgres
+DB_HOST=127.0.0.1
+DB_PORT=5432
+DB_DATABASE=myapp
+DB_USERNAME=postgres
+DB_PASSWORD=secret
+DB_SSLMODE=require
+```
+
+Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text.
+
+## Query from a page
+
+```
+<norsa:script>
+  const posts = query("SELECT id, title FROM posts ORDER BY id DESC LIMIT 10").rows;
+</norsa:script>
+
+<ul>
+  {#each posts as post}
+    <li>{post.title}</li>
+  {/each}
+</ul>
+```
+
+`query(sql, params)` is synchronous and returns `{ rows }`, so the page script reads the rows before the first render; no `await` is needed. The same call works with PostgreSQL. PostgreSQL statements use `$1` placeholders; SQLite accepts both `$1` and `?`.
+
+## Sample /data page
+
+`ns init db` and `ns init data` write a small todo app at `/data`. The page calls `query(...)` from the browser, so the command that creates it also writes `QUERY_ALLOW_ANONYMOUS=1` into `.env`. An answer the project already gave, in `.env` or in the environment, is left alone; the server then prints a note when the page's queries are refused.
+
+```
+# .env
+QUERY_ALLOW_ANONYMOUS=1
+```
+
+Without that line a production `ns serve` answers the page's queries with `401 sign in required`. Comment the line out to require a signed-in session again: the endpoint runs only statements written in the project's own sources, so it never runs more than the pages already ask for.
+
+## Studio
+
+`ns db:studio` opens a local browser UI for tables, rows, and ad-hoc SQL. If no database is configured, it shows setup instructions instead of opening a default connection.
+
+## Authentication
+
+```
+ns init db
+ns init auth
+```
+
+This creates `/auth` and a protected demo route, then adds the auth tables. Passwords are hashed with Argon2id; sessions are HttpOnly, SameSite=Lax, and Secure on HTTPS.
+
+- POST — /_norsa/auth/signup — session + redirect
+- POST — /_norsa/auth/signin — session + redirect
+- POST — /_norsa/auth/signout — redirect
+- GET — /_norsa/auth/me — session JSON
+
+```
+{#if norsa.signedIn}
+  <p>Hello, {norsa.user.name}</p>
+{/if}
+```
+
+## CSRF protection
+
+Norsa protects form actions with a double-submit cookie. The server sets a random token in an HttpOnly-ish cookie and the same value must be echoed back in the request body or an `X-CSRF-Token` header. A cross-site attacker can make the browser send the cookie, but cannot read its value, so they cannot forge the matching field.
+
+- Cookie — csrf_token=abc123 — sent automatically
+- Body / header — _csrf=abc123 — must be echoed by client
+- Server — cookie == submitted — 403 otherwise
+
+Templates embed a hidden `_csrf` field and fill it client-side before submit (see `fillCsrf` / `handleSignout`). The token is required whenever it is supplied — a plain HTML form that omits it does not silently bypass the check. Capture the cookie and header before reading the request body, since header iteration panics after consumption.
+
+Pair this with the `SameSite=Lax` session cookie and an `Origin` check on mutating requests for defense in depth.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/cli/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# CLI reference
+
+One binary scaffolds, runs, builds, and ships a Norsa app. Every command works from the project root and reads the `.nsn` config when present.
+
+## Commands
+
+- Command — Description
+
+- ns init — Scaffold a new app with pages, layouts, public/ , and the shad-norsa components.
+- ns init db — Configure PostgreSQL or SQLite in .env .
+- ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
+- ns init auth — Add session auth with login, register, and logout routes.
+- ns dev — Start the development server with hot reload. Defaults to 127.0.0.1:8080 .
+- ns build — Build the production bundle into dist/ .
+- ns build --binary — Emit a standalone server binary that runs without Zig installed.
+- ns build --static — Write a self-contained static site to dist-static/ for any static host.
+- ns build --vercel — Write dist-vercel/ : the bundle, a linux-musl x86_64 server, and the Vercel files.
+- ns serve — Serve dist/ without rebuilding it.
+- ns serve --static — Serve dist-static/ as a static site, without dynamic rendering.
+- ns db:studio — Open a local browser for the project database.
+- ns version — Print the installed CLI version.
+
+## Common workflows
+
+### Scaffold and run
+
+```
+ns init
+cd my-app
+ns dev
+```
+
+### Build a standalone server
+
+```
+ns build --binary
+./norsa-server --port 8080
+```
+
+### Build a static site
+
+On a terminal the build asks for the base path the site will be served from, because hosts such as Codeberg Pages put a repository under `/repo-name`. Answer with that path, or pass it as `--base`; press enter for `/` when the site lives at the domain root.
+
+```
+ns build --static --base /norsa
+ns serve --static
+```
+
+Every root-absolute link, script, form action and stylesheet `url()` is restated under the base, and the answer is kept in `dist-static/.norsa-base`. `ns serve --static` reads it, so the preview answers at the same `/norsa/…` urls the host will.
+
+### Build for Vercel
+
+```
+ns build --vercel
+cd dist-vercel
+vercel --cwd .
+```
+
+`dist-vercel/` holds the bundle, a linux-musl x86_64 server, and the Vercel files. The project's `.env` is copied in when it exists; otherwise set the variables in Vercel. The server reads `.env` from the bundle root.
+
+### Add a database
+
+```
+ns init db
+ns db:studio
+```
+
+`ns init db` also writes the sample `/data` todo page and, unless `.env` already answers it, sets `QUERY_ALLOW_ANONYMOUS=1` there, so the page's browser queries work under `ns serve` too.
+
+## Flags
+
+- Flag — Commands — Description
+
+- --port <port> — dev, serve — Port to listen on. Defaults to 8080 .
+- --host <host> — dev, serve — Host to bind. Defaults to 127.0.0.1 .
+- --binary — build — Emit a standalone executable instead of only the bundle.
+- --static — build, serve — Build to, or serve from, dist-static/ .
+- --base <path> — build, serve — Sub-path the site is served from, like /norsa . Asked for when building --static on a terminal; a static build remembers it for ns serve .
+- --help — all — Print usage for the CLI or a subcommand.
+
+## Project config
+
+Optional project settings live in a `.nsn` file at the project root. The supported keys are `port`, `host`, `database`, `auth`, and `publicDir`. Command-line flags win over the config file.
+
+[← Installation](/docs/installation) [Deploy to production →](/docs/production)
+
+
+---
+
+<!-- Generated from site/src/pages/docs/production/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Production
+
+Norsa builds a static bundle plus a small server that can resolve dynamic routes. You can deploy either one, or both — and the standalone server needs no Zig toolchain on the host.
+
+## Build the bundle
+
+```
+ns build
+ns build --no-minify
+ns serve --port 8080
+```
+
+`dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
+
+## Emit a standalone binary
+
+```
+ns build --binary
+./norsa-server --port 8080
+HOST=0.0.0.0 PORT=8080 ./norsa-server
+```
+
+The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 442 KiB.
+
+Portable
+
+Built for the host target Zig supports, including Windows. Host and port come from flags or environment variables.
+
+Self-contained
+
+No npm, Python, or runtime packages. Copy `dist/`, the binary, and your `db/` folder if you use SQLite.
+
+## Environment
+
+The standalone server reads the project's `.env`, the same way `ns dev` and `ns serve` do. An exported environment variable wins over the file. Run the binary from the project root so it finds `.env`, `dist/`, the SQLite `db/` folder, and the dynamic route sources.
+
+```
+PORT=8080
+HOST=0.0.0.0
+DB_ENGINE=sqlite
+DB_DATABASE=db/app.db
+QUERY_ALLOW_ANONYMOUS=1
+```
+
+A page that calls `query(...)` from the browser needs `QUERY_ALLOW_ANONYMOUS=1`; the sample `/data` page gets the line from `ns init db`. Without it those requests answer `401 sign in required`.
+
+## Static hosting
+
+If every route is pre-rendered, upload `dist/` to any static host. The filled `404.html` keeps error pages styled even when there is no Norsa server behind them.
+
+A host that serves the site from a sub-path — Codeberg Pages serves `user.codeberg.org/repo` — needs the build to know that path, or the stylesheet and every link point at the domain root. `ns build --static` asks for it on a terminal, and `--base /repo` answers it directly. Upload the contents of `dist-static/` into that path.
+
+```
+ns build --static --base /norsa
+ns serve --static   # previews the same /norsa/... urls
+```
+
+## Windows code signing
+
+Windows Smart App Control blocks unsigned executables. Release builds of `ns.exe` and the extracted `norsa-server.exe` should be signed with a certificate from a trusted authority. Signing is driven by environment variables and is skipped when no certificate is configured, so ordinary builds are unaffected.
+
+```
+export NORSA_SIGN_CERT=/path/to/cert.pfx
+export NORSA_SIGN_PASSWORD=your-password
+bash scripts/build-all.sh
+# or, for the embedded standalone server:
+NORSA_SIGN_CERT=/path/to/cert.pfx NORSA_SIGN_PASSWORD=... zig build -Dtarget=x86_64-windows -Doptimize=ReleaseSmall
+```
+
+See `README.md` for the full release steps, certificate options, and verification commands. Users who cannot obtain a certificate can disable Smart App Control temporarily in Windows Security, run the tool, and re-enable it.
+
+## Deploy to Vercel
+
+`ns build --vercel` writes `dist-vercel/`: the bundle in `dist/`, a server binary, `server.ts`, `vercel.json`, and `package.json`. The server is a static linux-musl x86_64 binary, so the same folder builds on any machine.
+
+```
+ns build --vercel
+cd dist-vercel
+vercel --cwd .
+```
+
+The project's `.env` is copied into the bundle when it exists, so database and port settings work there too. Otherwise set the variables in Vercel. Vercel runs `server.ts`, which starts the binary and forwards requests to it.
+Reproducible builds The framework repository itself needs only `zig build`. There is no root `.env`, and removing one does not change the build.
+
