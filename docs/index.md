@@ -16,7 +16,9 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [06 · Production Build the bundle, emit a standalone binary, and deploy without Zig. Ship it →](/docs/production)
 
-[07 · Components Browse all 55 shad-norsa components with previews and API references. Browse components →](/components)
+[07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
+
+[08 · Components Browse all 55 shad-norsa components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 

@@ -3444,7 +3444,7 @@ const debug_bar_client =
     \\  '#nd-status.nd-ok{color:#86efac;background:rgba(34,197,94,.12)}#nd-status.nd-info{color:#7dd3fc;background:rgba(56,189,248,.12)}#nd-status.nd-warn{color:#fcd34d;background:rgba(245,158,11,.12)}#nd-status.nd-bad{color:#fca5a5;background:rgba(239,68,68,.12)}' +
     \\  '#nd-tabs{display:flex;align-items:stretch;gap:2px;margin-left:6px;overflow-x:auto;flex:1 1 auto;min-width:0;scrollbar-width:none}' +
     \\  '#nd-tabs::-webkit-scrollbar{display:none}' +
-    \\  '.nd-tab{display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-bottom:2px solid transparent;color:#8b93a3;font:12px/1 ui-sans-serif,system-ui,sans-serif;padding:10px 9px 8px;cursor:pointer;white-space:nowrap}' +
+    \\  '.nd-tab{position:relative;display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-bottom:2px solid transparent;color:#8b93a3;font:12px/1 ui-sans-serif,system-ui,sans-serif;padding:10px 9px 8px;cursor:pointer;white-space:nowrap}' +
     \\  '.nd-tab svg{width:14px;height:14px;flex:0 0 auto}' +
     \\  '.nd-tab:hover{color:#dbe1ea;background:rgba(255,255,255,.04)}' +
     \\  '.nd-tab.nd-active{color:#fff;border-bottom-color:#34d399;background:rgba(52,211,153,.08)}' +
@@ -3462,6 +3462,13 @@ const debug_bar_client =
     \\  '.nd-v{flex:1;text-align:right;word-break:break-word}' +
     \\  '.nd-mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}' +
     \\  '.nd-v.nd-ok{color:#86efac}.nd-v.nd-info{color:#7dd3fc}.nd-v.nd-warn{color:#fcd34d}.nd-v.nd-bad{color:#fca5a5}' +
+    \\  '.nd-db-state{display:inline-flex;align-items:center;gap:7px}' +
+    \\  '.nd-db-dot{width:9px;height:9px;border-radius:50%;background:#64748b;flex:0 0 auto}' +
+    \\  '.nd-db-dot.nd-ok{background:#22c55e;box-shadow:0 0 7px rgba(34,197,94,.85)}' +
+    \\  '.nd-db-dot.nd-bad{background:#ef4444;box-shadow:0 0 7px rgba(239,68,68,.85)}' +
+    \\  '.nd-tab-dot{position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#64748b;border:1.5px solid #12151b}' +
+    \\  '.nd-tab-dot.nd-ok{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.85)}' +
+    \\  '.nd-tab-dot.nd-bad{background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.85)}' +
     \\  '.nd-note{grid-column:1/-1;margin:8px 0;padding:8px 10px;border-radius:8px;background:#1b2130;color:#a8b1c2;font-size:12px;white-space:pre-wrap;word-break:break-word}' +
     \\  '.nd-code{grid-column:1/-1;margin:8px 0 0;padding:9px 10px;border-radius:8px;background:#0e1117;border:1px solid #232833;color:#e6e8ee;font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}' +
     \\  '.nd-actions{grid-column:1/-1;display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}' +
@@ -3501,7 +3508,7 @@ const debug_bar_client =
     \\  '<button class="nd-tab" data-tab="timers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Timers</span></button>' +
     \\  '<button class="nd-tab" data-tab="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="5" r="2"></circle><path d="M8 19h6a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7"></path></svg><span>Routes</span></button>' +
     \\  '<button class="nd-tab" data-tab="components"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"></path><path d="M4 7.5 12 12l8-4.5M12 12v9"></path></svg><span>Components</span></button>' +
-    \\  '<button class="nd-tab" data-tab="database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg><span>Database</span></button>' +
+    \\  '<button class="nd-tab" data-tab="database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg><span class="nd-tab-dot nd-bad" id="nd-db-tab-dot"></span><span>Database</span></button>' +
     \\  '<button class="nd-tab" data-tab="hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 4v5h-5"></path></svg><span>Hot reload</span></button>' +
     \\  '<button class="nd-tab" data-tab="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m7 9 3 3-3 3M13 15h4"></path></svg><span>Logs</span></button>' +
     \\  '</nav>' +
@@ -3511,6 +3518,7 @@ const debug_bar_client =
     \\  '<div id="nd-body"></div>' +
     \\  '</section>';
     \\document.documentElement.appendChild(host);
+    \\const dbTabDot = host.querySelector('#nd-db-tab-dot');
     \\const btn = host.querySelector('#nd-btn');
     \\const panel = host.querySelector('#nd-bar');
     \\const dot = host.querySelector('#nd-dot');
@@ -3796,13 +3804,26 @@ const debug_bar_client =
     \\const renderDatabase = () => {
     \\  const frag = document.createDocumentFragment();
     \\  const database = dbInfo();
+    \\  // The dot carries the connection state at a glance: green when the
+    \\  // database answered, red when it errored or is not configured at all.
+    \\  const statusRow = (text, tone, dotTone) => {
+    \\    const line = el('div', 'nd-row');
+    \\    line.appendChild(el('span', 'nd-k', 'Status'));
+    \\    const cell = el('span', 'nd-v' + (tone ? ' nd-' + tone : ''));
+    \\    const state = el('span', 'nd-db-state');
+    \\    state.appendChild(el('span', 'nd-db-dot nd-' + dotTone));
+    \\    state.appendChild(el('span', null, text));
+    \\    cell.appendChild(state);
+    \\    line.appendChild(cell);
+    \\    return line;
+    \\  };
     \\  frag.appendChild(section('Connection'));
     \\  if (database) {
-    \\    frag.appendChild(row('Status', database.ok ? 'Connected' : 'Error', database.ok ? 'ok' : 'bad'));
+    \\    frag.appendChild(statusRow(database.ok ? 'Connected' : 'Error', database.ok ? 'ok' : 'bad', database.ok ? 'ok' : 'bad'));
     \\    if (database.ok) frag.appendChild(note(String(database.info || 'Database connected.')));
     \\    else frag.appendChild(note(String(database.error || 'Connection failed.')));
     \\  } else {
-    \\    frag.appendChild(row('Status', 'Not configured', 'info'));
+    \\    frag.appendChild(statusRow('Not configured', 'info', 'bad'));
     \\    frag.appendChild(note('Add DB_* settings to .env to enable query(sql, params).'));
     \\  }
     \\  frag.appendChild(section('Queries'));
@@ -3884,6 +3905,10 @@ const debug_bar_client =
     \\  statusEl.textContent = code ? code + ' ' + statusLabel(code) : 'dev';
     \\  statusEl.className = code ? toneOf(code) : '';
     \\  dot.className = 'nd-dot' + (code ? ' nd-' + toneOf(code) : '');
+    \\  // The Database tab carries the same connection dot as the tab body:
+    \\  // green only when the database answered, red otherwise.
+    \\  const database = dbInfo();
+    \\  if (dbTabDot) dbTabDot.className = 'nd-tab-dot ' + (database && database.ok ? 'nd-ok' : 'nd-bad');
     \\};
     \\const refreshLive = () => {
     \\  for (const cell of bodyEl.querySelectorAll('[data-live]')) {

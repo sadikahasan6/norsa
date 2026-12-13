@@ -7,6 +7,7 @@ Plain text copies of the site docs. Edit the `.nsn` page in
 
 - [CLI reference](cli.md) — `site/src/pages/docs/cli/page.nsn`
 - [Database & auth](database.md) — `site/src/pages/docs/database/page.nsn`
+- [Development toolbar](devtools.md) — `site/src/pages/docs/devtools/page.nsn`
 - [Installation](installation.md) — `site/src/pages/docs/installation/page.nsn`
 - [Build with Norsa](index.md) — `site/src/pages/docs/page.nsn`
 - [Production](production.md) — `site/src/pages/docs/production/page.nsn`
