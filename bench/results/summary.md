@@ -1,14 +1,14 @@
 | Framework | Endpoint | Median req/s | Avg latency (ms) | p99 latency (ms) | Bytes/resp | Errors |
 |-----------|----------|-------------:|-----------------:|-----------------:|-----------:|-------:|
-| norsa | /plaintext | 16,244 | 2.57 | 6.00 | 16,662 | 0 |
-| norsa | /html | 16,664 | 2.48 | 6.00 | 16,950 | 0 |
-| axum | /plaintext | 22,899 | 1.63 | 4.00 | 130 | 0 |
-| axum | /html | 15,415 | 2.71 | 8.00 | 387 | 0 |
-| django | /plaintext | 1,704 | 28.81 | 45.00 | 189 | 0 |
-| django | /html | 1,309 | 37.60 | 78.00 | 517 | 0 |
-| sveltekit | /plaintext | 5,404 | 8.76 | 19.00 | 136 | 0 |
-| sveltekit | /html | 2,714 | 17.92 | 33.00 | 4,200 | 0 |
-| ziex | /plaintext | 23,661 | 1.60 | 4.00 | 70 | 0 |
-| ziex | /html | 17,940 | 2.31 | 5.00 | 287 | 0 |
-| laravel | /plaintext | 3,720 | 12.95 | 39.00 | 1,078 | 0 |
-| laravel | /html | 2,290 | 21.36 | 76.00 | 1,336 | 0 |
+| norsa | /plaintext | 17,049 | 2.43 | 5.00 | 6,384 | 0 |
+| norsa | /html | 16,567 | 2.50 | 6.00 | 16,950 | 0 |
+| axum | /plaintext | 23,294 | 1.61 | 4.00 | 130 | 0 |
+| axum | /html | 23,184 | 1.62 | 4.00 | 387 | 0 |
+| django | /plaintext | 2,199 | 22.21 | 42.00 | 189 | 0 |
+| django | /html | 1,521 | 32.32 | 43.00 | 517 | 0 |
+| sveltekit | /plaintext | 6,389 | 7.34 | 18.00 | 136 | 0 |
+| sveltekit | /html | 2,577 | 18.89 | 36.00 | 4,201 | 0 |
+| ziex | /plaintext | 18,859 | 2.17 | 5.00 | 70 | 0 |
+| ziex | /html | 22,533 | 1.76 | 4.00 | 287 | 0 |
+| laravel | /plaintext | 3,705 | 12.99 | 40.00 | 1,078 | 0 |
+| laravel | /html | 2,232 | 21.85 | 72.00 | 1,336 | 0 |

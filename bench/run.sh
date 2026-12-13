@@ -31,29 +31,29 @@ bench_framework() {
     local name="$1" port="$2" pid=""
     case "$name" in
         norsa)
-            (cd norsa && ./norsa-server --port "$port" >"../$RAW/$name-server.log" 2>&1) &
+            (cd norsa && exec ./norsa-server --port "$port" >"../$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         axum)
-            (PORT="$port" ./axum/target/release/bench-axum >"$RAW/$name-server.log" 2>&1) &
+            (exec env PORT="$port" ./axum/target/release/bench-axum >"$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         django)
-            (cd django && .venv/bin/gunicorn config.wsgi --bind "127.0.0.1:$port" \
+            (cd django && exec .venv/bin/gunicorn config.wsgi --bind "127.0.0.1:$port" \
                 --workers 2 --threads 2 >"../$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         sveltekit)
-            (cd sveltekit && PORT="$port" HOST=127.0.0.1 bun build/index.js >"../$RAW/$name-server.log" 2>&1) &
+            (cd sveltekit && exec env PORT="$port" HOST=127.0.0.1 bun build/index.js >"../$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         ziex)
-            (cd ziex/bundle && PORT="$port" ./ziex_app >"../../$RAW/$name-server.log" 2>&1) &
+            (cd ziex/bundle && exec env PORT="$port" ./ziex_app >"../../$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         laravel)
             # Laravel Rust serves on the APP_URL port (8000), ignoring PORT.
-            (cd laravel-rust-app && ./target/release/laravel-rust-skeleton >"../$RAW/$name-server.log" 2>&1) &
+            (cd laravel-rust-app && exec ./target/release/laravel-rust-skeleton >"../$RAW/$name-server.log" 2>&1) &
             pid=$!
             ;;
         *)

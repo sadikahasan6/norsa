@@ -425,7 +425,24 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     };
     defer allocator.free(document_with_head);
 
-    const needs_script = layout_scripts.items.len > 0 or page_extracted.script.len > 0 or component_scripts.items.len > 0 or bindings_js.items.len > 0;
+    // Generated state blocks (form fields, `page`, `norsa`) do not by
+    // themselves justify the runtime: `page_prefix` counts how many leading
+    // blocks the router injected, and those are only read by user scripts
+    // and bindings — both of which trigger the block on their own. A page
+    // with neither (a plain text page, say) ships without the ~10 KB
+    // bindings preamble. Plain-string event attributes such as
+    // onclick="goto('/x')" also need the runtime's globals, so their
+    // presence in the merged markup opts the page back in.
+    const markup_uses_runtime = std.mem.indexOf(u8, document_with_head, "goto(") != null or
+        std.mem.indexOf(u8, document_with_head, "redirect(") != null or
+        std.mem.indexOf(u8, document_with_head, "query(") != null or
+        std.mem.indexOf(u8, document_with_head, "formData(") != null or
+        std.mem.indexOf(u8, document_with_head, "onMount(") != null;
+    const needs_script = layout_scripts.items.len > 0 or
+        page_extracted.blocks.len > page_prefix.blocks or
+        component_scripts.items.len > 0 or
+        bindings_js.items.len > 0 or
+        markup_uses_runtime;
     const document_with_script = if (needs_script) blk: {
         const parts = [_]ScriptPart{
             .{ .text = layout_scripts.items, .segs = layout_segments.items },

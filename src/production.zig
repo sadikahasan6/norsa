@@ -1040,38 +1040,118 @@ fn respondTooLarge(request: *std.http.Server.Request) !void {
     });
 }
 
+/// Bodies smaller than this are sent as-is: gzip framing costs more than it
+/// saves below it.
+const gzip_min_bytes: usize = 1024;
+
+/// Whether `content_type` is worth compressing: text formats shrink well;
+/// already-compressed media (images, archives) does not.
+fn compressibleContentType(content_type: []const u8) bool {
+    if (std.mem.startsWith(u8, content_type, "text/")) return true;
+    if (std.mem.indexOf(u8, content_type, "javascript") != null) return true;
+    if (std.mem.indexOf(u8, content_type, "json") != null) return true;
+    if (std.mem.indexOf(u8, content_type, "svg") != null) return true;
+    if (std.mem.indexOf(u8, content_type, "xml") != null) return true;
+    return false;
+}
+
+fn acceptsGzip(request: *const std.http.Server.Request) bool {
+    const header = auth.headerValue(request, "accept-encoding") orelse return false;
+    var i: usize = 0;
+    while (i + 4 <= header.len) : (i += 1) {
+        if (std.ascii.toLower(header[i]) == 'g' and
+            std.ascii.toLower(header[i + 1]) == 'z' and
+            std.ascii.toLower(header[i + 2]) == 'i' and
+            std.ascii.toLower(header[i + 3]) == 'p')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn gzipAlloc(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
+    // Seeded capacity matters: Compress.init asserts the output buffer is
+    // longer than its 10-byte gzip header, and a fresh Allocating starts
+    // with an empty one.
+    var allocating: std.Io.Writer.Allocating = try .initCapacity(allocator, 8192);
+    errdefer allocating.deinit();
+    const window = try allocator.alloc(u8, std.compress.flate.max_window_len);
+    defer allocator.free(window);
+    var compressor = try std.compress.flate.Compress.init(&allocating.writer, window, .gzip, .default);
+    try compressor.writer.writeAll(data);
+    try compressor.finish();
+    return allocating.toOwnedSlice();
+}
+
+/// The bytes to actually send for `body`: gzipped when the client accepts
+/// it, the type compresses, and the body is large enough to be worth it;
+/// otherwise the body itself. The result is owned (free with `allocator`)
+/// only when `gzipped` is set. Compression failures and bodies that do not
+/// shrink fall back to identity.
+pub const EncodedBody = struct {
+    bytes: []const u8,
+    gzipped: bool,
+};
+
+pub fn encodeBodyAlloc(
+    allocator: std.mem.Allocator,
+    request: *const std.http.Server.Request,
+    body: []const u8,
+    content_type: []const u8,
+) !EncodedBody {
+    if (body.len < gzip_min_bytes or !compressibleContentType(content_type) or !acceptsGzip(request)) {
+        return .{ .bytes = body, .gzipped = false };
+    }
+    const compressed = gzipAlloc(allocator, body) catch return .{ .bytes = body, .gzipped = false };
+    if (compressed.len >= body.len) {
+        allocator.free(compressed);
+        return .{ .bytes = body, .gzipped = false };
+    }
+    return .{ .bytes = compressed, .gzipped = true };
+}
+
+/// Appends the two headers a gzipped body needs, when it was gzipped.
+fn appendEncodingHeaders(headers: *std.ArrayList(std.http.Header), allocator: std.mem.Allocator, gzipped: bool) !void {
+    if (!gzipped) return;
+    try headers.append(allocator, .{ .name = "content-encoding", .value = "gzip" });
+    try headers.append(allocator, .{ .name = "vary", .value = "Accept-Encoding" });
+}
+
 fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request, asset: Asset) !void {
+    const allocator = context.allocator;
+    const encoded = try encodeBodyAlloc(allocator, request, asset.body, asset.content_type);
+    defer if (encoded.gzipped) allocator.free(encoded.bytes);
+
+    var headers: std.ArrayList(std.http.Header) = .empty;
+    defer headers.deinit(allocator);
+    try headers.append(allocator, .{ .name = "content-type", .value = asset.content_type });
+    try headers.append(allocator, .{ .name = "cache-control", .value = asset.cache_control });
+    try headers.append(allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
+    try appendEncodingHeaders(&headers, allocator, encoded.gzipped);
+
     // A built HTML page is sent as a plain file, without the dynamic renderer
     // that issues the CSRF double-submit cookie. Without that cookie the
     // browser cannot answer `query()`, form actions or auth POSTs, so issue it
-    // here too. A request that already carries the cookie keeps it.
+    // here too. A request that already carries the cookie keeps it. The token
+    // and cookie live until this function returns: the header slice must stay
+    // valid until `respond` below has written it.
+    var csrf_token: ?[]u8 = null;
+    defer if (csrf_token) |token| allocator.free(token);
+    var csrf_cookie: ?[]u8 = null;
+    defer if (csrf_cookie) |cookie| allocator.free(cookie);
     if (std.mem.startsWith(u8, asset.content_type, "text/html")) {
         var csrf_buf: [128]u8 = undefined;
         if (auth.readCookie(request, auth.csrf_cookie_name, &csrf_buf) == null) {
-            const token = try auth.generateCsrfToken(context.io, context.allocator);
-            defer context.allocator.free(token);
+            csrf_token = try auth.generateCsrfToken(context.io, allocator);
             const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
-            const cookie = try auth.csrfCookieAlloc(context.allocator, token, secure);
-            defer context.allocator.free(cookie);
-            try request.respond(asset.body, .{
-                .status = asset.status,
-                .extra_headers = &.{
-                    .{ .name = "content-type", .value = asset.content_type },
-                    .{ .name = "cache-control", .value = asset.cache_control },
-                    .{ .name = "x-content-type-options", .value = "nosniff" },
-                    .{ .name = "set-cookie", .value = cookie },
-                },
-            });
-            return;
+            csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token.?, secure);
+            try headers.append(allocator, .{ .name = "set-cookie", .value = csrf_cookie.? });
         }
     }
-    try request.respond(asset.body, .{
+    try request.respond(encoded.bytes, .{
         .status = asset.status,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = asset.content_type },
-            .{ .name = "cache-control", .value = asset.cache_control },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
+        .extra_headers = headers.items,
     });
 }
 
@@ -1091,12 +1171,16 @@ fn respondPublicFile(context: *const ServeContext, request: *std.http.Server.Req
     const body = public.readFileAlloc(io, path[1..], context.allocator, .limited(64 * 1024 * 1024)) catch return false;
     defer context.allocator.free(body);
 
-    try request.respond(body, .{
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = contentType(path) },
-            .{ .name = "cache-control", .value = "public, max-age=86400" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
+    const encoded = try encodeBodyAlloc(context.allocator, request, body, contentType(path));
+    defer if (encoded.gzipped) context.allocator.free(encoded.bytes);
+    var headers: std.ArrayList(std.http.Header) = .empty;
+    defer headers.deinit(context.allocator);
+    try headers.append(context.allocator, .{ .name = "content-type", .value = contentType(path) });
+    try headers.append(context.allocator, .{ .name = "cache-control", .value = "public, max-age=86400" });
+    try headers.append(context.allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
+    try appendEncodingHeaders(&headers, context.allocator, encoded.gzipped);
+    try request.respond(encoded.bytes, .{
+        .extra_headers = headers.items,
     });
     return true;
 }
@@ -1226,32 +1310,30 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
 
+    const encoded = try encodeBodyAlloc(allocator, request, minified, "text/html; charset=utf-8");
+    defer if (encoded.gzipped) allocator.free(encoded.bytes);
+
+    var headers: std.ArrayList(std.http.Header) = .empty;
+    defer headers.deinit(allocator);
+    try headers.append(allocator, .{ .name = "content-type", .value = "text/html; charset=utf-8" });
+    try headers.append(allocator, .{ .name = "cache-control", .value = "no-store" });
+    try headers.append(allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
+    try appendEncodingHeaders(&headers, allocator, encoded.gzipped);
+    // Same lifetime rule as respondAsset: the cookie header slice must
+    // outlive the `respond` call below, so the frees sit at function scope.
+    var csrf_token: ?[]u8 = null;
+    defer if (csrf_token) |token| allocator.free(token);
+    var csrf_cookie: ?[]u8 = null;
+    defer if (csrf_cookie) |cookie| allocator.free(cookie);
     if (form_csrf_cookie == null) {
-        const csrf_token = try auth.generateCsrfToken(io, allocator);
-        defer allocator.free(csrf_token);
-        const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, secure);
-        defer allocator.free(csrf_cookie);
-        const headers = [_]std.http.Header{
-            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-            .{ .name = "set-cookie", .value = csrf_cookie },
-        };
-        try request.respond(minified, .{
-            .status = page.status,
-            .extra_headers = &headers,
-        });
-    } else {
-        const headers = [_]std.http.Header{
-            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        };
-        try request.respond(minified, .{
-            .status = page.status,
-            .extra_headers = &headers,
-        });
+        csrf_token = try auth.generateCsrfToken(io, allocator);
+        csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token.?, secure);
+        try headers.append(allocator, .{ .name = "set-cookie", .value = csrf_cookie.? });
     }
+    try request.respond(encoded.bytes, .{
+        .status = page.status,
+        .extra_headers = headers.items,
+    });
 }
 
 /// The bundle entry for a request target, or null when nothing was built for
@@ -1294,6 +1376,27 @@ fn contentType(path: []const u8) []const u8 {
         if (std.ascii.eqlIgnoreCase(extension, row.extension)) return row.type;
     }
     return "application/octet-stream";
+}
+
+test "gzip round-trips and shrinks repetitive bodies" {
+    const allocator = std.testing.allocator;
+    const data = try allocator.alloc(u8, 8192);
+    defer allocator.free(data);
+    @memset(data, 'a');
+
+    const compressed = try gzipAlloc(allocator, data);
+    defer allocator.free(compressed);
+    try std.testing.expect(compressed.len < data.len / 10);
+    try std.testing.expectEqual(@as(u8, 0x1f), compressed[0]);
+    try std.testing.expectEqual(@as(u8, 0x8b), compressed[1]);
+
+    var source = std.Io.Reader.fixed(compressed);
+    var window: [std.compress.flate.max_window_len]u8 = undefined;
+    var decompress = std.compress.flate.Decompress.init(&source, .gzip, &window);
+    const restored = try decompress.reader.readAllocAll(allocator, data.len);
+    defer allocator.free(restored);
+    try std.testing.expectEqual(data.len, restored.len);
+    try std.testing.expectEqualSlices(u8, data, restored);
 }
 
 test "only static route directories are built" {
