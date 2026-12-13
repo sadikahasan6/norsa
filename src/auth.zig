@@ -39,6 +39,8 @@ const RateBucket = struct { count: u32, window_start: i96 };
 var rate_mutex: std.Io.Mutex = .init;
 var rate_buckets: ?std.StringHashMap(RateBucket) = null;
 
+const rate_max_buckets: usize = 1024;
+
 /// Returns true when the attempt is allowed under the rate limit.
 pub fn rateLimit(io: std.Io, key: []const u8) bool {
     const now = @divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s);
@@ -58,6 +60,12 @@ pub fn rateLimit(io: std.Io, key: []const u8) bool {
         b.count += 1;
         return true;
     }
+    // Reclaim expired entries before inserting new keys so long-running
+    // processes cannot grow `rate_buckets` without bound.
+    if (map.count() >= rate_max_buckets) {
+        sweepExpiredBuckets(map, now);
+    }
+    if (map.count() >= rate_max_buckets) return true;
     const owned = std.heap.page_allocator.dupe(u8, key) catch return true;
     map.put(owned, .{ .count = 1, .window_start = now }) catch {
         std.heap.page_allocator.free(owned);
@@ -77,14 +85,47 @@ fn rateKey(buf: []u8, action: []const u8, username: []const u8) []const u8 {
     return std.fmt.bufPrint(buf, "{s}:#{x}", .{ action, std.hash.Wyhash.hash(0, username) }) catch action;
 }
 
-/// True when the request's Origin (if any) agrees with its Host.
+fn sweepExpiredBuckets(map: *std.StringHashMap(RateBucket), now: i96) void {
+    var expired: [64][]const u8 = undefined;
+    while (true) {
+        var count: usize = 0;
+        var it = map.iterator();
+        while (it.next()) |entry| {
+            if (now - entry.value_ptr.window_start >= rate_window_seconds) {
+                expired[count] = entry.key_ptr.*;
+                count += 1;
+                if (count == expired.len) break;
+            }
+        }
+        if (count == 0) break;
+        for (expired[0..count]) |k| {
+            _ = map.remove(k);
+            std.heap.page_allocator.free(k);
+        }
+    }
+}
+
+/// True when the request's Origin (if any) agrees with its Host (or
+/// `x-forwarded-host` when `transport.trust_proxy_proto` is enabled).
 pub fn originAllowed(request: *const std.http.Server.Request) bool {
+    return originAllowedFor(request, .{});
+}
+
+pub fn originAllowedFor(request: *const std.http.Server.Request, transport: Transport) bool {
     var origin: ?[]const u8 = null;
     var host: ?[]const u8 = null;
+    var forwarded_host: ?[]const u8 = null;
     var it = request.iterateHeaders();
     while (it.next()) |header| {
         if (std.ascii.eqlIgnoreCase(header.name, "origin")) origin = header.value;
         if (std.ascii.eqlIgnoreCase(header.name, "host")) host = header.value;
+        if (transport.trust_proxy_proto and std.ascii.eqlIgnoreCase(header.name, "x-forwarded-host")) {
+            const first = std.mem.trim(u8, std.mem.sliceTo(header.value, ','), " \t");
+            if (first.len > 0) forwarded_host = first;
+        }
+    }
+    if (forwarded_host) |fh| {
+        if (originMatches(origin, fh)) return true;
     }
     return originMatches(origin, host);
 }
@@ -140,9 +181,8 @@ pub fn csrfValidAlloc(
     return csrfTokenValid(csrf_cookie, provided, csrf_header);
 }
 
-/// Pure check behind `csrfValidAlloc`: when no CSRF cookie is present the
-/// request passes (origin check still applies); otherwise the submitted token
-/// (form field or X-CSRF-Token header) must equal the cookie.
+/// Pure check behind `csrfValidAlloc`: both a CSRF cookie and a matching
+/// submitted token (`_csrf` form field or `X-CSRF-Token` header) are required.
 pub fn csrfTokenValid(cookie: ?[]const u8, provided_form: ?[]const u8, provided_header: ?[]const u8) bool {
     const c = cookie orelse return false;
     const token = provided_form orelse provided_header orelse return false;
@@ -586,7 +626,7 @@ pub fn handle(
     // this server, so a hostile page could otherwise drive a visitor's
     // session. Same-origin requests (no Origin header, e.g. older clients)
     // still pass; the CSRF token below covers the rest.
-    if (!originAllowed(request)) {
+    if (!originAllowedFor(request, transport)) {
         try request.respond("Forbidden\n", .{
             .status = .forbidden,
             .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
@@ -618,7 +658,8 @@ pub fn handle(
 
     // Rate-limit sign-in and sign-up so Argon2id's cost cannot be turned
     // into a denial of service by an attacker. The key is the action plus the
-    // submitted username, so one account's attempts do not lock out another.
+    // submitted username (truncated if very long), so one account's attempts do
+    // not lock out another.
     if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup")) {
         var rate_key_buf: [256]u8 = undefined;
         const rate_key = rateKey(&rate_key_buf, action, username);
@@ -631,9 +672,8 @@ pub fn handle(
         }
     }
 
-    // CSRF: when a token cookie is present it must match the submitted
-    // `_csrf` field or the `X-CSRF-Token` header. A request with no cookie
-    // still passes the origin check above, so existing clients keep working.
+    // CSRF: the submitted `_csrf` field or `X-CSRF-Token` header must match
+    // the double-submit `norsa_csrf` cookie.
     if (!csrfValidAlloc(arena, body, csrf_cookie, csrf_header)) {
         try request.respond("Forbidden\n", .{
             .status = .forbidden,
@@ -852,6 +892,7 @@ fn formValueAlloc(allocator: std.mem.Allocator, body: []const u8, key: []const u
 
 fn urlDecodeAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
     var i: usize = 0;
     while (i < source.len) {
         if (source[i] == '+') {
@@ -885,6 +926,7 @@ fn hexDigit(c: u8) ?u8 {
 fn urlEncodeAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
     const hex = "0123456789ABCDEF";
     var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
     for (source) |byte| {
         if (std.ascii.isAlphanumeric(byte) or byte == '-' or byte == '_' or byte == '.' or byte == '~') {
             try out.append(allocator, byte);

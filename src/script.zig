@@ -559,6 +559,7 @@ fn regexCanStart(source: []const u8, at: usize) bool {
     if (end == 0) return true;
 
     const previous = source[end - 1];
+    if ((previous == '+' or previous == '-') and end >= 2 and source[end - 2] == previous) return false;
     if (std.mem.indexOfScalar(u8, "=(,:!?;{[+-*%&|^~", previous) != null) return true;
 
     var start = end;

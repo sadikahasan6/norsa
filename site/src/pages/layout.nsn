@@ -2,6 +2,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, shad-norsa components, and zero runtime dependencies." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="Norsa docs for AI" />
 </norsa:head>
 
 <norsa:script>
@@ -148,6 +149,7 @@
             <div class="flex items-center gap-5">
                 <a href="/docs" class="hover:text-slate-900 dark:hover:text-white">Docs</a>
                 <a href="/components" class="hover:text-slate-900 dark:hover:text-white">Components</a>
+                <a href="/llms.txt" class="hover:text-slate-900 dark:hover:text-white">Docs for AI</a>
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hover:text-slate-900 dark:hover:text-white">Codeberg</a>
             </div>
         </div>

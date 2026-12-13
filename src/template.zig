@@ -96,16 +96,28 @@ const PagePrefix = struct {
 };
 
 fn pageStatePrefix(page: []const u8) PagePrefix {
-    // The router's generated state blocks all declare a `const`, so they share
-    // this prefix: `page`, `slug` for dynamic routes, and `__n_formAction` /
-    // `__n_formData` for form actions. They live in no file, so their lines are
-    // skipped and every line after them shifted back. A dynamic route carries
-    // both `page` and `slug` blocks; a form action adds two more.
-    const state_prefix = "<norsa:script>const ";
+    // The router's generated state blocks live in no file, so their lines are
+    // skipped and every line after them shifted back. Match only the exact
+    // injected names so a user script starting with `const` is never hidden.
+    const generated = [_][]const u8{
+        "<norsa:script>const norsa = ",
+        "<norsa:script>const page = ",
+        "<norsa:script>const slug = ",
+        "<norsa:script>const __n_formAction = ",
+        "<norsa:script>const __n_formData = ",
+    };
     var lines: usize = 0;
     var blocks: usize = 0;
     var rest = page;
-    while (std.mem.startsWith(u8, rest, state_prefix)) {
+    while (true) {
+        var matched = false;
+        for (generated) |prefix| {
+            if (std.mem.startsWith(u8, rest, prefix)) {
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) break;
         const close = std.mem.indexOf(u8, rest, "</norsa:script>") orelse break;
         var end = close + "</norsa:script>".len;
         if (end < rest.len and rest[end] == '\n') end += 1;
@@ -135,14 +147,53 @@ pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []c
 /// A failure is re-attributed before it leaves: bindings compile against the
 /// merged document, so `attributeBindingFailure` recompiles the raw sources to
 /// find which of them the error really came from.
+/// One component file the composer expanded, and how many times it appeared.
+pub const ComponentUse = struct {
+    path: []u8,
+    count: u32 = 1,
+};
+
+/// What a composition pulled from disk, for the development toolbar.
+///
+/// The composer already knows every component it reads; recording them here
+/// keeps the toolbar honest (a component nested three levels deep is reported
+/// exactly as the renderer saw it) instead of re-scanning sources in the
+/// browser. Layouts are recorded by the router, which owns the chain.
+pub const Usage = struct {
+    components: std.ArrayListUnmanaged(ComponentUse) = .empty,
+
+    /// Adds one expansion of `path`, counting repeats instead of listing the
+    /// same file again.
+    pub fn addComponent(self: *Usage, allocator: std.mem.Allocator, path: []const u8) !void {
+        for (self.components.items) |*entry| {
+            if (std.mem.eql(u8, entry.path, path)) {
+                entry.count += 1;
+                return;
+            }
+        }
+        const owned = try allocator.dupe(u8, path);
+        errdefer allocator.free(owned);
+        try self.components.append(allocator, .{ .path = owned });
+    }
+
+    pub fn deinit(self: *Usage, allocator: std.mem.Allocator) void {
+        for (self.components.items) |entry| allocator.free(entry.path);
+        self.components.deinit(allocator);
+    }
+};
+
 pub fn composeDocumentWithLayoutsAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8) ![]u8 {
-    return composeInnerAlloc(io, allocator, index, layouts, page) catch |err| {
+    return composeDocumentWithLayoutsUsageAlloc(io, allocator, index, layouts, page, null);
+}
+
+pub fn composeDocumentWithLayoutsUsageAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8, usage: ?*Usage) ![]u8 {
+    return composeInnerAlloc(io, allocator, index, layouts, page, usage) catch |err| {
         attributeBindingFailure(io, allocator, err, index, layouts, page);
         return err;
     };
 }
 
-fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8) ![]u8 {
+fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8, usage: ?*Usage) ![]u8 {
     const page_extracted = try script.extractAlloc(allocator, page);
     defer allocator.free(page_extracted.source);
     defer allocator.free(page_extracted.script);
@@ -183,7 +234,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // last recorded: the router names `src/index.html` before it hands the
     // document over for binding attribution, and a component tag that cannot
     // be found has to be reported at the page that wrote it.
-    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "");
+    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "", usage);
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
     defer allocator.free(page_parts.body);
@@ -235,7 +286,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         defer allocator.free(extracted.script);
         defer allocator.free(extracted.blocks);
 
-        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id, &.{}, "");
+        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id, &.{}, "", usage);
         defer allocator.free(expanded_layout);
         const layout_parts = try extractHeadAlloc(allocator, expanded_layout);
         defer allocator.free(layout_parts.body);
@@ -745,9 +796,11 @@ fn validateMarkup(allocator: std.mem.Allocator, source: []const u8, file: []cons
 
         if (self_closing or std.ascii.isUpper(name[0])) continue;
         if (listed(&optional_end_elements, name) or listed(&void_elements, name)) continue;
-        if (std.ascii.eqlIgnoreCase(name, "script") or std.ascii.eqlIgnoreCase(name, "style")) {
-            // Raw text: skip to this element's own closing tag, so markup
-            // written inside a string literal is not read as the document.
+        if (std.ascii.eqlIgnoreCase(name, "script") or
+            std.ascii.eqlIgnoreCase(name, "style") or
+            std.ascii.eqlIgnoreCase(name, "textarea"))
+        {
+            // Raw text / RCDATA: skip to this element's own closing tag.
             cursor = skipRawText(source, cursor, name) orelse return;
             continue;
         }
@@ -773,8 +826,11 @@ fn skipRawText(source: []const u8, from: usize, name: []const u8) ?usize {
             name_start + name.len <= source.len and
             std.ascii.eqlIgnoreCase(source[name_start .. name_start + name.len], name))
         {
-            const end = std.mem.indexOfScalarPos(u8, source, name_start + name.len, '>') orelse return null;
-            return end + 1;
+            const after = name_start + name.len;
+            if (after < source.len and (source[after] == '>' or std.ascii.isWhitespace(source[after]))) {
+                const end = std.mem.indexOfScalarPos(u8, source, after, '>') orelse return null;
+                return end + 1;
+            }
         }
         cursor = open + 1;
     }
@@ -931,7 +987,7 @@ const ComponentTemplate = struct {
 /// Expands every component tag in `source`, which came from `file` (empty
 /// when unknown: the caller's context is left alone then). Naming the file on
 /// the way in is what lets a failure inside this source name it back.
-fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize, scope_exports: []const []const u8, scope_instance: []const u8) anyerror![]u8 {
+fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize, scope_exports: []const []const u8, scope_instance: []const u8, usage: ?*Usage) anyerror![]u8 {
     diagnostic.setFile(file);
     if (depth > 64) return error.ComponentNestingTooDeep;
     var output: std.ArrayList(u8) = .empty;
@@ -981,7 +1037,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         }
 
         const children_source = if (closing) |span| source[tag.end..span.start] else "";
-        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, &pending_scripts, &pending_segments, component_id, scope_exports, scope_instance);
+        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, &pending_scripts, &pending_segments, component_id, scope_exports, scope_instance, usage);
         defer allocator.free(expanded_children);
 
         // `nsnsrc` chooses which file a component name refers to when several
@@ -1018,6 +1074,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         };
         defer allocator.free(template.path);
         defer allocator.free(template.contents);
+        if (usage) |collector| try collector.addComponent(allocator, template.path);
         const component = try script.extractAlloc(allocator, template.contents);
         defer allocator.free(component.source);
         defer allocator.free(component.script);
@@ -1028,6 +1085,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         // Its instance name and exported names are known before the template is
         // expanded, so nested tags can rewrite those values to this instance.
         var template_exports: std.ArrayList([]const u8) = .empty;
+        defer template_exports.deinit(allocator);
         var template_instance: []const u8 = "";
         var own_id: usize = 0;
         if (component.script.len > 0) {
@@ -1035,13 +1093,16 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             own_id = component_id.*;
             template_instance = try std.fmt.allocPrint(allocator, "__n_component_{d}", .{own_id});
             var info_props: std.ArrayList(ComponentProp) = .empty;
+            defer info_props.deinit(allocator);
             var info_declarations: std.ArrayList(u8) = .empty;
+            defer info_declarations.deinit(allocator);
             var info_mutable: std.ArrayList([]const u8) = .empty;
+            defer info_mutable.deinit(allocator);
             try parseComponentScriptInto(allocator, component.script, &info_props, &info_declarations, &template_exports, &info_mutable);
             for (info_props.items) |prop| try appendUniqueName(allocator, &template_exports, prop.name);
         }
         defer if (template_instance.len > 0) allocator.free(template_instance);
-        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, &pending_scripts, &pending_segments, component_id, template_exports.items, template_instance);
+        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, &pending_scripts, &pending_segments, component_id, template_exports.items, template_instance, usage);
         defer allocator.free(expanded_template);
         var rendered = try replaceAllSlotsAlloc(allocator, expanded_template, expanded_children);
         defer allocator.free(rendered);
@@ -1337,16 +1398,17 @@ fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8,
     var cursor: usize = 0;
     while (std.mem.indexOfPos(u8, source, cursor, "{#if ")) |open| {
         try output.appendSlice(allocator, source[cursor..open]);
-        const condition_start = open + "{#if ".len;
-        const condition_end = std.mem.indexOfScalarPos(u8, source, condition_start, '}') orelse {
+        const expr = bindings.readExpr(source, open) catch {
             try output.appendSlice(allocator, source[open..]);
             return try output.toOwnedSlice(allocator);
         };
-        const condition = std.mem.trim(u8, source[condition_start..condition_end], " \t\r\n");
+        const condition = std.mem.trim(u8, expr.inner["#if ".len..], " \t\r\n");
+        const condition_end = expr.end - 1;
 
         var scan = condition_end + 1;
         var nested: usize = 1;
         var else_start: ?usize = null;
+        var has_else_if = false;
         var close_start: ?usize = null;
         while (scan < source.len) {
             if (std.mem.startsWith(u8, source[scan..], "{#if ")) {
@@ -1359,6 +1421,9 @@ fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8,
                     break;
                 }
                 scan += "{/if}".len;
+            } else if (nested == 1 and std.mem.startsWith(u8, source[scan..], "{:else if")) {
+                has_else_if = true;
+                scan += "{:else if".len;
             } else if (nested == 1 and std.mem.startsWith(u8, source[scan..], "{:else}")) {
                 else_start = scan;
                 scan += "{:else}".len;
@@ -1372,15 +1437,28 @@ fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8,
         };
         const close_end = close + "{/if}".len;
 
-        if (findProp(props, condition)) |prop| {
-            if (prop.map == null) {
-                if (findAttribute(attrs, condition)) |value| {
-                    if (isStaticAttributeValue(value)) {
-                        const truthy = staticConditionTruthy(prop, value);
-                        const then_end = else_start orelse close;
-                        const selected = if (truthy)
-                            source[condition_end + 1 .. then_end]
-                        else if (else_start) |branch|
+        if (!has_else_if) {
+            if (findProp(props, condition)) |prop| {
+                if (prop.map == null) {
+                    const effective = findAttribute(attrs, condition) orelse
+                        if (prop.literal_default) prop.default_key else null;
+                    if (effective) |value| {
+                        if (isStaticAttributeValue(value)) {
+                            const truthy = staticConditionTruthy(prop, value);
+                            const then_end = else_start orelse close;
+                            const selected = if (truthy)
+                                source[condition_end + 1 .. then_end]
+                            else if (else_start) |branch|
+                                source[branch + "{:else}".len .. close]
+                            else
+                                "";
+                            const folded = try foldStaticConditionalsAlloc(allocator, selected, props, attrs, depth + 1);
+                            try output.appendSlice(allocator, folded);
+                            cursor = close_end;
+                            continue;
+                        }
+                    } else {
+                        const selected = if (else_start) |branch|
                             source[branch + "{:else}".len .. close]
                         else
                             "";
@@ -1389,15 +1467,6 @@ fn foldStaticConditionalsAlloc(allocator: std.mem.Allocator, source: []const u8,
                         cursor = close_end;
                         continue;
                     }
-                } else {
-                    const selected = if (else_start) |branch|
-                        source[branch + "{:else}".len .. close]
-                    else
-                        "";
-                    const folded = try foldStaticConditionalsAlloc(allocator, selected, props, attrs, depth + 1);
-                    try output.appendSlice(allocator, folded);
-                    cursor = close_end;
-                    continue;
                 }
             }
         }

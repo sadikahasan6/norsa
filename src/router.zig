@@ -90,7 +90,7 @@ const DynamicRoute = struct {
     slug: []const u8,
 };
 
-fn dynamicRouteAlloc(allocator: std.mem.Allocator, request_target: []const u8) !?DynamicRoute {
+fn dynamicRouteAlloc(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8) !?DynamicRoute {
     const path_end = std.mem.indexOfScalar(u8, request_target, '?') orelse request_target.len;
     var route = request_target[0..path_end];
     if (route.len == 0 or route[0] != '/') return null;
@@ -115,12 +115,19 @@ fn dynamicRouteAlloc(allocator: std.mem.Allocator, request_target: []const u8) !
     var path: std.ArrayList(u8) = .empty;
     errdefer path.deinit(allocator);
     try path.appendSlice(allocator, source_root);
-    try path.appendSlice(allocator, "/pages/");
+    try path.appendSlice(allocator, "/pages");
     for (segments.items, 0..) |segment, index| {
-        if (index > 0) try path.append(allocator, '/');
         if (index == slug_index) {
-            try path.appendSlice(allocator, "[slug]");
+            try path.appendSlice(allocator, "/[slug]");
         } else {
+            const candidate = try std.fmt.allocPrint(allocator, "{s}/+{s}", .{ path.items, segment });
+            defer allocator.free(candidate);
+            const exists = blk: {
+                std.Io.Dir.cwd().access(io, candidate, .{}) catch break :blk false;
+                break :blk true;
+            };
+            try path.append(allocator, '/');
+            if (exists) try path.append(allocator, '+');
             try path.appendSlice(allocator, segment);
         }
     }
@@ -189,7 +196,29 @@ pub const Resolved = struct {
     /// Target of a top-level `redirect(…)`/`goto(…)` in the page or a layout:
     /// the caller answers this `Location` instead of sending a document.
     redirect: ?[]u8 = null,
+    /// The file the document was rendered from (`src/pages/...`), owned by the
+    /// caller, or null when no page was read. The development toolbar names it
+    /// beside the request; production frees it and ignores it.
+    page_path: ?[]u8 = null,
+    /// The layout chain the render used, outermost first. Filled only for the
+    /// development toolbar (`resolveDebug`); empty otherwise. Owned by the
+    /// caller, which frees each path and then the slice.
+    layouts: [][]u8 = &.{},
+    /// Components expanded by the composer, each path with its use count.
+    /// Filled only for the development toolbar; owned by the caller.
+    components: []template.ComponentUse = &.{},
 };
+
+/// Frees the debugging side of a resolution: the page file, layout chain and
+/// component list. Callers that resolved without `resolveDebug` have empty
+/// lists here, so this is safe to call for every response.
+pub fn freeDebugAlloc(allocator: std.mem.Allocator, resolved: Resolved) void {
+    if (resolved.page_path) |path| allocator.free(path);
+    for (resolved.layouts) |path| allocator.free(path);
+    if (resolved.layouts.len > 0) allocator.free(resolved.layouts);
+    for (resolved.components) |component| allocator.free(component.path);
+    if (resolved.components.len > 0) allocator.free(resolved.components);
+}
 
 /// Reads `src/pages/error.nsn`, or returns null when the project has none.
 fn readErrorPage(io: std.Io, allocator: std.mem.Allocator) !?[]u8 {
@@ -385,6 +414,7 @@ const FormField = struct {
 /// Percent-decodes `source` (`+` → space, `%HH` → byte), allocating the result.
 fn urlDecodeAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
     var i: usize = 0;
     while (i < source.len) {
         if (source[i] == '+') {
@@ -422,9 +452,13 @@ fn parseFormFields(allocator: std.mem.Allocator, segments: std.mem.SplitIterator
         const eq = std.mem.indexOfScalar(u8, segment, '=');
         const key = if (eq) |e| segment[0..e] else segment;
         const value = if (eq) |e| segment[e + 1 ..] else "";
+        const decoded_key = try urlDecodeAlloc(allocator, key);
+        errdefer allocator.free(decoded_key);
+        const decoded_value = try urlDecodeAlloc(allocator, value);
+        errdefer allocator.free(decoded_value);
         try fields.append(allocator, .{
-            .key = try urlDecodeAlloc(allocator, key),
-            .value = try urlDecodeAlloc(allocator, value),
+            .key = decoded_key,
+            .value = decoded_value,
         });
     }
 }
@@ -478,6 +512,18 @@ fn injectFormStateAlloc(
 }
 
 pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8, auth_token: ?[]const u8) !?Resolved {
+    return resolveInner(io, allocator, request_target, post_body, auth_token, null);
+}
+
+/// `resolve` plus the files the render touched: the layout chain and every
+/// component the composer expanded. Used by `ns dev`, which shows them in the
+/// development toolbar; the plain `resolve` keeps responses from paying for
+/// bookkeeping nobody reads.
+pub fn resolveDebug(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8, auth_token: ?[]const u8, usage: *template.Usage) !?Resolved {
+    return resolveInner(io, allocator, request_target, post_body, auth_token, usage);
+}
+
+fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []const u8, post_body: ?[]const u8, auth_token: ?[]const u8, usage: ?*template.Usage) !?Resolved {
     // Every request starts with a clean slate: a failure in this one must not
     // inherit the file or position recorded by the previous one on this thread.
     diagnostic.reset();
@@ -509,7 +555,7 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
                 real_page = true;
             }
             if (page == null) {
-                if (try dynamicRouteAlloc(allocator, request_target)) |dynamic_route| {
+                if (try dynamicRouteAlloc(io, allocator, request_target)) |dynamic_route| {
                     defer allocator.free(dynamic_route.page_path);
                     const dynamic_page = std.Io.Dir.cwd().readFileAlloc(io, dynamic_route.page_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
                         error.FileNotFound => null,
@@ -608,6 +654,8 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
         try bindings.appendJsonString(allocator, &norsa_literal, u.name);
         try norsa_literal.appendSlice(allocator, ", username: ");
         try bindings.appendJsonString(allocator, &norsa_literal, u.username);
+        try norsa_literal.appendSlice(allocator, ", avatar: ");
+        if (u.avatar) |a| try bindings.appendJsonString(allocator, &norsa_literal, a) else try norsa_literal.appendSlice(allocator, "null");
         try norsa_literal.appendSlice(allocator, " } }");
     } else {
         try norsa_literal.appendSlice(allocator, "{ signedIn: false, user: null }");
@@ -633,7 +681,16 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     // paints a page it is leaving. Redirects inside `onMount` stay in the
     // browser, where the callback can see the mounted markup.
     if (try renderTimeRedirectAlloc(allocator, page_source, layouts, request_target, status)) |location| {
-        return .{ .body = null, .status = .found, .redirect = location };
+        // The matched page still names the route a redirect came from, so the
+        // development toolbar can show it; ownership moves to the caller.
+        const route = page_source_path;
+        page_source_path = null;
+        var resolved = Resolved{ .body = null, .status = .found, .redirect = location, .page_path = route };
+        if (usage) |collector| {
+            resolved.layouts = try layoutPathsAlloc(allocator, layouts);
+            resolved.components = try collector.components.toOwnedSlice(allocator);
+        }
+        return resolved;
     }
 
     diagnostic.setFile("src/index.html");
@@ -643,8 +700,34 @@ pub fn resolve(io: std.Io, allocator: std.mem.Allocator, request_target: []const
     } orelse return null;
     defer allocator.free(index);
 
-    const body = try template.composeDocumentWithLayoutsAlloc(io, allocator, index, layouts, with_norsa_state);
-    return .{ .body = body, .status = status };
+    const body = try template.composeDocumentWithLayoutsUsageAlloc(io, allocator, index, layouts, with_norsa_state, usage);
+    // Ownership of the source path moves to the caller, which frees it after
+    // the response is written.
+    const route = page_source_path;
+    page_source_path = null;
+    var resolved = Resolved{ .body = body, .status = status, .page_path = route };
+    if (usage) |collector| {
+        resolved.layouts = try layoutPathsAlloc(allocator, layouts);
+        resolved.components = try collector.components.toOwnedSlice(allocator);
+    }
+    return resolved;
+}
+
+/// Copies the layout chain into caller-owned paths for the development
+/// toolbar. Empty when the project has no layout, so no allocation is made.
+fn layoutPathsAlloc(allocator: std.mem.Allocator, layouts: []const template.Source) ![][]u8 {
+    if (layouts.len == 0) return &.{};
+    const paths = try allocator.alloc([]u8, layouts.len);
+    var filled: usize = 0;
+    errdefer {
+        for (paths[0..filled]) |path| allocator.free(path);
+        allocator.free(paths);
+    }
+    for (layouts, 0..) |layout, index| {
+        paths[index] = try allocator.dupe(u8, layout.path);
+        filled = index + 1;
+    }
+    return paths;
 }
 
 /// The target a page or layout redirects to at render time, or null.
@@ -741,6 +824,7 @@ pub fn fingerprint(
     const resolved_page = resolved orelse return null;
     defer if (resolved_page.body) |body| allocator.free(body);
     defer if (resolved_page.redirect) |location| allocator.free(location);
+    defer if (resolved_page.page_path) |path| allocator.free(path);
     // A redirect has no document of its own: hashing the target keeps the poll
     // stable while the page redirects and flips once the target changes.
     const body = resolved_page.body orelse resolved_page.redirect.?;
@@ -894,12 +978,12 @@ test "page paths map root and nested routes" {
 
 test "dynamic slug routes retain nested path and parameter" {
     const allocator = std.testing.allocator;
-    const dynamic = (try dynamicRouteAlloc(allocator, "/products/pen?from=home")) orelse return error.TestUnexpectedResult;
+    const dynamic = (try dynamicRouteAlloc(std.testing.io, allocator, "/products/pen?from=home")) orelse return error.TestUnexpectedResult;
     defer allocator.free(dynamic.page_path);
     try std.testing.expectEqualStrings("src/pages/products/[slug]/page.nsn", dynamic.page_path);
     try std.testing.expectEqualStrings("pen", dynamic.slug);
-    try std.testing.expect((try dynamicRouteAlloc(allocator, "/")) == null);
-    try std.testing.expect((try dynamicRouteAlloc(allocator, "/%2f")) == null);
+    try std.testing.expect((try dynamicRouteAlloc(std.testing.io, allocator, "/")) == null);
+    try std.testing.expect((try dynamicRouteAlloc(std.testing.io, allocator, "/%2f")) == null);
 }
 
 test "slug outlet is replaced with the route parameter" {

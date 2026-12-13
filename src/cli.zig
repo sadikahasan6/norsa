@@ -9,6 +9,7 @@ const build_target = @import("builtin");
 const Io = std.Io;
 const build_options = @import("build_options");
 const router = @import("router.zig");
+const template = @import("template.zig");
 const styles = @import("styles.zig");
 const production = @import("production.zig");
 const diagnostic = @import("diagnostic.zig");
@@ -2871,12 +2872,20 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         }
     }
 
-    const resolved = router.resolve(io, allocator, target, post_body, auth_token) catch |err| {
+    const render_started = std.Io.Timestamp.now(io, .awake);
+    // The development toolbar lists the files this render touched; the plain
+    // resolver skips the bookkeeping for every other response path.
+    var usage: template.Usage = .{};
+    defer usage.deinit(allocator);
+    const resolved = router.resolveDebug(io, allocator, target, post_body, auth_token, &usage) catch |err| {
         return respondRenderFailure(io, request, err);
     };
+    const render_elapsed = std.Io.Timestamp.durationTo(render_started, std.Io.Timestamp.now(io, .awake));
+    const render_ms: u64 = @intCast(@divTrunc(render_elapsed.nanoseconds, std.time.ns_per_ms));
     if (resolved) |resolved_page| {
         defer if (resolved_page.body) |body| allocator.free(body);
         defer if (resolved_page.redirect) |location| allocator.free(location);
+        defer router.freeDebugAlloc(allocator, resolved_page);
         diagnostic.recovered();
         // A top-level `redirect(…)`/`goto(…)` in the page script is answered
         // here: a 302 before the document is sent, so the browser never paints
@@ -2895,7 +2904,23 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         // The same hash `fingerprint` reports for this path, so the tag in the
         // head and the endpoint agree about what is being displayed.
         const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
-        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
+        const routes = collectRoutesAlloc(io, allocator) catch &.{};
+        defer freeRoutesAlloc(allocator, routes);
+        const debug_info = try debugInfoAlloc(
+            allocator,
+            @tagName(request.head.method),
+            target,
+            @intCast(@backingInt(resolved_page.status)),
+            resolved_page.page_path,
+            resolved_page.layouts,
+            resolved_page.components,
+            routes,
+            render_ms,
+            body.len,
+            false,
+        );
+        defer allocator.free(debug_info);
+        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash, debug_info);
         defer allocator.free(response_body);
         // Issue the CSRF double-submit cookie so the browser has a token to
         // echo back on POSTs (auth, query, form actions).
@@ -2934,7 +2959,25 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
     const body = try diagnostic.errorPageAlloc(io, allocator, report);
     defer allocator.free(body);
     const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
-    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash);
+    // Even a failed render lists every route, so the bar on the error page
+    // still shows the whole project.
+    const routes = collectRoutesAlloc(io, allocator) catch &.{};
+    defer freeRoutesAlloc(allocator, routes);
+    const debug_info = try debugInfoAlloc(
+        allocator,
+        @tagName(request.head.method),
+        request.head.target,
+        @intCast(@backingInt(std.http.Status.internal_server_error)),
+        null,
+        &.{},
+        &.{},
+        routes,
+        0,
+        body.len,
+        true,
+    );
+    defer allocator.free(debug_info);
+    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash, debug_info);
     defer allocator.free(response_body);
     const csrf_token = try auth.generateCsrfToken(io, allocator);
     defer allocator.free(csrf_token);
@@ -3322,24 +3365,805 @@ const hot_reload_client =
     \\</script>
 ;
 
+const debug_bar_client =
+    \\<script data-norsa-runtime="debug">
+    \\(() => {
+    \\if (window.__norsaDevBar) return;
+    \\window.__norsaDevBar = true;
+    \\const serverInfo = () => window.__norsaDebug || {};
+    \\const dbInfo = () => window.__norsaDb || null;
+    \\// Counters and open state live in sessionStorage: they survive client-side
+    \\// navigation and a reload in the same tab, while the server fields come
+    \\// from the document currently on screen.
+    \\const defaults = {
+    \\  open: false, tab: 'request', requests: 0, polls: 0, queries: 0,
+    \\  reloads: 0, renders: 0, navs: 0, lastReload: null, lastRender: null,
+    \\  lastNav: null, logs: [], lastQuery: null
+    \\};
+    \\const saved = (() => {
+    \\  try {
+    \\    const parsed = JSON.parse(sessionStorage.getItem('__norsaDevBar') || 'null');
+    \\    if (parsed && typeof parsed === 'object') return parsed;
+    \\  } catch (e) {}
+    \\  return {};
+    \\})();
+    \\const state = Object.assign({}, defaults, saved);
+    \\if (!Array.isArray(state.logs)) state.logs = [];
+    \\const save = () => { try { sessionStorage.setItem('__norsaDevBar', JSON.stringify(state)); } catch (e) {} };
+    \\const fmtMs = (value) => {
+    \\  const n = Number(value);
+    \\  if (!isFinite(n) || n < 0) return '—';
+    \\  return (n < 10 ? n.toFixed(1) : Math.round(n)) + ' ms';
+    \\};
+    \\const fmtBytes = (value) => {
+    \\  const n = Number(value);
+    \\  if (!isFinite(n) || n < 0) return '—';
+    \\  if (n < 1024) return n + ' B';
+    \\  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    \\  return (n / 1048576).toFixed(2) + ' MB';
+    \\};
+    \\const ago = (time) => {
+    \\  if (!time) return 'never';
+    \\  const seconds = Math.max(0, Math.round((Date.now() - time) / 1000));
+    \\  if (seconds < 60) return seconds + 's ago';
+    \\  if (seconds < 3600) return Math.round(seconds / 60) + 'm ago';
+    \\  return Math.round(seconds / 3600) + 'h ago';
+    \\};
+    \\const timeOf = (time) => {
+    \\  try { return new Date(time).toLocaleTimeString(); } catch (e) { return '—'; }
+    \\};
+    \\const statusLabel = (code) => {
+    \\  if (code >= 500) return 'Server Error';
+    \\  if (code === 404) return 'Not Found';
+    \\  if (code >= 400) return 'Client Error';
+    \\  if (code >= 300) return 'Redirect';
+    \\  if (code >= 200) return 'OK';
+    \\  return '';
+    \\};
+    \\const toneOf = (code) => code >= 500 ? 'bad' : code >= 400 ? 'warn' : code >= 300 ? 'info' : 'ok';
+    \\const host = document.createElement('div');
+    \\host.id = 'norsa-devbar';
+    \\host.setAttribute('data-norsa-runtime', 'debug');
+    \\host.innerHTML =
+    \\  '<style>' +
+    \\  '#norsa-devbar{position:fixed;right:0;bottom:0;z-index:2147483646;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;color:#e6e8ee;text-align:left}' +
+    \\  '#norsa-devbar *{box-sizing:border-box}' +
+    \\  '#nd-btn{position:fixed;right:16px;bottom:16px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:50%;border:1px solid #2a2f3a;background:radial-gradient(circle at 35% 30%,#223026,#161a21 70%);cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.45);transition:transform .15s ease,border-color .15s ease}' +
+    \\  '#nd-btn:hover{transform:translateY(-1px);border-color:#4b5563}' +
+    \\  '#nd-btn img{width:19px;height:19px;display:block;pointer-events:none}' +
+    \\  '.nd-fallback{display:none;font-size:15px;line-height:1}' +
+    \\  '.nd-dot{position:absolute;right:0;top:0;width:9px;height:9px;border-radius:50%;border:2px solid #161a21;background:#64748b}' +
+    \\  '.nd-dot.nd-ok{background:#22c55e}.nd-dot.nd-info{background:#38bdf8}.nd-dot.nd-warn{background:#f59e0b}.nd-dot.nd-bad{background:#ef4444}' +
+    \\  '#nd-bar{position:fixed;left:0;right:0;bottom:0;width:100%;max-height:min(56vh,480px);display:flex;flex-direction:column;background:#161a21;border-top:1px solid #2a2f3a;box-shadow:0 -18px 50px rgba(0,0,0,.45);transform:translateY(100%);opacity:0;visibility:hidden;transition:transform .18s ease,opacity .18s ease,visibility .18s;overflow:hidden}' +
+    \\  '#nd-bar.nd-open{transform:none;opacity:1;visibility:visible}' +
+    \\  '#nd-bar-top{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 14px;background:#12151b;border-bottom:1px solid #232833;white-space:nowrap;flex:0 0 auto}' +
+    \\  '#nd-logo{width:19px;height:19px;display:block;flex:0 0 auto}' +
+    \\  '#nd-name{font-weight:650;letter-spacing:.01em}' +
+    \\  '#nd-version{color:#8b93a3;font:11px/1 ui-monospace,Menlo,monospace;padding:3px 6px;border:1px solid #2a2f3a;border-radius:999px}' +
+    \\  '#nd-status{font:600 11px/1.4 ui-monospace,Menlo,monospace;padding:3px 7px;border-radius:999px;background:#1e2430;color:#9aa3b2}' +
+    \\  '#nd-status.nd-ok{color:#86efac;background:rgba(34,197,94,.12)}#nd-status.nd-info{color:#7dd3fc;background:rgba(56,189,248,.12)}#nd-status.nd-warn{color:#fcd34d;background:rgba(245,158,11,.12)}#nd-status.nd-bad{color:#fca5a5;background:rgba(239,68,68,.12)}' +
+    \\  '#nd-tabs{display:flex;align-items:stretch;gap:2px;margin-left:6px;overflow-x:auto;flex:1 1 auto;min-width:0;scrollbar-width:none}' +
+    \\  '#nd-tabs::-webkit-scrollbar{display:none}' +
+    \\  '.nd-tab{display:inline-flex;align-items:center;gap:6px;background:none;border:0;border-bottom:2px solid transparent;color:#8b93a3;font:12px/1 ui-sans-serif,system-ui,sans-serif;padding:10px 9px 8px;cursor:pointer;white-space:nowrap}' +
+    \\  '.nd-tab svg{width:14px;height:14px;flex:0 0 auto}' +
+    \\  '.nd-tab:hover{color:#dbe1ea;background:rgba(255,255,255,.04)}' +
+    \\  '.nd-tab.nd-active{color:#fff;border-bottom-color:#34d399;background:rgba(52,211,153,.08)}' +
+    \\  '#nd-reset{margin-left:8px;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;background:none;border:1px solid transparent;border-radius:6px;color:#7d8494;cursor:pointer;flex:0 0 auto}' +
+    \\  '#nd-reset:hover{color:#fff;border-color:#2f3644;background:#1b2130}' +
+    \\  '#nd-reset svg{width:14px;height:14px}' +
+    \\  '#nd-close{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;background:none;border:1px solid transparent;border-radius:6px;color:#7d8494;font-size:20px;line-height:1;cursor:pointer;flex:0 0 auto}' +
+    \\  '#nd-close:hover{color:#fff;border-color:#2f3644;background:#1b2130}' +
+    \\  '#nd-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px;align-content:start;width:100%;max-width:1100px;margin:0 auto;padding:14px 16px 18px;overflow:auto;flex:1;min-height:0}' +
+    \\  '@media (max-width:760px){#nd-body{grid-template-columns:1fr}}' +
+    \\  '.nd-sec{grid-column:1/-1;margin:2px 0 7px;color:#8b93a3;font:600 10px/1.2 ui-monospace,Menlo,monospace;letter-spacing:.14em;text-transform:uppercase}' +
+    \\  '.nd-sec:not(:first-child){margin-top:14px}' +
+    \\  '.nd-row{display:flex;align-items:baseline;gap:12px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.035)}' +
+    \\  '.nd-k{color:#8b93a3;flex:0 0 122px}' +
+    \\  '.nd-v{flex:1;text-align:right;word-break:break-word}' +
+    \\  '.nd-mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}' +
+    \\  '.nd-v.nd-ok{color:#86efac}.nd-v.nd-info{color:#7dd3fc}.nd-v.nd-warn{color:#fcd34d}.nd-v.nd-bad{color:#fca5a5}' +
+    \\  '.nd-note{grid-column:1/-1;margin:8px 0;padding:8px 10px;border-radius:8px;background:#1b2130;color:#a8b1c2;font-size:12px;white-space:pre-wrap;word-break:break-word}' +
+    \\  '.nd-code{grid-column:1/-1;margin:8px 0 0;padding:9px 10px;border-radius:8px;background:#0e1117;border:1px solid #232833;color:#e6e8ee;font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}' +
+    \\  '.nd-actions{grid-column:1/-1;display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}' +
+    \\  '.nd-action{background:#1e2430;border:1px solid #2f3644;color:#dbe1ea;font:12px/1 ui-sans-serif,system-ui,sans-serif;border-radius:7px;padding:7px 10px;cursor:pointer}' +
+    \\  '.nd-action:hover{border-color:#4b5563;color:#fff}' +
+    \\  '.nd-log{grid-column:1/-1;display:flex;gap:8px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.035);font-size:12px;align-items:flex-start}' +
+    \\  '.nd-log-time{flex:0 0 72px;color:#6b7280;font-family:ui-monospace,Menlo,monospace;font-size:11px}' +
+    \\  '.nd-log-text{flex:1;white-space:pre-wrap;word-break:break-word}' +
+    \\  '.nd-log.nd-warn .nd-log-text{color:#fcd34d}.nd-log.nd-bad .nd-log-text{color:#fca5a5}' +
+    \\  '.nd-tab:focus-visible{outline:1px solid #34d399;outline-offset:-2px;border-radius:4px}' +
+    \\  '#nd-reset:focus-visible,#nd-close:focus-visible{outline:1px solid #34d399;outline-offset:0}' +
+    \\  '.nd-files{grid-column:1/-1;margin:2px 0 4px}' +
+    \\  '.nd-file{display:flex;align-items:baseline;gap:10px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.035)}' +
+    \\  '.nd-tag{flex:0 0 auto;color:#86efac;background:rgba(52,211,153,.1);border:1px solid rgba(52,211,153,.25);border-radius:5px;padding:2px 6px;font:600 10px/1.3 ui-monospace,Menlo,monospace;letter-spacing:.03em;text-transform:uppercase}' +
+    \\  '.nd-tag.nd-page{color:#7dd3fc;background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.25)}' +
+    \\  '.nd-tag.nd-count{color:#fcd34d;background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.25)}' +
+    \\  '.nd-path{flex:1;text-align:right;color:#dbe1ea;font:12px/1.45 ui-monospace,Menlo,monospace;word-break:break-word}' +
+    \\  '.nd-filter{grid-column:1/-1;width:100%;margin:2px 0 8px;background:#0e1117;border:1px solid #232833;border-radius:7px;color:#e6e8ee;font:12px/1.4 ui-sans-serif,system-ui,sans-serif;padding:7px 10px}' +
+    \\  '.nd-filter:focus{outline:1px solid #34d399;border-color:#34d399}' +
+    \\  '.nd-routes{grid-column:1/-1;margin:2px 0 4px}' +
+    \\  '.nd-route{display:flex;align-items:baseline;gap:10px;padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.035);border-radius:6px;text-decoration:none}' +
+    \\  '.nd-route:hover{background:rgba(255,255,255,.04)}' +
+    \\  '.nd-route-url{color:#7dd3fc;font:12px/1.45 ui-monospace,Menlo,monospace;word-break:break-word}' +
+    \\  '.nd-route:hover .nd-route-url{color:#bae6fd;text-decoration:underline}' +
+    \\  '.nd-route-file{flex:1;text-align:right;color:#6b7280;font:11px/1.45 ui-monospace,Menlo,monospace;word-break:break-word}' +
+    \\  '.nd-route.nd-current{background:rgba(52,211,153,.07)}' +
+    \\  '.nd-route.nd-current .nd-route-url{color:#86efac}' +
+    \\  '@media (max-width:860px){.nd-tab span{display:none}.nd-tab{padding:10px 8px}#nd-name{display:none}}' +
+    \\  '</style>' +
+    \\  '<button id="nd-btn" type="button" aria-label="Norsa dev tools" aria-expanded="false" title="Norsa dev tools (Ctrl+Shift+D)"><img data-norsa-logo src="/favicon.svg" alt="Norsa"><span class="nd-fallback">🌿</span><span class="nd-dot" id="nd-dot"></span></button>' +
+    \\  '<section id="nd-bar" aria-label="Norsa development toolbar" aria-hidden="true">' +
+    \\  '<div id="nd-bar-top">' +
+    \\  '<img data-norsa-logo id="nd-logo" src="/favicon.svg" alt=""><span class="nd-fallback" id="nd-logo-fallback">🌿</span>' +
+    \\  '<span id="nd-name">Norsa</span><span id="nd-version">dev</span><span id="nd-status">—</span>' +
+    \\  '<nav id="nd-tabs">' +
+    \\  '<button class="nd-tab" data-tab="request"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M8 8h8M8 12h8M8 16h5"></path></svg><span>Request</span></button>' +
+    \\  '<button class="nd-tab" data-tab="timers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg><span>Timers</span></button>' +
+    \\  '<button class="nd-tab" data-tab="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="5" r="2"></circle><path d="M8 19h6a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7"></path></svg><span>Routes</span></button>' +
+    \\  '<button class="nd-tab" data-tab="components"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"></path><path d="M4 7.5 12 12l8-4.5M12 12v9"></path></svg><span>Components</span></button>' +
+    \\  '<button class="nd-tab" data-tab="database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg><span>Database</span></button>' +
+    \\  '<button class="nd-tab" data-tab="hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 4v5h-5"></path></svg><span>Hot reload</span></button>' +
+    \\  '<button class="nd-tab" data-tab="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m7 9 3 3-3 3M13 15h4"></path></svg><span>Logs</span></button>' +
+    \\  '</nav>' +
+    \\  '<button id="nd-reset" type="button" title="Reset counters" aria-label="Reset counters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg></button>' +
+    \\  '<button id="nd-close" type="button" aria-label="Close">×</button>' +
+    \\  '</div>' +
+    \\  '<div id="nd-body"></div>' +
+    \\  '</section>';
+    \\document.documentElement.appendChild(host);
+    \\const btn = host.querySelector('#nd-btn');
+    \\const panel = host.querySelector('#nd-bar');
+    \\const dot = host.querySelector('#nd-dot');
+    \\const versionEl = host.querySelector('#nd-version');
+    \\const statusEl = host.querySelector('#nd-status');
+    \\const bodyEl = host.querySelector('#nd-body');
+    \\// The Norsa mark is a plain image: when a project has no favicon the
+    \\// inline leaf stands in rather than leaving a broken image in the bar.
+    \\for (const img of host.querySelectorAll('img[data-norsa-logo]')) {
+    \\  img.addEventListener('error', () => {
+    \\    img.style.display = 'none';
+    \\    const fallback = img.parentElement && img.parentElement.querySelector('.nd-fallback');
+    \\    if (fallback) fallback.style.display = 'inline-block';
+    \\  });
+    \\}
+    \\// ── helpers to build rows without ever parsing page data as markup ──
+    \\const el = (tag, cls, text) => {
+    \\  const node = document.createElement(tag);
+    \\  if (cls) node.className = cls;
+    \\  if (text !== undefined && text !== null) node.textContent = String(text);
+    \\  return node;
+    \\};
+    \\const row = (label, value, tone, mono, live) => {
+    \\  const line = el('div', 'nd-row');
+    \\  line.appendChild(el('span', 'nd-k', label));
+    \\  const shown = value === undefined || value === null || value === '' ? '—' : String(value);
+    \\  const cell = el('span', 'nd-v' + (mono ? ' nd-mono' : '') + (tone ? ' nd-' + tone : ''), shown);
+    \\  if (live) {
+    \\    cell.setAttribute('data-live', live.key || '');
+    \\    if (live.kind) cell.setAttribute('data-live-kind', live.kind);
+    \\  }
+    \\  line.appendChild(cell);
+    \\  return line;
+    \\};
+    \\const section = (text) => el('div', 'nd-sec', text);
+    \\const note = (text) => el('div', 'nd-note', text);
+    \\// A source file row: `tag` names its role (page, layout, a use count),
+    \\// `path` is shown mono so it can be copied or read at a glance.
+    \\const fileItem = (path, tag, tone) => {
+    \\  const line = el('div', 'nd-file');
+    \\  line.appendChild(el('span', 'nd-tag' + (tone ? ' nd-' + tone : ''), tag));
+    \\  line.appendChild(el('span', 'nd-path', path));
+    \\  return line;
+    \\};
+    \\// ── counters taken from the browser ────────────────────────────────
+    \\const countNavigations = () => {
+    \\  if (window.__norsaNavCountWrapped || !window.history) return;
+    \\  window.__norsaNavCountWrapped = true;
+    \\  for (const name of ['pushState', 'replaceState']) {
+    \\    const original = history[name];
+    \\    if (typeof original !== 'function') continue;
+    \\    history[name] = function () {
+    \\      const result = original.apply(this, arguments);
+    \\      if (name === 'pushState') { state.navs += 1; state.lastNav = Date.now(); save(); }
+    \\      return result;
+    \\    };
+    \\  }
+    \\};
+    \\const wrapReload = () => {
+    \\  if (window.__norsaReloadWrapped) return;
+    \\  try {
+    \\    window.__norsaReloadWrapped = true;
+    \\    const original = location.reload.bind(location);
+    \\    location.reload = function () {
+    \\      state.reloads += 1;
+    \\      state.lastReload = Date.now();
+    \\      save();
+    \\      return original();
+    \\    };
+    \\  } catch (e) {}
+    \\};
+    \\const wrapRefresh = () => {
+    \\  if (window.Norsa && typeof window.Norsa.refresh === 'function' && !window.Norsa.__norsaDevWrapped) {
+    \\    window.Norsa.__norsaDevWrapped = true;
+    \\    const original = window.Norsa.refresh;
+    \\    window.Norsa.refresh = function () {
+    \\      state.renders += 1;
+    \\      state.lastRender = Date.now();
+    \\      save();
+    \\      return original.apply(this, arguments);
+    \\    };
+    \\  }
+    \\};
+    \\// The hot reload poll and every page fetch pass through here, so the
+    \\// toolbar can report traffic without asking the server.
+    \\const wrapFetch = () => {
+    \\  if (window.__norsaFetchWrapped || typeof window.fetch !== 'function') return;
+    \\  window.__norsaFetchWrapped = true;
+    \\  const original = window.fetch;
+    \\  window.fetch = function () {
+    \\    let url = '';
+    \\    try { url = typeof arguments[0] === 'string' ? arguments[0] : (arguments[0] && arguments[0].url) || ''; } catch (e) {}
+    \\    state.requests += 1;
+    \\    if (url.indexOf('__norsa_reload') >= 0) state.polls += 1;
+    \\    if (state.requests % 20 === 0) save();
+    \\    return original.apply(this, arguments);
+    \\  };
+    \\};
+    \\// query(sql, params) uses a synchronous XMLHttpRequest, so that is where
+    \\// database traffic is visible. Only calls to /_norsa/query are recorded;
+    \\// everything else passes through untouched.
+    \\const wrapXhr = () => {
+    \\  if (window.__norsaXhrWrapped || typeof XMLHttpRequest === 'undefined') return;
+    \\  window.__norsaXhrWrapped = true;
+    \\  const open = XMLHttpRequest.prototype.open;
+    \\  const send = XMLHttpRequest.prototype.send;
+    \\  XMLHttpRequest.prototype.open = function (method, url) {
+    \\    try { this.__norsaUrl = String(url); } catch (e) {}
+    \\    return open.apply(this, arguments);
+    \\  };
+    \\  XMLHttpRequest.prototype.send = function (payload) {
+    \\    const isQuery = (this.__norsaUrl || '').indexOf('/_norsa/query') >= 0;
+    \\    if (!isQuery) return send.apply(this, arguments);
+    \\    const started = performance.now();
+    \\    let sql = '';
+    \\    try { sql = (JSON.parse(String(payload)) || {}).sql || ''; } catch (e) {}
+    \\    const record = (status) => {
+    \\      state.queries += 1;
+    \\      state.lastQuery = { sql: String(sql), ms: Math.round((performance.now() - started) * 10) / 10, status: status, at: Date.now() };
+    \\      save();
+    \\      if (state.open && state.tab === 'database') renderBody();
+    \\    };
+    \\    try {
+    \\      const result = send.apply(this, arguments);
+    \\      record(this.status);
+    \\      return result;
+    \\    } catch (err) {
+    \\      record(0);
+    \\      throw err;
+    \\    }
+    \\  };
+    \\};
+    \\// ── tab content ────────────────────────────────────────────────────
+    \\const navTiming = () => {
+    \\  try {
+    \\    const entry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    \\    if (entry) return entry;
+    \\  } catch (e) {}
+    \\  const legacy = performance.timing;
+    \\  if (!legacy) return null;
+    \\  return {
+    \\    startTime: 0,
+    \\    responseStart: legacy.responseStart - legacy.navigationStart,
+    \\    domContentLoadedEventEnd: legacy.domContentLoadedEventEnd - legacy.navigationStart,
+    \\    loadEventEnd: legacy.loadEventEnd - legacy.navigationStart,
+    \\    transferSize: undefined,
+    \\    type: 'navigate'
+    \\  };
+    \\};
+    \\const renderRequest = (info) => {
+    \\  const frag = document.createDocumentFragment();
+    \\  const code = Number(info.status) || 0;
+    \\  frag.appendChild(section('Request'));
+    \\  frag.appendChild(row('Method', info.method));
+    \\  frag.appendChild(row('Path', info.path || (location.pathname + location.search), null, true));
+    \\  frag.appendChild(row('Status', code ? code + ' ' + statusLabel(code) : '—', code ? toneOf(code) : null));
+    \\  frag.appendChild(row('Route', info.route || '(no page file)', null, true));
+    \\  frag.appendChild(section('Render'));
+    \\  frag.appendChild(row('Server render', fmtMs(info.renderMs)));
+    \\  frag.appendChild(row('Response size', fmtBytes(info.bytes)));
+    \\  frag.appendChild(row('Requests', state.requests, null, null, { key: 'requests' }));
+    \\  frag.appendChild(row('Navigations', state.navs, null, null, { key: 'navs' }));
+    \\  frag.appendChild(section('Environment'));
+    \\  frag.appendChild(row('Norsa', info.version || '—'));
+    \\  frag.appendChild(row('Mode', info.mode || 'development'));
+    \\  frag.appendChild(row('Server', location.host, null, true));
+    \\  if (info.failed) frag.appendChild(note('This document is the error page: the last render failed.'));
+    \\  return frag;
+    \\};
+    \\// ── routes and components the render actually read ─────────────────
+    \\const routeFiles = (info) => {
+    \\  const layouts = Array.isArray(info.layouts) ? info.layouts : [];
+    \\  const page = info.route ? String(info.route) : '';
+    \\  return { page, layouts };
+    \\};
+    \\const renderRoutes = (info) => {
+    \\  const frag = document.createDocumentFragment();
+    \\  const files = routeFiles(info);
+    \\  const components = Array.isArray(info.components) ? info.components : [];
+    \\  const routes = Array.isArray(info.routes) ? info.routes : [];
+    \\  const code = Number(info.status) || 0;
+    \\  frag.appendChild(section('Matched route'));
+    \\  frag.appendChild(row('Path', info.path || (location.pathname + location.search), null, true));
+    \\  frag.appendChild(row('Status', code ? code + ' ' + statusLabel(code) : '—', code ? toneOf(code) : null));
+    \\  frag.appendChild(row('Page', files.page || '(no page file)', null, true));
+    \\  frag.appendChild(row('Layouts', files.layouts.length));
+    \\  frag.appendChild(row('Components', components.length));
+    \\  frag.appendChild(section('Files used'));
+    \\  if (!files.page && files.layouts.length === 0) {
+    \\    frag.appendChild(note('No page or layout file answered this route.'));
+    \\  } else {
+    \\    const list = el('div', 'nd-files');
+    \\    if (files.page) list.appendChild(fileItem(files.page, 'page', 'page'));
+    \\    files.layouts.forEach((path, index) => {
+    \\      list.appendChild(fileItem(path, index === 0 ? 'layout' : 'layout ' + (index + 1)));
+    \\    });
+    \\    frag.appendChild(list);
+    \\  }
+    \\  if (info.failed) frag.appendChild(note('The matched page threw, so this document is the error page.'));
+    \\  // Every page in the project, at the bottom of the tab: the server walks
+    \\  // src/pages per request, so a page added while the tab is open shows up
+    \\  // on the next navigation. Rows are real anchors, so clicking one goes
+    \\  // through the normal client-side navigation.
+    \\  frag.appendChild(section('All available routes (' + routes.length + ')'));
+    \\  if (routes.length === 0) {
+    \\    frag.appendChild(note('No page.nsn files found under src/pages.'));
+    \\  } else {
+    \\    const filter = el('input', 'nd-filter');
+    \\    filter.type = 'text';
+    \\    filter.placeholder = 'Filter routes…';
+    \\    filter.setAttribute('aria-label', 'Filter routes');
+    \\    const list = el('div', 'nd-routes');
+    \\    const here = location.pathname.replace(/\/+$/, '') || '/';
+    \\    for (const route of routes) {
+    \\      const url = String(route.url || '/');
+    \\      const isCurrent = route.file === info.route || url === here;
+    \\      const line = el('a', 'nd-route' + (isCurrent ? ' nd-current' : ''));
+    \\      line.href = url;
+    \\      line.dataset.search = (url + ' ' + (route.file || '')).toLowerCase();
+    \\      line.appendChild(el('span', 'nd-route-url', url));
+    \\      if (route.dynamic) line.appendChild(el('span', 'nd-tag nd-count', 'dynamic'));
+    \\      if (route.protected) line.appendChild(el('span', 'nd-tag', 'auth'));
+    \\      if (isCurrent) line.appendChild(el('span', 'nd-tag nd-page', 'current'));
+    \\      line.appendChild(el('span', 'nd-route-file', route.file || ''));
+    \\      list.appendChild(line);
+    \\    }
+    \\    filter.addEventListener('input', () => {
+    \\      const needle = filter.value.trim().toLowerCase();
+    \\      for (const line of list.children) {
+    \\        line.style.display = !needle || (line.dataset.search || '').indexOf(needle) >= 0 ? '' : 'none';
+    \\      }
+    \\    });
+    \\    frag.appendChild(filter);
+    \\    frag.appendChild(list);
+    \\  }
+    \\  return frag;
+    \\};
+    \\const renderComponents = (info) => {
+    \\  const frag = document.createDocumentFragment();
+    \\  const components = Array.isArray(info.components) ? info.components : [];
+    \\  let expansions = 0;
+    \\  for (const component of components) expansions += Number(component.count) || 1;
+    \\  frag.appendChild(section('Components used'));
+    \\  frag.appendChild(row('Files', components.length));
+    \\  frag.appendChild(row('Expansions', expansions));
+    \\  frag.appendChild(section('Expanded by the page and its layouts'));
+    \\  if (components.length === 0) {
+    \\    frag.appendChild(note('This page uses no components.'));
+    \\    return frag;
+    \\  }
+    \\  const list = el('div', 'nd-files');
+    \\  for (const component of components) {
+    \\    const count = Number(component.count) || 1;
+    \\    list.appendChild(fileItem(component.path, count > 1 ? '×' + count : 'used', count > 1 ? 'count' : ''));
+    \\  }
+    \\  frag.appendChild(list);
+    \\  return frag;
+    \\};
+    \\const renderTimers = (info) => {
+    \\  const frag = document.createDocumentFragment();
+    \\  frag.appendChild(section('Server'));
+    \\  frag.appendChild(row('Render', fmtMs(info.renderMs)));
+    \\  frag.appendChild(section('Browser'));
+    \\  const timing = navTiming();
+    \\  if (timing) {
+    \\    frag.appendChild(row('Time to first byte', fmtMs(timing.responseStart - timing.startTime)));
+    \\    frag.appendChild(row('DOM content loaded', fmtMs(timing.domContentLoadedEventEnd - timing.startTime)));
+    \\    frag.appendChild(row('Load event', fmtMs(timing.loadEventEnd - timing.startTime)));
+    \\    if (timing.transferSize) frag.appendChild(row('Transfer size', fmtBytes(timing.transferSize)));
+    \\    frag.appendChild(row('Navigation type', timing.type || '—'));
+    \\  } else {
+    \\    frag.appendChild(note('Navigation Timing is not available in this browser.'));
+    \\  }
+    \\  frag.appendChild(section('Session'));
+    \\  frag.appendChild(row('Uptime', Math.round(performance.now() / 1000) + ' s', null, null, { kind: 'uptime' }));
+    \\  const memory = performance.memory;
+    \\  if (memory) {
+    \\    frag.appendChild(row('JS heap used', fmtBytes(memory.usedJSHeapSize)));
+    \\    frag.appendChild(row('JS heap total', fmtBytes(memory.totalJSHeapSize)));
+    \\  }
+    \\  return frag;
+    \\};
+    \\const renderDatabase = () => {
+    \\  const frag = document.createDocumentFragment();
+    \\  const database = dbInfo();
+    \\  frag.appendChild(section('Connection'));
+    \\  if (database) {
+    \\    frag.appendChild(row('Status', database.ok ? 'Connected' : 'Error', database.ok ? 'ok' : 'bad'));
+    \\    if (database.ok) frag.appendChild(note(String(database.info || 'Database connected.')));
+    \\    else frag.appendChild(note(String(database.error || 'Connection failed.')));
+    \\  } else {
+    \\    frag.appendChild(row('Status', 'Not configured', 'info'));
+    \\    frag.appendChild(note('Add DB_* settings to .env to enable query(sql, params).'));
+    \\  }
+    \\  frag.appendChild(section('Queries'));
+    \\  frag.appendChild(row('Executed', state.queries, null, null, { key: 'queries' }));
+    \\  if (state.lastQuery) {
+    \\    const last = state.lastQuery;
+    \\    frag.appendChild(row('Last status', last.status, last.status >= 400 ? 'warn' : 'ok'));
+    \\    frag.appendChild(row('Last duration', fmtMs(last.ms)));
+    \\    frag.appendChild(section('Last statement'));
+    \\    frag.appendChild(el('pre', 'nd-code', last.sql || '(empty)'));
+    \\  } else {
+    \\    frag.appendChild(note('No query(sql, params) call has run in this tab yet.'));
+    \\  }
+    \\  return frag;
+    \\};
+    \\const action = (label, run) => {
+    \\  const button = el('button', 'nd-action', label);
+    \\  button.type = 'button';
+    \\  button.addEventListener('click', run);
+    \\  return button;
+    \\};
+    \\const renderHot = () => {
+    \\  const frag = document.createDocumentFragment();
+    \\  frag.appendChild(section('Watcher'));
+    \\  frag.appendChild(row('State', 'active', 'ok'));
+    \\  frag.appendChild(row('Poll interval', '300 ms'));
+    \\  frag.appendChild(row('Polls', state.polls, null, null, { key: 'polls' }));
+    \\  frag.appendChild(section('Counters'));
+    \\  frag.appendChild(row('Reloads', state.reloads, null, null, { key: 'reloads' }));
+    \\  frag.appendChild(row('Last reload', ago(state.lastReload), null, null, { key: 'lastReload', kind: 'ago' }));
+    \\  frag.appendChild(row('Re-renders', state.renders, null, null, { key: 'renders' }));
+    \\  frag.appendChild(row('Last render', ago(state.lastRender), null, null, { key: 'lastRender', kind: 'ago' }));
+    \\  frag.appendChild(row('Navigations', state.navs, null, null, { key: 'navs' }));
+    \\  frag.appendChild(row('Last navigation', ago(state.lastNav), null, null, { key: 'lastNav', kind: 'ago' }));
+    \\  const actions = el('div', 'nd-actions');
+    \\  actions.appendChild(action('Re-render now', () => {
+    \\    if (window.Norsa && typeof window.Norsa.refresh === 'function') window.Norsa.refresh();
+    \\    else location.reload();
+    \\  }));
+    \\  actions.appendChild(action('Reload page', () => location.reload()));
+    \\  frag.appendChild(actions);
+    \\  return frag;
+    \\};
+    \\const renderLogs = () => {
+    \\  const frag = document.createDocumentFragment();
+    \\  frag.appendChild(section('Console'));
+    \\  if (!state.logs.length) frag.appendChild(note('No warnings or errors captured in this tab.'));
+    \\  for (let index = state.logs.length - 1; index >= 0; index -= 1) {
+    \\    const entry = state.logs[index] || {};
+    \\    const line = el('div', 'nd-log nd-' + (entry.level === 'warn' ? 'warn' : 'bad'));
+    \\    line.appendChild(el('span', 'nd-log-time', timeOf(entry.at)));
+    \\    line.appendChild(el('span', 'nd-log-text', entry.text || ''));
+    \\    frag.appendChild(line);
+    \\  }
+    \\  if (state.logs.length) {
+    \\    const actions = el('div', 'nd-actions');
+    \\    actions.appendChild(action('Clear log', () => { state.logs = []; save(); renderBody(); }));
+    \\    frag.appendChild(actions);
+    \\  }
+    \\  return frag;
+    \\};
+    \\const renderBody = () => {
+    \\  const info = serverInfo();
+    \\  const builders = { request: renderRequest, routes: renderRoutes, components: renderComponents, timers: renderTimers, database: renderDatabase, hot: renderHot, logs: renderLogs };
+    \\  const builder = builders[state.tab] || renderRequest;
+    \\  // Rebuilding a tab preserves the reader's place in the panel instead of
+    \\  // jumping back to the top.
+    \\  const scroll = bodyEl.scrollTop;
+    \\  bodyEl.replaceChildren(builder(info));
+    \\  bodyEl.scrollTop = scroll;
+    \\  for (const tab of host.querySelectorAll('.nd-tab')) {
+    \\    tab.classList.toggle('nd-active', tab.getAttribute('data-tab') === state.tab);
+    \\  }
+    \\};
+    \\const updateHeader = () => {
+    \\  const info = serverInfo();
+    \\  const code = Number(info.status) || 0;
+    \\  versionEl.textContent = 'v' + (info.version || 'dev');
+    \\  statusEl.textContent = code ? code + ' ' + statusLabel(code) : 'dev';
+    \\  statusEl.className = code ? toneOf(code) : '';
+    \\  dot.className = 'nd-dot' + (code ? ' nd-' + toneOf(code) : '');
+    \\};
+    \\const refreshLive = () => {
+    \\  for (const cell of bodyEl.querySelectorAll('[data-live]')) {
+    \\    const key = cell.getAttribute('data-live');
+    \\    const kind = cell.getAttribute('data-live-kind');
+    \\    if (kind === 'ago') cell.textContent = ago(state[key]);
+    \\    else if (kind === 'uptime') cell.textContent = Math.round(performance.now() / 1000) + ' s';
+    \\    else cell.textContent = state[key] === undefined || state[key] === null ? '0' : String(state[key]);
+    \\  }
+    \\};
+    \\let seenInfo = null;
+    \\const render = () => {
+    \\  wrapRefresh();
+    \\  updateHeader();
+    \\  // A navigation swaps `window.__norsaDebug`, and the routes/components
+    \\  // tabs describe exactly that request: rebuild when it changes. Otherwise
+    \\  // counters are patched in place, so buttons stay under the pointer.
+    \\  const current = window.__norsaDebug || null;
+    \\  if (state.open) {
+    \\    if (current !== seenInfo || bodyEl.childElementCount === 0) renderBody();
+    \\    else refreshLive();
+    \\  }
+    \\  seenInfo = current;
+    \\};
+    \\// ── wiring ─────────────────────────────────────────────────────────
+    \\const setOpen = (open, focus) => {
+    \\  state.open = !!open;
+    \\  // Focus must leave the bar before it is hidden from assistive tech.
+    \\  const inside = panel.contains(document.activeElement);
+    \\  if (!state.open && inside) document.activeElement.blur();
+    \\  panel.classList.toggle('nd-open', state.open);
+    \\  host.classList.toggle('nd-open', state.open);
+    \\  panel.inert = !state.open;
+    \\  panel.setAttribute('aria-hidden', state.open ? 'false' : 'true');
+    \\  btn.setAttribute('aria-expanded', state.open ? 'true' : 'false');
+    \\  save();
+    \\  updateHeader();
+    \\  if (state.open) {
+    \\    renderBody();
+    \\    if (focus) {
+    \\      // The panel slides in; focusing before the transition starts is a
+    \\      // no-op because the element is not focusable while hidden.
+    \\      setTimeout(() => {
+    \\        const first = panel.querySelector('.nd-tab');
+    \\        if (first) first.focus();
+    \\      }, 200);
+    \\    }
+    \\  } else if (inside) {
+    \\    btn.focus();
+    \\  }
+    \\};
+    \\btn.addEventListener('click', () => setOpen(!state.open, true));
+    \\host.querySelector('#nd-close').addEventListener('click', () => setOpen(false));
+    \\host.querySelector('#nd-reset').addEventListener('click', () => {
+    \\  state.requests = 0; state.polls = 0; state.queries = 0;
+    \\  state.reloads = 0; state.renders = 0; state.navs = 0;
+    \\  state.lastReload = null; state.lastRender = null; state.lastNav = null;
+    \\  state.lastQuery = null; state.logs = [];
+    \\  save();
+    \\  renderBody();
+    \\});
+    \\for (const tab of host.querySelectorAll('.nd-tab')) {
+    \\  tab.addEventListener('click', () => {
+    \\    state.tab = tab.getAttribute('data-tab') || 'request';
+    \\    save();
+    \\    renderBody();
+    \\  });
+    \\}
+    \\window.addEventListener('keydown', (event) => {
+    \\  if (event.key === 'Escape' && state.open) setOpen(false);
+    \\  if (event.ctrlKey && event.shiftKey && (event.key === 'D' || event.key === 'd')) {
+    \\    event.preventDefault();
+    \\    setOpen(!state.open, true);
+    \\  }
+    \\});
+    \\// ── error log ──────────────────────────────────────────────────────
+    \\const pushLog = (level, text) => {
+    \\  try {
+    \\    state.logs.push({ level: level, text: String(text).slice(0, 800), at: Date.now() });
+    \\    if (state.logs.length > 40) state.logs.splice(0, state.logs.length - 40);
+    \\    save();
+    \\    if (state.open && state.tab === 'logs') renderBody();
+    \\  } catch (e) {}
+    \\};
+    \\window.addEventListener('error', (event) => {
+    \\  pushLog('error', (event && event.message) || 'Uncaught error');
+    \\});
+    \\window.addEventListener('unhandledrejection', (event) => {
+    \\  const reason = event && event.reason;
+    \\  pushLog('error', (reason && reason.message) || String(reason || 'Unhandled rejection'));
+    \\});
+    \\if (!console.__norsaDevWrapped) {
+    \\  console.__norsaDevWrapped = true;
+    \\  for (const level of ['error', 'warn']) {
+    \\    const original = console[level];
+    \\    if (typeof original !== 'function') continue;
+    \\    console[level] = function () {
+    \\      try { pushLog(level, Array.from(arguments).map((part) => part && part.message ? part.message : String(part)).join(' ')); } catch (e) {}
+    \\      return original.apply(console, arguments);
+    \\    };
+    \\  }
+    \\}
+    \\countNavigations();
+    \\wrapReload();
+    \\wrapFetch();
+    \\wrapXhr();
+    \\updateHeader();
+    \\setOpen(state.open);
+    \\setInterval(() => render(), 1000);
+    \\})();
+    \\</script>
+;
+
+/// One route in the project: the URL a `page.nsn` answers, the file behind
+/// it, and whether the folder pattern is dynamic (`[slug]`) or protected
+/// (`+folder`, which serves the segment without the `+`).
+const RouteEntry = struct {
+    url: []u8,
+    file: []u8,
+    dynamic: bool,
+    protected: bool,
+};
+
+/// Frees a route list from `collectRoutesAlloc`.
+fn freeRoutesAlloc(allocator: std.mem.Allocator, routes: []const RouteEntry) void {
+    for (routes) |route| {
+        allocator.free(route.url);
+        allocator.free(route.file);
+    }
+    if (routes.len > 0) allocator.free(routes);
+}
+
+/// Every route in the project, sorted by URL. The development server walks
+/// `src/pages` on each page response (development only, and cheap next to a
+/// render), mirroring the router's mapping: `src/pages/docs/page.nsn` serves
+/// `/docs`, `[slug]` folders report their pattern and `+` folders the bare
+/// segment. A project without `src/pages` simply yields no routes.
+fn collectRoutesAlloc(io: std.Io, allocator: std.mem.Allocator) ![]RouteEntry {
+    var out: std.ArrayList(RouteEntry) = .empty;
+    errdefer freeRoutesAlloc(allocator, out.items);
+    try collectRoutesInDir(io, allocator, &out, "src/pages", "", false, false, 0);
+    var index: usize = 1;
+    while (index < out.items.len) : (index += 1) {
+        var hole = index;
+        while (hole > 0 and std.mem.order(u8, out.items[hole - 1].url, out.items[hole].url) == .gt) : (hole -= 1) {
+            const held = out.items[hole - 1];
+            out.items[hole - 1] = out.items[hole];
+            out.items[hole] = held;
+        }
+    }
+    return try out.toOwnedSlice(allocator);
+}
+
+fn collectRoutesInDir(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    out: *std.ArrayList(RouteEntry),
+    dir_path: []const u8,
+    url_prefix: []const u8,
+    dynamic: bool,
+    protected: bool,
+    depth: usize,
+) !void {
+    if (depth > 16) return;
+    var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch return;
+    defer dir.close(io);
+    var entries = dir.iterate();
+    while (try entries.next(io)) |entry| {
+        if (entry.kind == .directory) {
+            const seg_dynamic = entry.name.len > 1 and entry.name[0] == '[';
+            const seg_protected = entry.name.len > 1 and entry.name[0] == '+';
+            const display = if (seg_protected) entry.name[1..] else entry.name;
+            const child_dir = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ dir_path, entry.name });
+            defer allocator.free(child_dir);
+            const child_url = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ url_prefix, display });
+            defer allocator.free(child_url);
+            try collectRoutesInDir(io, allocator, out, child_dir, child_url, dynamic or seg_dynamic, protected or seg_protected, depth + 1);
+        } else if (entry.kind == .file and std.mem.eql(u8, entry.name, "page.nsn")) {
+            const url = try allocator.dupe(u8, if (url_prefix.len == 0) "/" else url_prefix);
+            errdefer allocator.free(url);
+            const file = try std.fmt.allocPrint(allocator, "{s}/page.nsn", .{dir_path});
+            errdefer allocator.free(file);
+            try out.append(allocator, .{ .url = url, .file = file, .dynamic = dynamic, .protected = protected });
+        }
+    }
+}
+
+/// The per-request object the development toolbar reads from the head of the
+/// document: the request it answered, the files the render touched (page,
+/// layouts, expanded components) and every route the project defines, so the
+/// bar can list them all without another round trip. Strings go through
+/// `appendJsonString`, which escapes anything that could close the script
+/// tag the object travels in.
+fn debugInfoAlloc(
+    allocator: std.mem.Allocator,
+    method: []const u8,
+    target: []const u8,
+    status: u16,
+    route_path: ?[]const u8,
+    layouts: []const []const u8,
+    components: []const template.ComponentUse,
+    routes: []const RouteEntry,
+    render_ms: u64,
+    body_len: usize,
+    failed: bool,
+) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"version\":");
+    try appendJsonString(&out, allocator, build_options.version);
+    try out.appendSlice(allocator, ",\"mode\":\"development\",\"method\":");
+    try appendJsonString(&out, allocator, method);
+    try out.appendSlice(allocator, ",\"path\":");
+    try appendJsonString(&out, allocator, target);
+    var number_buf: [96]u8 = undefined;
+    try out.appendSlice(allocator, try std.fmt.bufPrint(
+        &number_buf,
+        ",\"status\":{d},\"renderMs\":{d},\"bytes\":{d}",
+        .{ status, render_ms, body_len },
+    ));
+    if (route_path) |path| {
+        try out.appendSlice(allocator, ",\"route\":");
+        try appendJsonString(&out, allocator, path);
+    } else {
+        try out.appendSlice(allocator, ",\"route\":null");
+    }
+    try out.appendSlice(allocator, ",\"layouts\":[");
+    for (layouts, 0..) |path, index| {
+        if (index > 0) try out.append(allocator, ',');
+        try appendJsonString(&out, allocator, path);
+    }
+    try out.appendSlice(allocator, "],\"components\":[");
+    for (components, 0..) |component, index| {
+        if (index > 0) try out.append(allocator, ',');
+        try out.appendSlice(allocator, "{\"path\":");
+        try appendJsonString(&out, allocator, component.path);
+        var count_buf: [48]u8 = undefined;
+        try out.appendSlice(allocator, try std.fmt.bufPrint(&count_buf, ",\"count\":{d}}}", .{component.count}));
+    }
+    try out.appendSlice(allocator, "],\"routes\":[");
+    for (routes, 0..) |route, index| {
+        if (index > 0) try out.append(allocator, ',');
+        try out.appendSlice(allocator, "{\"url\":");
+        try appendJsonString(&out, allocator, route.url);
+        try out.appendSlice(allocator, ",\"file\":");
+        try appendJsonString(&out, allocator, route.file);
+        try out.appendSlice(allocator, if (route.dynamic) ",\"dynamic\":true" else ",\"dynamic\":false");
+        try out.appendSlice(allocator, if (route.protected) ",\"protected\":true}" else ",\"protected\":false}");
+    }
+    try out.appendSlice(allocator, if (failed) "],\"failed\":true}" else "],\"failed\":false}");
+    return try out.toOwnedSlice(allocator);
+}
+
 /// Places `hot_reload_client` in the head of `document`, tagged with the hash
 /// `page_hash` of the markup it was rendered from, falling back to the end of
 /// the document when it has no head to hold them. `css_hash` seeds the poll's
 /// stylesheet baseline through `meta[data-norsa-css]`, so a css change made
 /// while the tab was away is fetched on the first poll instead of surviving
 /// until the next css edit.
-fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64) ![]u8 {
+fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64, debug_info: []const u8) ![]u8 {
     const notice = if (db_notice.len > 0)
         try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{db_notice})
     else
         "";
     defer if (notice.len > 0) allocator.free(notice);
+    // The per-request debug object carries no `data-norsa-runtime` marker, so
+    // client-side navigation re-evaluates it and the toolbar always describes
+    // the document on screen; the toolbar script itself does carry the marker
+    // and is skipped, keeping one bar (and its counters) per tab.
+    const debug_data = if (debug_info.len > 0)
+        try std.fmt.allocPrint(allocator, "<script>window.__norsaDebug = {s};</script>", .{debug_info})
+    else
+        "";
+    defer if (debug_data.len > 0) allocator.free(debug_data);
     const head = if (css_hash) |hash|
         // The css hash rides in the same tag the poll already reads, so a
         // document always advertises the stylesheet it was rendered with.
-        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\" data-norsa-css=\"{x}\">{s}{s}", .{ page_hash, hash, notice, hot_reload_client })
+        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\" data-norsa-css=\"{x}\">{s}{s}{s}{s}", .{ page_hash, hash, notice, debug_data, debug_bar_client, hot_reload_client })
     else
-        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}{s}", .{ page_hash, notice, hot_reload_client });
+        try std.fmt.allocPrint(allocator, "<meta data-norsa-page=\"{x}\">{s}{s}{s}{s}", .{ page_hash, notice, debug_data, debug_bar_client, hot_reload_client });
     defer allocator.free(head);
     if (std.mem.indexOf(u8, document, "</head>")) |index| {
         return std.fmt.allocPrint(allocator, "{s}{s}{s}", .{ document[0..index], head, document[index..] });
@@ -3350,7 +4174,7 @@ fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, 
 test "hot reload client is placed in the head and stays idempotent" {
     const allocator = std.testing.allocator;
     const markup = "<html><head></head><body></body></html>";
-    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), null);
+    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), null, "");
     defer allocator.free(document);
 
     const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"reload\">") orelse return error.TestUnexpectedResult;
@@ -3376,13 +4200,13 @@ test "hot reload client is placed in the head and stays idempotent" {
 
     // With a css hash the tag carries it, so the poll starts from the
     // stylesheet this document was rendered with.
-    const seeded = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), 0xabcdef);
+    const seeded = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), 0xabcdef, "");
     defer allocator.free(seeded);
     try std.testing.expect(std.mem.indexOf(u8, seeded, "data-norsa-css=\"abcdef\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "data-norsa-css") != null);
 
     // without a head the script still reaches the document
-    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0, null);
+    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0, null, "");
     defer allocator.free(tail);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
@@ -3417,19 +4241,80 @@ test "the database notice is injected only when the project configures one" {
 
     // No DB_* setting: the client carries no database data at all.
     db_notice = "";
-    const quiet = try withHotReloadClientAlloc(allocator, markup, 1, null);
+    const quiet = try withHotReloadClientAlloc(allocator, markup, 1, null, "");
     defer allocator.free(quiet);
     try std.testing.expect(std.mem.indexOf(u8, quiet, "<script>window.__norsaDb = ") == null);
 
     // Configured: the notice rides ahead of the client, in the head.
     db_notice = "{\"ok\":false,\"error\":\"ConnectionRefused\"}";
-    const loud = try withHotReloadClientAlloc(allocator, markup, 1, null);
+    const loud = try withHotReloadClientAlloc(allocator, markup, 1, null, "");
     defer allocator.free(loud);
     const notice = std.mem.indexOf(u8, loud, "<script>window.__norsaDb = {") orelse return error.TestUnexpectedResult;
     const head_end = std.mem.indexOf(u8, loud, "</head>") orelse return error.TestUnexpectedResult;
     try std.testing.expect(notice < head_end);
     try std.testing.expect(std.mem.indexOf(u8, loud, "\"ok\":false") != null);
     try std.testing.expect(std.mem.indexOf(u8, loud, "norsa-db-notice") != null);
+}
+
+test "the dev toolbar carries the request it answered" {
+    const allocator = std.testing.allocator;
+    const component_path = try allocator.dupe(u8, "src/components/Callout.nsn");
+    defer allocator.free(component_path);
+    const route_url = try allocator.dupe(u8, "/products/[slug]");
+    defer allocator.free(route_url);
+    const route_file = try allocator.dupe(u8, "src/pages/products/[slug]/page.nsn");
+    defer allocator.free(route_file);
+    const info = try debugInfoAlloc(
+        allocator,
+        "GET",
+        "/docs?x=</script>",
+        200,
+        "src/pages/docs/page.nsn",
+        &.{"src/pages/layout.nsn"},
+        &.{.{ .path = component_path, .count = 2 }},
+        &.{.{ .url = route_url, .file = route_file, .dynamic = true, .protected = false }},
+        12,
+        345,
+        false,
+    );
+    defer allocator.free(info);
+
+    // Values that could end the script tag are escaped before they reach it.
+    try std.testing.expect(std.mem.indexOf(u8, info, "</script") == null);
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, info, .{});
+    defer parsed.deinit();
+    try std.testing.expectEqualStrings("GET", parsed.value.object.get("method").?.string);
+    try std.testing.expectEqualStrings("/docs?x=</script>", parsed.value.object.get("path").?.string);
+    try std.testing.expectEqual(@as(i64, 200), parsed.value.object.get("status").?.integer);
+    try std.testing.expectEqual(@as(i64, 12), parsed.value.object.get("renderMs").?.integer);
+    try std.testing.expectEqual(@as(i64, 345), parsed.value.object.get("bytes").?.integer);
+    try std.testing.expectEqualStrings("src/pages/docs/page.nsn", parsed.value.object.get("route").?.string);
+    try std.testing.expectEqual(false, parsed.value.object.get("failed").?.bool);
+
+    // Layouts, components and every route travel with the request, so the
+    // toolbar can show what the render read without asking the server again.
+    const layouts = parsed.value.object.get("layouts").?.array;
+    try std.testing.expectEqual(@as(usize, 1), layouts.items.len);
+    try std.testing.expectEqualStrings("src/pages/layout.nsn", layouts.items[0].string);
+    const components = parsed.value.object.get("components").?.array;
+    try std.testing.expectEqual(@as(usize, 1), components.items.len);
+    try std.testing.expectEqualStrings("src/components/Callout.nsn", components.items[0].object.get("path").?.string);
+    try std.testing.expectEqual(@as(i64, 2), components.items[0].object.get("count").?.integer);
+    const routes = parsed.value.object.get("routes").?.array;
+    try std.testing.expectEqual(@as(usize, 1), routes.items.len);
+    try std.testing.expectEqualStrings("/products/[slug]", routes.items[0].object.get("url").?.string);
+    try std.testing.expectEqualStrings("src/pages/products/[slug]/page.nsn", routes.items[0].object.get("file").?.string);
+    try std.testing.expectEqual(true, routes.items[0].object.get("dynamic").?.bool);
+    try std.testing.expectEqual(false, routes.items[0].object.get("protected").?.bool);
+
+    // The toolbar reads this object from the head of the document, ahead of
+    // the client that renders it.
+    const markup = "<html><head></head><body></body></html>";
+    const document = try withHotReloadClientAlloc(allocator, markup, 1, null, info);
+    defer allocator.free(document);
+    const data = std.mem.indexOf(u8, document, "window.__norsaDebug = {") orelse return error.TestUnexpectedResult;
+    const bar = std.mem.indexOf(u8, document, "data-norsa-runtime=\"debug\"") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(data < bar);
 }
 
 test "the runtime overlay reads the source map and joins lines for real" {

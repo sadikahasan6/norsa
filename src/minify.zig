@@ -396,6 +396,7 @@ const ParsedTag = struct {
     name: []const u8,
     open: bool,
     close: bool,
+    self_closing: bool,
 };
 
 fn eqlCi(a: []const u8, b: []const u8) bool {
@@ -429,7 +430,10 @@ fn parseTag(src: []const u8, at: usize) ?ParsedTag {
         } else if (c == '"' or c == '\'') {
             quote = c;
         } else if (c == '>') {
-            return .{ .len = i + 1 - at, .name = raw, .open = !close, .close = close };
+            var k = i;
+            while (k > name_start and isSpace(src[k - 1])) k -= 1;
+            const self_closing = !close and k > name_start and src[k - 1] == '/';
+            return .{ .len = i + 1 - at, .name = raw, .open = !close, .close = close, .self_closing = self_closing };
         }
         i += 1;
     }
@@ -494,12 +498,12 @@ pub fn html(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
         prev_len = @min(tag.name.len, prev_tag.len);
         @memcpy(prev_tag[0..prev_len], tag.name[0..prev_len]);
 
-        if (tag.open and (eqlCi(tag.name, "pre") or eqlCi(tag.name, "textarea"))) {
+        if (tag.open and !tag.self_closing and (eqlCi(tag.name, "pre") or eqlCi(tag.name, "textarea"))) {
             raw_until = closeTagOf(tag.name);
             i += tag.len;
             continue;
         }
-        if (tag.open and (eqlCi(tag.name, "script") or eqlCi(tag.name, "style"))) {
+        if (tag.open and !tag.self_closing and (eqlCi(tag.name, "script") or eqlCi(tag.name, "style"))) {
             const close = closeTagOf(tag.name);
             const at = indexOfTagCi(src, i + tag.len, close) orelse src.len;
             const body = src[i + tag.len .. at];
@@ -617,6 +621,14 @@ pub fn css(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
 
     var i: usize = 0;
     var last: ?u8 = null;
+    var brace_depth: usize = 0;
+    // True while the current segment is a selector (or an at-rule prelude),
+    // false inside a declaration block. A space before `:` is the descendant
+    // combinator in a selector, but only padding in a declaration.
+    var in_selector = true;
+    var context_stack: [64]bool = undefined;
+    var context_len: usize = 0;
+    var segment_start: usize = 0;
     while (i < src.len) {
         const c = src[i];
         if (c == '/' and i + 1 < src.len and src[i + 1] == '*') {
@@ -634,13 +646,34 @@ pub fn css(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
         if (isSpace(c)) {
             while (i < src.len and isSpace(src[i])) i += 1;
             const next = if (i < src.len) src[i] else 0;
-            if (cssSpaceNeeded(last, next)) try out.append(allocator, ' ');
+            if (cssSpaceNeeded(last, next, brace_depth, in_selector)) try out.append(allocator, ' ');
             continue;
         }
         // A `}` never needs the `;` that preceded it.
         if (c == '}' and out.items.len > 0 and out.items[out.items.len - 1] == ';') {
             _ = out.pop();
             last = null;
+        }
+        if (c == '{') {
+            const prelude = std.mem.trim(u8, src[segment_start..i], " \t\r\n\x0c\x0b");
+            if (context_len < context_stack.len) {
+                context_stack[context_len] = in_selector;
+                context_len += 1;
+            }
+            in_selector = atRuleOpensRuleList(prelude);
+            brace_depth += 1;
+            segment_start = i + 1;
+        } else if (c == '}' and brace_depth > 0) {
+            brace_depth -= 1;
+            if (context_len > 0) {
+                context_len -= 1;
+                in_selector = context_stack[context_len];
+            } else {
+                in_selector = true;
+            }
+            segment_start = i + 1;
+        } else if (c == ';') {
+            segment_start = i + 1;
         }
         try out.append(allocator, c);
         last = c;
@@ -650,22 +683,43 @@ pub fn css(allocator: std.mem.Allocator, src: []const u8) ![]u8 {
     return out.toOwnedSlice(allocator);
 }
 
-fn cssSpaceNeeded(prev: ?u8, next: u8) bool {
+fn atRuleOpensRuleList(prelude: []const u8) bool {
+    if (prelude.len == 0 or prelude[0] != '@') return false;
+    var end: usize = 1;
+    while (end < prelude.len and (std.ascii.isAlphabetic(prelude[end]) or prelude[end] == '-')) end += 1;
+    const name = prelude[1..end];
+    const list = [_][]const u8{
+        "media", "supports", "layer", "container", "keyframes",
+        "scope", "starting-style", "document",
+    };
+    for (list) |item| {
+        if (std.ascii.eqlIgnoreCase(name, item)) return true;
+    }
+    return false;
+}
+
+fn cssSpaceNeeded(prev: ?u8, next: u8, brace_depth: usize, in_selector: bool) bool {
     const p = prev orelse return false;
     if (next == 0) return false;
-    // A minus that starts a negative value keeps its space: `6px -1px` must
-    // not fuse into the invalid `6px-1px`.
-    if (next == '-') return true;
+    // A minus/plus in a value keeps its surrounding space (`6px -1px`,
+    // `calc(100% - 10px)`, `calc(100% + 10px)`).
+    if (next == '-' or next == '+') return true;
+    if (p == '-' or p == '+') return true;
     if (p == '{' or p == '}' or p == ';' or p == ',' or p == ':') return false;
     if (next == '}' or next == ';' or next == ',') return false;
-    if (next == ':') return false;
-    if (p == '>' or p == '+' or p == '~') return false;
-    if (next == '>' or next == '+' or next == '~') return false;
+    if (next == ':') return in_selector;
+    if (p == '>' or p == '~') return false;
+    if (next == '>' or next == '~') return false;
+    // Outside declaration blocks (`@media screen and (min-width: 640px)`),
+    // keep the space between a keyword/closing-paren and `(`/identifier so
+    // `and (` does not fuse into a function token.
+    if (brace_depth == 0 and ((isIdChar(p) and next == '(') or (p == ')' and (isIdChar(next) or next == '(')))) return true;
     // A space before a type, class, id, attribute or universal selector is the
     // descendant combinator between two compound selectors (`.dark .x`,
-    // `.group:hover .y`). Dropping it would fuse the two selectors into one
-    // that matches nothing.
+    // `.group:hover .y`).
     if (next == '.' or next == '#' or next == '[' or next == '*') return true;
+    // Keep value token separators (`50% 50%`, `var(--a) var(--b)`).
+    if ((p == '%' or p == ')') and (isIdChar(next) or next == '.')) return true;
     if (isIdChar(p) and isIdChar(next)) return true;
     return false;
 }
@@ -830,4 +884,22 @@ test "css keeps the descendant combinator space" {
         ".dark .dark\\:bg-slate-950{background-color:#020617}.group:hover .group-hover\\:flex{display:flex}",
         out,
     );
+}
+
+test "css keeps spaces in calc, multi-value percentages, media queries, and descendant pseudo-classes" {
+    const allocator = std.testing.allocator;
+    const calc = try css(allocator, "a { width: calc(100% - 10px); height: calc(50% + 2rem); background-position: 50% 50%; }");
+    defer allocator.free(calc);
+    try std.testing.expectEqualStrings("a{width:calc(100% - 10px);height:calc(50% + 2rem);background-position:50% 50%}", calc);
+
+    const media = try css(allocator, "@media screen and (min-width: 640px) { div :hover { color : red ; } }");
+    defer allocator.free(media);
+    try std.testing.expectEqualStrings("@media screen and (min-width:640px){div :hover{color:red}}", media);
+}
+
+test "html self-closing script tag does not consume following markup" {
+    const allocator = std.testing.allocator;
+    const out = try html(allocator, "<script src=\"/app.js\" /><p>Hello</p>");
+    defer allocator.free(out);
+    try std.testing.expectEqualStrings("<script src=\"/app.js\" /><p>Hello</p>", out);
 }

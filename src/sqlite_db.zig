@@ -167,6 +167,26 @@ fn interpolate(arena: std.mem.Allocator, sql: []const u8, params: []const std.js
             index += 1;
             continue;
         }
+        if (byte == '-' and index + 1 < sql.len and sql[index + 1] == '-') {
+            while (index < sql.len and sql[index] != '\n') : (index += 1) {
+                try out.append(arena, sql[index]);
+            }
+            continue;
+        }
+        if (byte == '/' and index + 1 < sql.len and sql[index + 1] == '*') {
+            try out.appendSlice(arena, "/*");
+            index += 2;
+            while (index < sql.len) {
+                if (index + 1 < sql.len and sql[index] == '*' and sql[index + 1] == '/') {
+                    try out.appendSlice(arena, "*/");
+                    index += 2;
+                    break;
+                }
+                try out.append(arena, sql[index]);
+                index += 1;
+            }
+            continue;
+        }
         if (byte == '\'' or byte == '"') {
             quote = byte;
             try out.append(arena, byte);
@@ -204,7 +224,10 @@ fn appendLiteral(arena: std.mem.Allocator, out: *std.ArrayList(u8), value: std.j
         .null => try out.appendSlice(arena, "NULL"),
         .bool => |flag| try out.appendSlice(arena, if (flag) "1" else "0"),
         .integer => |number| try out.appendSlice(arena, try std.fmt.allocPrint(arena, "{d}", .{number})),
-        .float => |number| try out.appendSlice(arena, try std.fmt.allocPrint(arena, "{d}", .{number})),
+        .float => |number| {
+            if (!std.math.isFinite(number)) return error.InvalidParameter;
+            try out.appendSlice(arena, try std.fmt.allocPrint(arena, "{d}", .{number}));
+        },
         .number_string => |text| try out.appendSlice(arena, text),
         .string => |text| {
             try out.append(arena, '\'');
@@ -224,11 +247,11 @@ test "parameters become sqlite literals" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
-    const sql = try interpolate(a, "SELECT * FROM t WHERE name = $1 AND n > ? AND s = '$1'", &[_]std.json.Value{
+    const sql = try interpolate(a, "SELECT * FROM t WHERE name = $1 AND n > ? AND s = '$1' -- what?\n/* ? ' */", &[_]std.json.Value{
         .{ .string = "o'k" },
         .{ .integer = 3 },
     });
-    try std.testing.expectEqualStrings("SELECT * FROM t WHERE name = 'o''k' AND n > 3 AND s = '$1'", sql);
+    try std.testing.expectEqualStrings("SELECT * FROM t WHERE name = 'o''k' AND n > 3 AND s = '$1' -- what?\n/* ? ' */", sql);
 }
 
 test "unsupported parameter types are rejected" {

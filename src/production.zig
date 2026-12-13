@@ -40,6 +40,7 @@ pub fn renderRoute(
     const resolved = try router.resolve(io, allocator, target, null, null);
     const page = resolved orelse return null;
     defer if (page.body) |body| allocator.free(body);
+    defer router.freeDebugAlloc(allocator, page);
 
     diagnostic.recovered();
     if (page.redirect) |location| {
@@ -973,7 +974,7 @@ fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream)
             try serveOneRequest(context, &request);
         }
 
-        if (!persistent) return;
+        if (!persistent or http_server.reader.state != .ready) return;
         guard.requestDone();
     }
 }
@@ -1031,10 +1032,10 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
 fn respondTooLarge(request: *std.http.Server.Request) !void {
     try request.respond("Request body too large\n", .{
         .status = .payload_too_large,
+        .keep_alive = false,
         .extra_headers = &.{
             .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
             .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "connection", .value = "close" },
         },
     });
 }
@@ -1109,12 +1110,16 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     const allocator = context.allocator;
     const target = try allocator.dupe(u8, request.head.target);
     defer allocator.free(target);
+    const path_end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
+    const path = target[0..path_end];
 
-    if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/query")) {
+    if (request.head.method == .POST and std.mem.eql(u8, path, "/_norsa/query")) {
         var q_csrf_buf: [128]u8 = undefined;
         const q_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &q_csrf_buf);
         const q_csrf_header = auth.headerValue(request, "x-csrf-token");
-        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, "", q_csrf_cookie, q_csrf_header)) {
+        if (!auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto }) or
+            !auth.csrfValidAlloc(allocator, "", q_csrf_cookie, q_csrf_header))
+        {
             try request.respond("Forbidden\n", .{
                 .status = .forbidden,
                 .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
@@ -1156,7 +1161,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     const form_csrf_header: ?[]const u8 = if (form_csrf_header_len > 0) form_csrf_header_buf[0..form_csrf_header_len] else null;
     const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
-        form_origin_ok = auth.originAllowed(request);
+        form_origin_ok = auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     }
 
     // Form actions put their fields in the body; read it so keep-alive can
@@ -1200,6 +1205,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     };
     defer if (page.body) |body| allocator.free(body);
     defer if (page.redirect) |location| allocator.free(location);
+    defer router.freeDebugAlloc(allocator, page);
 
     diagnostic.recovered();
     if (page.redirect) |location| {
@@ -1220,20 +1226,32 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
 
-    const csrf_token = try auth.generateCsrfToken(io, allocator);
-    defer allocator.free(csrf_token);
-    const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, secure);
-    defer allocator.free(csrf_cookie);
-    const headers = [_]std.http.Header{
-        .{ .name = "content-type", .value = "text/html; charset=utf-8" },
-        .{ .name = "cache-control", .value = "no-store" },
-        .{ .name = "x-content-type-options", .value = "nosniff" },
-        .{ .name = "set-cookie", .value = csrf_cookie },
-    };
-    try request.respond(minified, .{
-        .status = page.status,
-        .extra_headers = &headers,
-    });
+    if (form_csrf_cookie == null) {
+        const csrf_token = try auth.generateCsrfToken(io, allocator);
+        defer allocator.free(csrf_token);
+        const csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token, secure);
+        defer allocator.free(csrf_cookie);
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+            .{ .name = "set-cookie", .value = csrf_cookie },
+        };
+        try request.respond(minified, .{
+            .status = page.status,
+            .extra_headers = &headers,
+        });
+    } else {
+        const headers = [_]std.http.Header{
+            .{ .name = "content-type", .value = "text/html; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        };
+        try request.respond(minified, .{
+            .status = page.status,
+            .extra_headers = &headers,
+        });
+    }
 }
 
 /// The bundle entry for a request target, or null when nothing was built for

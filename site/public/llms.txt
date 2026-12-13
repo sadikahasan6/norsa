@@ -1,0 +1,22 @@
+# Norsa
+
+> Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
+
+Version 0.0.8. Every page below is also one plain-text file, so a client can read only what it needs. https://sadikahasan6.codeberg.page/norsa/llms-full.txt has all of them in one file.
+
+## Docs
+
+- [Installation](https://sadikahasan6.codeberg.page/norsa/llms/installation.txt): Norsa needs Zig 0.17.1 or later to build the CLI and your app. The apps it produces need nothing at runtime — not even Zig.
+- [Build with Norsa](https://sadikahasan6.codeberg.page/norsa/llms/index.txt): Norsa turns a folder of .nsn files into a fast, self-contained web app. This guide walks from a fresh directory to a single production binary.
+- [Routing](https://sadikahasan6.codeberg.page/norsa/llms/routing.txt): Routes come from the filesystem. No route table, no config file, no import graph — add a file and it becomes part of the app.
+- [Templates & components](https://sadikahasan6.codeberg.page/norsa/llms/templates.txt): A Norsa page is ordinary HTML plus a small set of bindings. Components are single .nsn files discovered by tag name, with no imports required.
+- [Scripts](https://sadikahasan6.codeberg.page/norsa/llms/scripts.txt): <norsa:script> holds page state and functions. The runtime keeps the DOM in sync with that state — no virtual DOM, no hydration bundle to download.
+- [Database & auth](https://sadikahasan6.codeberg.page/norsa/llms/database.txt): Norsa ships with SQLite and PostgreSQL support, one query API, a browser studio, and cookie sessions. A project can stay database-free until it...
+- [CLI reference](https://sadikahasan6.codeberg.page/norsa/llms/cli.txt): One binary scaffolds, runs, builds, and ships a Norsa app. Every command works from the project root and reads the .nsn config when present.
+- [Production](https://sadikahasan6.codeberg.page/norsa/llms/production.txt): Norsa builds a static bundle plus a small server that can resolve dynamic routes. You can deploy either one, or both — and the standalone server...
+
+## More
+
+- [Source code](https://codeberg.org/sadikahasan6/Norsa)
+- [Download the CLI](https://sadikahasan6.codeberg.page/norsa/dist/)
+- [Norsa docs for agents](https://sadikahasan6.codeberg.page/norsa/llms/index.txt): the same index as a page

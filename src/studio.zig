@@ -19,6 +19,7 @@ const std = @import("std");
 const Io = std.Io;
 const build_options = @import("build_options");
 const db = @import("db.zig");
+const auth = @import("auth.zig");
 const request_body = @import("body.zig");
 
 /// Drizzle Studio's port, so the muscle memory carries over. `--port` changes
@@ -102,11 +103,21 @@ fn handleConnection(io: Io, stream: Io.net.Stream) !void {
         };
         const persistent = request.head.keep_alive;
         route(io, &request) catch |err| {
+            if (err == error.BodyTooLarge) {
+                request.respond("{\"error\":\"Request body too large\"}", .{
+                    .status = .payload_too_large,
+                    .keep_alive = false,
+                    .extra_headers = &json_headers,
+                }) catch return;
+                return;
+            }
             const message = std.fmt.allocPrint(std.heap.page_allocator, "{{\"error\":\"{s}\"}}", .{@errorName(err)}) catch return;
             defer std.heap.page_allocator.free(message);
             request.respond(message, .{ .status = .internal_server_error, .extra_headers = &json_headers }) catch return;
+            if (!persistent or request.server.reader.state != .ready) return;
+            continue;
         };
-        if (!persistent) return;
+        if (!persistent or request.server.reader.state != .ready) return;
     }
 }
 
@@ -149,6 +160,8 @@ fn route(io: Io, request: *std.http.Server.Request) !void {
         return respondJsonResult(request, apiRows(io, allocator, target));
     }
     if (std.mem.eql(u8, path, "/api/query")) {
+        if (request.head.method != .POST) return request.respond("method not allowed\n", .{ .status = .method_not_allowed });
+        if (!originAllowed(request)) return request.respond("{\"error\":\"forbidden\"}", .{ .status = .forbidden, .extra_headers = &json_headers });
         const body = try readBody(allocator, request);
         defer allocator.free(body);
         return respondJsonResult(request, apiQuery(io, allocator, body));
@@ -158,12 +171,21 @@ fn route(io: Io, request: *std.http.Server.Request) !void {
         std.mem.eql(u8, path, "/api/rows/insert"))
     {
         if (request.head.method != .POST) return request.respond("method not allowed\n", .{ .status = .method_not_allowed });
+        if (!originAllowed(request)) return request.respond("{\"error\":\"forbidden\"}", .{ .status = .forbidden, .extra_headers = &json_headers });
         const body = try readBody(allocator, request);
         defer allocator.free(body);
         return respondJsonResult(request, apiMutate(io, allocator, path, body));
     }
 
     try request.respond("Not found\n", .{ .status = .not_found });
+}
+
+fn originAllowed(request: *const std.http.Server.Request) bool {
+    if (!auth.originAllowed(request)) return false;
+    if (auth.headerValue(request, "sec-fetch-site")) |site| {
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, site, " \t"), "cross-site")) return false;
+    }
+    return true;
 }
 
 fn respondJsonResult(request: *std.http.Server.Request, result: anyerror![]u8) !void {
@@ -600,7 +622,9 @@ fn apiRows(io: Io, allocator: std.mem.Allocator, target: []const u8) ![]u8 {
     }
     try out.appendSlice(allocator, "],\"rows\":");
     try appendRowsJson(allocator, &out, data);
-    try out.appendSlice(allocator, try std.fmt.allocPrint(allocator, ",\"total\":{d},\"page\":{d},\"limit\":{d},\"ctid\":{s}}}", .{ total, page, limit, if (has_ctid) "true" else "false" }));
+    var tail_buf: [128]u8 = undefined;
+    const tail = try std.fmt.bufPrint(&tail_buf, ",\"total\":{d},\"page\":{d},\"limit\":{d},\"ctid\":{s}}}", .{ total, page, limit, if (has_ctid) "true" else "false" });
+    try out.appendSlice(allocator, tail);
     return out.toOwnedSlice(allocator);
 }
 
@@ -635,7 +659,9 @@ fn apiQuery(io: Io, allocator: std.mem.Allocator, body: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     const milliseconds = @divTrunc(elapsed.nanoseconds, std.time.ns_per_ms);
-    try out.appendSlice(allocator, try std.fmt.allocPrint(allocator, "{{\"elapsed_ms\":{d},\"columns\":[", .{milliseconds}));
+    var head_buf: [64]u8 = undefined;
+    const head_json = try std.fmt.bufPrint(&head_buf, "{{\"elapsed_ms\":{d},\"columns\":[", .{milliseconds});
+    try out.appendSlice(allocator, head_json);
     for (result.cols, 0..) |column, index| {
         if (index > 0) try out.append(allocator, ',');
         try out.appendSlice(allocator, "{\"name\":");
@@ -728,6 +754,7 @@ fn apiMutate(io: Io, allocator: std.mem.Allocator, path: []const u8, body: []con
             try sql.appendSlice(a, literals.items);
             try sql.append(a, ')');
         }
+        if (!sqlite) try sql.appendSlice(a, " RETURNING ctid::text");
     }
 
     // `RETURNING` turns a stale row identity into an answer instead of a
@@ -756,8 +783,12 @@ fn appendCell(allocator: std.mem.Allocator, out: *std.ArrayList(u8), cell: db.Pg
         .null => try out.appendSlice(allocator, "null"),
         .boolean => |value| try out.appendSlice(allocator, if (value) "true" else "false"),
         .real => |value| {
-            var number_buf: [40]u8 = undefined;
-            try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{value}));
+            if (!std.math.isFinite(value)) {
+                try out.appendSlice(allocator, "null");
+            } else {
+                var number_buf: [40]u8 = undefined;
+                try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{value}));
+            }
         },
         .integer => |value| {
             var number_buf: [24]u8 = undefined;
@@ -841,8 +872,12 @@ fn appendJsonLiteral(allocator: std.mem.Allocator, out: *std.ArrayList(u8), valu
             try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{number}));
         },
         .float => |number| {
-            var number_buf: [64]u8 = undefined;
-            try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{number}));
+            if (!std.math.isFinite(number)) {
+                try out.appendSlice(allocator, "NULL");
+            } else {
+                var number_buf: [64]u8 = undefined;
+                try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{number}));
+            }
         },
         .number_string => |text| try out.appendSlice(allocator, text),
         .string => |text| try appendStringLiteral(allocator, out, text),
@@ -932,6 +967,16 @@ test "type oids map to readable names" {
     try std.testing.expectEqualStrings("text", typeName(25));
     try std.testing.expectEqualStrings("timestamptz", typeName(1184));
     try std.testing.expectEqualStrings("oid", typeName(999999));
+}
+
+test "non-finite floats serialize as json null" {
+    const allocator = std.testing.allocator;
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(allocator);
+    try appendCell(allocator, &out, .{ .real = std.math.nan(f64) });
+    try out.append(allocator, ',');
+    try appendCell(allocator, &out, .{ .real = std.math.inf(f64) });
+    try std.testing.expectEqualStrings("null,null", out.items);
 }
 
 // ───────────────────────────── page ─────────────────────────────

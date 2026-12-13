@@ -90,8 +90,12 @@ fn projectValue(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator
 fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !void {
     const engine_value = (try projectValue(init, io, allocator, "DB_ENGINE")) orelse
         try projectValue(init, io, allocator, "DB_CONNECTION");
+    const host = try projectValue(init, io, allocator, "DB_HOST");
+    const port_value = try projectValue(init, io, allocator, "DB_PORT");
     const database = try projectValue(init, io, allocator, "DB_DATABASE");
-    if (engine_value == null and database == null) return;
+    const user = try projectValue(init, io, allocator, "DB_USERNAME");
+    const password = try projectValue(init, io, allocator, "DB_PASSWORD");
+    if (engine_value == null and host == null and port_value == null and database == null and user == null and password == null) return;
 
     const sqlite = if (engine_value) |value|
         std.ascii.eqlIgnoreCase(value, "sqlite") or std.ascii.eqlIgnoreCase(value, "sqlite3")
@@ -105,13 +109,13 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
         return;
     }
 
-    const port = if (try projectValue(init, io, allocator, "DB_PORT")) |value| (parsePort(value) orelse 5432) else 5432;
+    const port = if (port_value) |value| (parsePort(value) orelse 5432) else 5432;
     try db.initAddress(
-        (try projectValue(init, io, allocator, "DB_HOST")) orelse "127.0.0.1",
+        host orelse "127.0.0.1",
         port,
         database orelse "myapp",
-        (try projectValue(init, io, allocator, "DB_USERNAME")) orelse "postgres",
-        (try projectValue(init, io, allocator, "DB_PASSWORD")) orelse "",
+        user orelse "postgres",
+        password orelse "",
         if (try projectValue(init, io, allocator, "DB_SSLMODE")) |value| parseSslMode(value) else .require,
         try projectValue(init, io, allocator, "DB_SSLROOTCERT"),
     );

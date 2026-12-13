@@ -210,7 +210,11 @@ pub const runtime_js =
     \\} finally {
     \\flush();
     \\}
-    \\if (result && typeof result.then === 'function') result.then(flush, function () {});
+    \\if (result && typeof result.then === 'function') result.then(flush, (err) => {
+    \\flush();
+    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err);
+    \\else if (typeof console !== 'undefined') console.error(err);
+    \\});
     \\});
     \\},
     \\chain: (id, conds) => chains.push({ id: id, conds: conds, scope: scope }),
@@ -1002,10 +1006,6 @@ pub fn findTagEnd(source: []const u8, from: usize) ?usize {
     while (i < source.len) : (i += 1) {
         const c = source[i];
         if (quote != 0) {
-            if (c == '\\' and i + 1 < source.len) {
-                i += 1;
-                continue;
-            }
             if (c == quote) quote = 0;
             continue;
         }
@@ -1065,10 +1065,6 @@ fn matchParen(source: []const u8, open: usize) ?usize {
     while (i < source.len) : (i += 1) {
         const c = source[i];
         if (quote != 0) {
-            if (c == '\\' and i + 1 < source.len) {
-                i += 1;
-                continue;
-            }
             if (c == quote) quote = 0;
             continue;
         }

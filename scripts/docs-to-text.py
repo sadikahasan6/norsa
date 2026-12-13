@@ -21,6 +21,22 @@ from html.parser import HTMLParser
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site/src/pages/docs"
 OUT = ROOT / "docs"
+# The site is deployed under /norsa on Codeberg Pages. The llm files use these
+# absolute links because an AI client fetches them from outside the site.
+SITE = ROOT / "site/public"
+SITE_URL = "https://sadikahasan6.codeberg.page/norsa"
+LLM_DIR = SITE / "llms"
+# Reading order for the index: what a new user needs first.
+ORDER = [
+    "installation.md",
+    "index.md",
+    "routing.md",
+    "templates.md",
+    "scripts.md",
+    "database.md",
+    "cli.md",
+    "production.md",
+]
 
 # Blocks whose content is demo code, page metadata or a live demo, not docs.
 SKIP = {"norsa:head", "norsa:script", "badge", "button"}
@@ -162,6 +178,85 @@ def convert(path):
     return header + body
 
 
+def describe(body):
+    """The first paragraph after the title, with inline markup removed."""
+    started = False
+    para = []
+    for line in body.split("\n"):
+        text = line.strip()
+        if text.startswith("<!--"):
+            continue
+        if text == "":
+            if started and para:
+                break
+            continue
+        if text.startswith("# ") and not started:
+            started = True
+            continue
+        if not started:
+            continue
+        para.append(text)
+    joined = " ".join(para)
+    joined = re.sub(r"`([^`]*)`", r"\1", joined)
+    joined = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", joined)
+    if len(joined) > 150:
+        joined = joined[:147].rsplit(" ", 1)[0] + "..."
+    return joined
+
+
+def write_llm(written, texts):
+    """Write the files an AI client reads: /llms.txt, /llms-full.txt and one
+    plain-text copy of every page under /llms/."""
+    version = (SITE / "version").read_text(encoding="utf-8").strip()
+    blurb = (
+        "Norsa is a web framework for Zig. Pages are `.nsn` files, the build is "
+        "one binary, and a project gets optional auth, browser SQL over "
+        "SQLite or Postgres, and static or dynamic builds."
+    )
+    LLM_DIR.mkdir(parents=True, exist_ok=True)
+    index = [
+        "# Norsa",
+        "",
+        "> " + blurb,
+        "",
+        "Version %s. Every page below is also one plain-text file, so a client "
+        "can read only what it needs. %s/llms-full.txt has all of them in one "
+        "file." % (version, SITE_URL),
+        "",
+        "## Docs",
+        "",
+    ]
+    for name, title, page in written:
+        body = texts[name]
+        index.append("- [%s](%s/llms/%s): %s" % (title, SITE_URL, name[:-3] + ".txt", describe(body)))
+    index += [
+        "",
+        "## More",
+        "",
+        "- [Source code](https://codeberg.org/sadikahasan6/Norsa)",
+        "- [Download the CLI](%s/dist/)" % SITE_URL,
+        "- [Norsa docs for agents](%s/llms/index.txt): the same index as a page" % SITE_URL,
+    ]
+    (SITE / "llms.txt").write_text("\n".join(index) + "\n", encoding="utf-8")
+
+    full = [
+        "# Norsa - full documentation",
+        "",
+        "> " + blurb,
+        "",
+        "Version %s. Site: %s" % (version, SITE_URL),
+        "",
+    ]
+    for name, title, page in written:
+        full += ["", "---", "", texts[name].strip(), ""]
+    (SITE / "llms-full.txt").write_text("\n".join(full) + "\n", encoding="utf-8")
+
+    for name, title, page in written:
+        plain = texts[name].split("\n", 1)[1].lstrip("\n") if texts[name].startswith("<!--") else texts[name]
+        (LLM_DIR / (name[:-3] + ".txt")).write_text(plain, encoding="utf-8")
+    return "%d page(s)" % len(written)
+
+
 def main():
     pages = sorted(SRC.rglob("page.nsn"))
     if not pages:
@@ -169,11 +264,13 @@ def main():
         return 1
     OUT.mkdir(exist_ok=True)
     written = []
+    texts = {}
     for page in pages:
         rel = page.parent.relative_to(SRC)
         name = "index.md" if rel == Path(".") else rel.as_posix().replace("/", "-") + ".md"
         text = convert(page)
         (OUT / name).write_text(text, encoding="utf-8")
+        texts[name] = text
         title = ""
         for line in text.split("\n"):
             if line.startswith("# "):
@@ -191,8 +288,22 @@ def main():
     ]
     for name, title, page in written:
         index.append("- [%s](%s) — `%s`" % (title, name, page.relative_to(ROOT).as_posix()))
+    index += [
+        "",
+        "The same docs as files an AI client can fetch: `site/public/llms.txt`",
+        "(a short index) and `site/public/llms-full.txt` (every page in one file).",
+        "They are regenerated here too.",
+        "",
+    ]
     (OUT / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+
+    # Sort the llm index by reading order, then by name.
+    rank = {name: i for i, name in enumerate(ORDER)}
+    ordered = sorted(written, key=lambda row: (rank.get(row[0], len(ORDER)), row[0]))
+    count = write_llm(ordered, texts)
+
     print("wrote %d page(s) to %s" % (len(written), OUT.relative_to(ROOT)))
+    print("wrote llms.txt, llms-full.txt and %s to %s" % (count, SITE.relative_to(ROOT)))
     return 0
 
 

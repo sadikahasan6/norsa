@@ -1297,6 +1297,15 @@ const Generator = struct {
     fn scanScriptStrings(self: *Generator, source: []const u8) !void {
         var cursor: usize = 0;
         while (cursor < source.len) {
+            if (source[cursor] == '/' and cursor + 1 < source.len and source[cursor + 1] == '/') {
+                while (cursor < source.len and source[cursor] != '\n') cursor += 1;
+                continue;
+            }
+            if (source[cursor] == '/' and cursor + 1 < source.len and source[cursor + 1] == '*') {
+                const closed = std.mem.indexOfPos(u8, source, cursor + 2, "*/");
+                cursor = if (closed) |at| at + 2 else source.len;
+                continue;
+            }
             const quote = source[cursor];
             if (quote != '\'' and quote != '"' and quote != '`') {
                 cursor += 1;

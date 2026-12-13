@@ -1,6 +1,6 @@
 // server.ts
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const INTERNAL_PORT = 8080;
 const ROOT_DIR = process.cwd();
@@ -11,12 +11,15 @@ const BIN_PATH = join(ROOT_DIR, "norsa-server");
 // reads (and writes) work. The copy lives for the life of the instance.
 function resolveDatabasePath(): string | undefined {
   const configured = process.env.DB_DATABASE;
-  const bundled = join(ROOT_DIR, "db", "azmayn.db");
-  if (!process.env.VERCEL || !configured || !existsSync(bundled)) {
+  if (!process.env.VERCEL || !configured) {
+    return configured;
+  }
+  const bundled = configured.startsWith("/") ? configured : join(ROOT_DIR, configured);
+  if (!existsSync(bundled)) {
     return configured;
   }
   const tmpDir = "/tmp/norsa-db";
-  const tmpDb = join(tmpDir, "azmayn.db");
+  const tmpDb = join(tmpDir, basename(configured));
   if (!existsSync(tmpDb)) {
     mkdirSync(tmpDir, { recursive: true });
     copyFileSync(bundled, tmpDb);
@@ -51,6 +54,7 @@ function ensureServerRunning() {
       env: {
         ...process.env,
         PORT: String(INTERNAL_PORT),
+        TRUST_PROXY_PROTO: process.env.TRUST_PROXY_PROTO ?? (process.env.VERCEL ? "1" : ""),
         ...(DB_PATH ? { DB_DATABASE: DB_PATH } : {}),
       },
       stdout: "inherit",

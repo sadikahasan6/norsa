@@ -81,19 +81,22 @@ pub const SslMode = enum {
 };
 
 /// Address of the Postgres the dev server talks to.
-var pg_address: std.Io.net.IpAddress = undefined;
+var pg_address: ?std.Io.net.IpAddress = null;
+var pg_host_name: ?std.Io.net.HostName = null;
+var pg_port: u16 = 5432;
 var pg_host: []const u8 = "127.0.0.1";
-var pg_database: []const u8 = undefined;
-var pg_user: []const u8 = undefined;
-var pg_password: []const u8 = undefined;
+var pg_database: []const u8 = "";
+var pg_user: []const u8 = "";
+var pg_password: []const u8 = "";
 var pg_ssl_mode: SslMode = .require;
 var pg_ssl_root: ?[]const u8 = null;
 
 /// The last error the server itself reported (unknown database, bad
 /// credentials, syntax error), copied out of the protocol message so it
-/// outlives the connection buffer. Empty when the failure was local.
-var last_error_buf: [400]u8 = undefined;
-pub var last_error: []const u8 = "";
+/// outlives the connection buffer. Thread-local so concurrent requests
+/// never race on it.
+threadlocal var last_error_buf: [400]u8 = undefined;
+pub threadlocal var last_error: []const u8 = "";
 
 fn rememberError(text: []const u8) void {
     const n = @min(text.len, last_error_buf.len);
@@ -126,7 +129,14 @@ pub fn initAddress(
     ssl_mode: SslMode,
     ssl_root: ?[]const u8,
 ) !void {
-    pg_address = try std.Io.net.IpAddress.parse(host, port);
+    if (std.Io.net.IpAddress.parse(host, port)) |ip| {
+        pg_address = ip;
+        pg_host_name = null;
+    } else |_| {
+        pg_address = null;
+        pg_host_name = try std.Io.net.HostName.init(host);
+    }
+    pg_port = port;
     pg_host = host;
     pg_database = database;
     pg_user = user;
@@ -192,7 +202,12 @@ fn pgRun(
 ) !PgResult {
     if (engine == .sqlite) return sqliteQuery(gpa, sql, params);
 
-    var stream = try pg_address.connect(io, .{ .mode = .stream });
+    var stream = if (pg_address) |ip|
+        try ip.connect(io, .{ .mode = .stream })
+    else if (pg_host_name) |hn|
+        try hn.connect(io, pg_port, .{ .mode = .stream })
+    else
+        return error.DatabaseNotConfigured;
     defer stream.close(io);
 
     var socket_read_buf: [tls_socket_buffer_len]u8 = undefined;
@@ -312,10 +327,12 @@ fn pgRun(
     var cols: []const PgCol = &[_]PgCol{};
     var rows: std.ArrayList([]const PgCell) = .empty;
     errdefer rows.deinit(gpa);
+    var msg_buf: std.ArrayList(u8) = .empty;
+    defer msg_buf.deinit(gpa);
     var failed = false;
 
     while (true) {
-        const msg = try pgMessage(&conn);
+        const msg = try pgMessage(gpa, &conn, &msg_buf);
         switch (msg[0]) {
             'T' => {
                 cols = try parseRowDescription(gpa, msg[5..]);
@@ -396,10 +413,12 @@ fn pgStartup(gpa: std.mem.Allocator, conn: *const Conn) !void {
     var salted: [32]u8 = undefined;
     var auth_message: std.ArrayList(u8) = .empty;
     defer auth_message.deinit(gpa);
+    var msg_buf: std.ArrayList(u8) = .empty;
+    defer msg_buf.deinit(gpa);
     var scram_started = false;
 
     while (true) {
-        const msg = try pgMessage(conn);
+        const msg = try pgMessage(gpa, conn, &msg_buf);
         switch (msg[0]) {
             'R' => {
                 if (msg.len < 9) return error.Protocol;
@@ -540,15 +559,22 @@ fn pgStartup(gpa: std.mem.Allocator, conn: *const Conn) !void {
     }
 }
 
-/// Reads one framed protocol message. The returned slice points into the
-/// reader's buffer and stays valid until the next read.
-fn pgMessage(conn: *const Conn) ![]u8 {
-    const header = try conn.reader.peek(5);
+const max_pg_message_bytes: usize = 64 * 1024 * 1024;
+
+/// Reads one framed protocol message into `buf`, so messages larger than the
+/// socket/TLS read buffer are still received completely.
+fn pgMessage(gpa: std.mem.Allocator, conn: *const Conn, buf: *std.ArrayList(u8)) ![]u8 {
+    var header: [5]u8 = undefined;
+    try conn.reader.readSliceAll(&header);
     const length = std.mem.readInt(u32, header[1..5], .big);
     if (length < 4) return error.Protocol;
     const frame_len = 1 + @as(usize, length);
-    if (frame_len > conn.reader.buffer.len) return error.Protocol;
-    return try conn.reader.take(frame_len);
+    if (frame_len > max_pg_message_bytes) return error.Protocol;
+    buf.clearRetainingCapacity();
+    try buf.resize(gpa, frame_len);
+    @memcpy(buf.items[0..5], &header);
+    try conn.reader.readSliceAll(buf.items[5..]);
+    return buf.items;
 }
 
 /// Write one framed message: one type byte, a big-endian int32 length
@@ -616,14 +642,17 @@ fn readCstring(cursor: *usize, payload: []const u8) ![]const u8 {
 /// Parse `RowDescription` ('T'): column names and type OIDs.
 fn parseRowDescription(gpa: std.mem.Allocator, payload: []const u8) ![]const PgCol {
     var cursor: usize = 0;
-    const count: usize = @intCast(try readI16(&cursor, payload));
+    const raw_count = try readI16(&cursor, payload);
+    if (raw_count < 0) return error.Protocol;
+    const count: usize = @intCast(raw_count);
     var cols: std.ArrayList(PgCol) = .empty;
     errdefer cols.deinit(gpa);
     var i: usize = 0;
     while (i < count) {
         const name = try readCstring(&cursor, payload);
+        if (cursor + 18 > payload.len) return error.Protocol;
         cursor += 6; // skip tableOID(4) tableAttr(2)
-        const typ = std.mem.readInt(u32, @as(*const [4]u8, @ptrCast(payload[cursor..].ptr)), .big);
+        const typ = std.mem.readInt(u32, payload[cursor..][0..4], .big);
         cursor += 4;
         cursor += 8; // skip typLen(2) typModifier(4) format(2)
         try cols.append(gpa, .{ .name = try allocCopy(gpa, name), .typ = typ });
@@ -635,7 +664,9 @@ fn parseRowDescription(gpa: std.mem.Allocator, payload: []const u8) ![]const PgC
 /// Parse `DataRow` ('D') against the column descriptors.
 fn parseDataRow(gpa: std.mem.Allocator, cols: []const PgCol, payload: []const u8) ![]const PgCell {
     var cursor: usize = 0;
-    const count: usize = @intCast(try readI16(&cursor, payload));
+    const raw_count = try readI16(&cursor, payload);
+    if (raw_count < 0) return error.Protocol;
+    const count: usize = @intCast(raw_count);
     if (count != cols.len) return error.Protocol;
     var cells: std.ArrayList(PgCell) = .empty;
     errdefer cells.deinit(gpa);
@@ -910,6 +941,15 @@ pub fn isRunnableStatement(sql: []const u8) bool {
             }
             quote = null;
         } else switch (c) {
+            '-' => if (i + 1 < sql.len and sql[i + 1] == '-') {
+                i += 2;
+                while (i < sql.len and sql[i] != '\n') i += 1;
+            },
+            '/' => if (i + 1 < sql.len and sql[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < sql.len and !(sql[i] == '*' and sql[i + 1] == '/')) i += 1;
+                if (i + 1 < sql.len) i += 1 else i = sql.len - 1;
+            },
             '\'', '"' => quote = c,
             ';' => if (std.mem.trim(u8, sql[i + 1 ..], " \t\r\n").len != 0) return false,
             else => {},
@@ -1035,8 +1075,12 @@ pub fn respondQueryRequest(
                 },
                 .text => try appendJsonString(allocator, &out, cell.text),
                 .real => {
-                    var number_buf: [40]u8 = undefined;
-                    try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{cell.real}));
+                    if (!std.math.isFinite(cell.real)) {
+                        try out.appendSlice(allocator, "null");
+                    } else {
+                        var number_buf: [40]u8 = undefined;
+                        try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{cell.real}));
+                    }
                 },
             }
         }
@@ -1165,8 +1209,15 @@ test "only a single statement is runnable" {
     try std.testing.expect(isRunnableStatement("SELECT ';' AS semicolon"));
     try std.testing.expect(isRunnableStatement("SELECT 1;   "));
     try std.testing.expect(!isRunnableStatement("SELECT 1; DROP TABLE todos"));
+    try std.testing.expect(!isRunnableStatement("SELECT 1 -- ';\n; DROP TABLE todos"));
     try std.testing.expect(!isRunnableStatement("SELECT 1\x00"));
     try std.testing.expect(!isRunnableStatement("  \n\t "));
+}
+
+test "malformed row description frames fail with error.Protocol instead of panicking" {
+    try std.testing.expectError(error.Protocol, parseRowDescription(std.testing.allocator, &.{ 0xff, 0xff }));
+    try std.testing.expectError(error.Protocol, parseRowDescription(std.testing.allocator, &.{ 0, 1, 'a', 0, 0, 0 }));
+    try std.testing.expectError(error.Protocol, parseDataRow(std.testing.allocator, &.{}, &.{ 0xff, 0xff }));
 }
 
 test "parameters are encoded as text values, never as SQL" {
