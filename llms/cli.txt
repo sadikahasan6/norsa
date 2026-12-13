@@ -6,11 +6,11 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 
 - Command — Description
 
-- ns init — Scaffold a new app with pages, layouts, public/ , and the shad-norsa components.
+- ns init — Scaffold a new app with pages, layouts, public/ , and the norsa-components.
 - ns init db — Configure PostgreSQL or SQLite in .env .
 - ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
 - ns init auth — Add session auth with login, register, and logout routes.
-- ns dev — Start the development server with hot reload. Defaults to 127.0.0.1:8080 .
+- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:8080 .
 - ns build — Build the production bundle into dist/ .
 - ns build --binary — Emit a standalone server binary that runs without Zig installed.
 - ns build --static — Write a self-contained static site to dist-static/ for any static host.

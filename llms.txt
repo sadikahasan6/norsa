@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.0.8. Every page below is also one plain-text file, so a client can read only what it needs. https://sadikahasan6.codeberg.page/norsa/llms-full.txt has all of them in one file.
+Version 0.0.9. Every page below is also one plain-text file, so a client can read only what it needs. https://sadikahasan6.codeberg.page/norsa/llms-full.txt has all of them in one file.
 
 ## Docs
 
@@ -13,10 +13,73 @@ Version 0.0.8. Every page below is also one plain-text file, so a client can rea
 - [Scripts](https://sadikahasan6.codeberg.page/norsa/llms/scripts.txt): <norsa:script> holds page state and functions. The runtime keeps the DOM in sync with that state — no virtual DOM, no hydration bundle to download.
 - [Database & auth](https://sadikahasan6.codeberg.page/norsa/llms/database.txt): Norsa ships with SQLite and PostgreSQL support, one query API, a browser studio, and cookie sessions. A project can stay database-free until it...
 - [CLI reference](https://sadikahasan6.codeberg.page/norsa/llms/cli.txt): One binary scaffolds, runs, builds, and ships a Norsa app. Every command works from the project root and reads the .nsn config when present.
+- [Development toolbar](https://sadikahasan6.codeberg.page/norsa/llms/devtools.txt): Every page served by ns dev carries a small dev bar in the bottom-right corner. Click the Norsa leaf — or press Ctrl+Shift+D — and a taskbar...
 - [Production](https://sadikahasan6.codeberg.page/norsa/llms/production.txt): Norsa builds a static bundle plus a small server that can resolve dynamic routes. You can deploy either one, or both — and the standalone server...
+- [Benchmarks](https://sadikahasan6.codeberg.page/norsa/llms/benchmarks.txt): Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Every framework serves the same two endpoints — /plaintext (“Hello,...
+
+## Components
+
+All 55 components, each with a live preview, install snippet, usage code, and API reference:
+
+- [Accordion](https://sadikahasan6.codeberg.page/norsa/components/accordion/): A vertically stacked set of headings that reveal content.
+- [Alert](https://sadikahasan6.codeberg.page/norsa/components/alert/): Displays a callout for user attention.
+- [AlertDialog](https://sadikahasan6.codeberg.page/norsa/components/alert-dialog/): A modal dialog that interrupts the user with important content and expects a response.
+- [AspectRatio](https://sadikahasan6.codeberg.page/norsa/components/aspect-ratio/): Displays content within a fixed aspect ratio.
+- [Avatar](https://sadikahasan6.codeberg.page/norsa/components/avatar/): An image element with a fallback for representing the user.
+- [Badge](https://sadikahasan6.codeberg.page/norsa/components/badge/): Displays a badge or a component that looks like a badge.
+- [Breadcrumb](https://sadikahasan6.codeberg.page/norsa/components/breadcrumb/): Displays the path to the current resource using a hierarchy of links.
+- [Button](https://sadikahasan6.codeberg.page/norsa/components/button/): Displays a button or a component that looks like a button.
+- [ButtonGroup](https://sadikahasan6.codeberg.page/norsa/components/button-group/): Groups related buttons into a single visual unit.
+- [Calendar](https://sadikahasan6.codeberg.page/norsa/components/calendar/): A date field component that lets users select a date.
+- [Card](https://sadikahasan6.codeberg.page/norsa/components/card/): Displays a card with header, content, and footer.
+- [Carousel](https://sadikahasan6.codeberg.page/norsa/components/carousel/): A horizontally scrollable container for slides.
+- [Chart](https://sadikahasan6.codeberg.page/norsa/components/chart/): A container for data visualizations.
+- [Checkbox](https://sadikahasan6.codeberg.page/norsa/components/checkbox/): A control that allows the user to toggle between checked and unchecked.
+- [Collapsible](https://sadikahasan6.codeberg.page/norsa/components/collapsible/): An interactive component that expands and collapses a panel.
+- [Command](https://sadikahasan6.codeberg.page/norsa/components/command/): A command palette for fast, keyboard-driven navigation.
+- [ContextMenu](https://sadikahasan6.codeberg.page/norsa/components/context-menu/): Displays a menu triggered by a right click.
+- [DatePicker](https://sadikahasan6.codeberg.page/norsa/components/date-picker/): A calendar in a popover that fills a date field.
+- [Dialog](https://sadikahasan6.codeberg.page/norsa/components/dialog/): A modal dialog that overlays the page.
+- [Drawer](https://sadikahasan6.codeberg.page/norsa/components/drawer/): A panel that slides in from the bottom of the screen.
+- [DropdownMenu](https://sadikahasan6.codeberg.page/norsa/components/dropdown-menu/): Displays a menu to the user, triggered by a button.
+- [Empty](https://sadikahasan6.codeberg.page/norsa/components/empty/): A composable empty state for lists and tables.
+- [Field](https://sadikahasan6.codeberg.page/norsa/components/field/): A form field wrapper with a label, control, and help text.
+- [Form](https://sadikahasan6.codeberg.page/norsa/components/form/): A form wrapper with consistent spacing and submission attributes.
+- [HoverCard](https://sadikahasan6.codeberg.page/norsa/components/hover-card/): A card that appears when hovering over a link or element.
+- [Input](https://sadikahasan6.codeberg.page/norsa/components/input/): A text input field.
+- [InputGroup](https://sadikahasan6.codeberg.page/norsa/components/input-group/): Groups an input with addons such as prefixes and buttons.
+- [InputOTP](https://sadikahasan6.codeberg.page/norsa/components/input-otp/): A one-time password input with individual character slots.
+- [Item](https://sadikahasan6.codeberg.page/norsa/components/item/): A flexible row for lists, menus, and settings.
+- [Kbd](https://sadikahasan6.codeberg.page/norsa/components/kbd/): Displays keyboard keys and shortcuts.
+- [Label](https://sadikahasan6.codeberg.page/norsa/components/label/): A label for a form control.
+- [Menubar](https://sadikahasan6.codeberg.page/norsa/components/menubar/): A horizontal menu bar with menus.
+- [NativeSelect](https://sadikahasan6.codeberg.page/norsa/components/native-select/): A native select element styled like the rest of norsa-components.
+- [NavigationMenu](https://sadikahasan6.codeberg.page/norsa/components/navigation-menu/): A collection of links for site navigation.
+- [Pagination](https://sadikahasan6.codeberg.page/norsa/components/pagination/): Pagination with previous, next, and page links.
+- [Popover](https://sadikahasan6.codeberg.page/norsa/components/popover/): A popover that displays rich content next to its trigger.
+- [Progress](https://sadikahasan6.codeberg.page/norsa/components/progress/): Displays an indicator showing the completion progress of a task.
+- [RadioGroup](https://sadikahasan6.codeberg.page/norsa/components/radio-group/): A set of radio controls where only one option can be selected.
+- [Resizable](https://sadikahasan6.codeberg.page/norsa/components/resizable/): A container with two panes separated by a draggable divider.
+- [ScrollArea](https://sadikahasan6.codeberg.page/norsa/components/scroll-area/): A scrollable area with custom overflow styling.
+- [Select](https://sadikahasan6.codeberg.page/norsa/components/select/): A select component styled like the rest of norsa-components.
+- [Separator](https://sadikahasan6.codeberg.page/norsa/components/separator/): Visually separates content, horizontally or vertically.
+- [Sheet](https://sadikahasan6.codeberg.page/norsa/components/sheet/): A panel that slides in from the side of the screen.
+- [Sidebar](https://sadikahasan6.codeberg.page/norsa/components/sidebar/): A vertical navigation container for app sections.
+- [Skeleton](https://sadikahasan6.codeberg.page/norsa/components/skeleton/): A placeholder shown while content is loading.
+- [Slider](https://sadikahasan6.codeberg.page/norsa/components/slider/): An input where the user selects a value from a range.
+- [Sonner](https://sadikahasan6.codeberg.page/norsa/components/sonner/): A toast notification container.
+- [Spinner](https://sadikahasan6.codeberg.page/norsa/components/spinner/): A loading indicator.
+- [Switch](https://sadikahasan6.codeberg.page/norsa/components/switch/): A control that toggles between on and off.
+- [Table](https://sadikahasan6.codeberg.page/norsa/components/table/): A responsive table for tabular data.
+- [Tabs](https://sadikahasan6.codeberg.page/norsa/components/tabs/): Layered sections of content shown one at a time.
+- [Textarea](https://sadikahasan6.codeberg.page/norsa/components/textarea/): A multi-line text input.
+- [Toggle](https://sadikahasan6.codeberg.page/norsa/components/toggle/): A two-state button that can be on or off.
+- [ToggleGroup](https://sadikahasan6.codeberg.page/norsa/components/toggle-group/): A set of toggle buttons grouped together.
+- [Tooltip](https://sadikahasan6.codeberg.page/norsa/components/tooltip/): A popup that displays information related to an element.
 
 ## More
 
 - [Source code](https://codeberg.org/sadikahasan6/Norsa)
 - [Download the CLI](https://sadikahasan6.codeberg.page/norsa/dist/)
+- [Sitemap](https://sadikahasan6.codeberg.page/norsa/sitemap.xml)
 - [Norsa docs for agents](https://sadikahasan6.codeberg.page/norsa/llms/index.txt): the same index as a page

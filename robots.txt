@@ -1,0 +1,54 @@
+# Norsa welcomes search engines and AI crawlers.
+#
+# The fastest way to read these docs as an AI client:
+#   llms.txt      short index with one-line descriptions of every page
+#   llms-full.txt every docs page in a single plain-text file
+#   llms/<page>.txt  one plain-text file per docs page
+#   sitemap.xml   every route on the site
+#
+# Note: this file only takes effect when the site is served from a domain
+# root; under a sub-path (like /norsa on Codeberg Pages) crawlers look for
+# robots.txt at the domain root instead. It is shipped anyway so root
+# deployments get the permissive policy below.
+
+User-agent: *
+Allow: /
+
+# AI crawlers and assistants are explicitly welcome.
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: cohere-ai
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+Sitemap: https://sadikahasan6.codeberg.page/norsa/sitemap.xml

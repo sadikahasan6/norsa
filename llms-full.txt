@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.0.8. Site: https://sadikahasan6.codeberg.page/norsa
+Version 0.0.9. Site: https://sadikahasan6.codeberg.page/norsa
 
 
 ---
@@ -20,6 +20,8 @@ One command downloads `ns` and puts it on your PATH. It needs no Zig, no npm and
 On Windows, run the command in PowerShell. It puts `ns.exe` in `%USERPROFILE%\.norsa\bin` and adds that folder to your PATH. Check the install with `ns version` in a new terminal.
 
 On macOS, the installer clears the quarantine flag, because Gatekeeper refuses an unsigned binary that carries it. A copy you download with a browser keeps the flag: run `xattr -d com.apple.quarantine ~/.norsa/bin/ns` once before the first run.
+
+On FreeBSD, the same one-command installer works and picks the native amd64 or arm64 build. No Linux emulation is involved: the release binaries are cross-compiled with Zig and run directly on FreeBSD.
 
 ### Windows: if SmartScreen blocks ns.exe
 
@@ -47,12 +49,14 @@ The installer above is a shell script. If you prefer a file, download the archiv
 - Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
 - macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
 - macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
+- FreeBSD x64 — [ns-freebsd-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-x64.tar.gz)
+- FreeBSD arm64 — [ns-freebsd-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-arm64.tar.gz)
 - Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
 - Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
 
 All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
 
-#### Linux and macOS
+#### Linux, macOS, and FreeBSD
 
 ```
 curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
@@ -64,7 +68,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ns version
 ```
 
-Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
+Change the file name for arm64, macOS, or FreeBSD. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
 
 #### Windows
 
@@ -92,7 +96,7 @@ export PATH="$PWD/zig-out/bin:$PATH"
 ns version
 ```
 
-On Windows, add `zig-out\bin` to your PATH instead. The CLI is one executable: `ns.exe`.
+On Windows, add `zig-out\bin` to your PATH instead. The CLI is one executable: `ns.exe`. On FreeBSD, install Zig 0.17.1 or later built for FreeBSD first (for example via zigup), then run the same commands.
 
 ## 3. Scaffold a project
 
@@ -119,7 +123,7 @@ my-app/
 │   │   ├── page.nsn
 │   │   └── error.nsn
 │   └── lib/
-│       ├── shad-norsa/
+│       ├── norsa-components/
 │       └── tabler-icons v3.51.0/
 └── dist/          # after ns build
 ```
@@ -162,7 +166,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [02 · Routing Pages, nested layouts, dynamic slugs, and protected routes. Learn the file map →](/docs/routing)
 
-[03 · Templates Bindings, control flow, shad-norsa components, and icons. Write a page →](/docs/templates)
+[03 · Templates Bindings, control flow, norsa-components, and icons. Write a page →](/docs/templates)
 
 [04 · Scripts Reactive state, actions, and client-side behavior with .nsn scripts. Add interactivity →](/docs/scripts)
 
@@ -170,7 +174,9 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [06 · Production Build the bundle, emit a standalone binary, and deploy without Zig. Ship it →](/docs/production)
 
-[07 · Components Browse all 55 shad-norsa components with previews and API references. Browse components →](/components)
+[07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
+
+[08 · Components Browse all 55 norsa-components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 
@@ -183,10 +189,6 @@ ns build --binary
 ```
 
 Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.
-
-Good to know
-
-SQLite files always live in `db/`. Run `zig build` from the framework root; it does not need a `.env` file.
 
 
 ---
@@ -235,7 +237,7 @@ Prefix a folder with `+`. The server checks the session before the page renders;
 src/pages/+dashboard/page.nsn   # signed-in users only
 ```
 
-Pages can read the resolved identity from `norsa.signedIn` and `norsa.user.name`. No client-side auth guard is needed.
+Pages can read the resolved identity from `norsa.signedIn` and `norsa.user.name`, plus `norsa.version` for the framework version that rendered the page. No client-side auth guard is needed.
 
 ## Not found and errors
 
@@ -283,9 +285,9 @@ Put an expression in braces to bind text, attributes, events, title, or conditio
 
 Static conditions are folded while the page builds. Dynamic ones ship as lightweight markers that update in place when state changes.
 
-## Using shad-norsa
+## Using norsa-components
 
-`ns init` unpacks 55 components into `src/lib/shad-norsa/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
+`ns init` unpacks 55 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
 
 ```
 <Card title="Deploy faster" description="One binary, zero runtime.">
@@ -308,7 +310,7 @@ Rendered inline, no network request.
 
 `dark:` utilities compile to a descendant selector. Add `class="dark"` to a root element to switch themes; the starter layout does this from a localStorage setting with a system fallback.
 
-Full component notes ship inside your project at `src/lib/shad-norsa/README.md`. See the [visual gallery](/components) for live examples.
+Full component notes ship inside your project at `src/lib/norsa-components/README.md`. See the [visual gallery](/components) for live examples.
 
 
 ---
@@ -493,11 +495,11 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 
 - Command — Description
 
-- ns init — Scaffold a new app with pages, layouts, public/ , and the shad-norsa components.
+- ns init — Scaffold a new app with pages, layouts, public/ , and the norsa-components.
 - ns init db — Configure PostgreSQL or SQLite in .env .
 - ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
 - ns init auth — Add session auth with login, register, and logout routes.
-- ns dev — Start the development server with hot reload. Defaults to 127.0.0.1:8080 .
+- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:8080 .
 - ns build — Build the production bundle into dist/ .
 - ns build --binary — Emit a standalone server binary that runs without Zig installed.
 - ns build --static — Write a self-contained static site to dist-static/ for any static host.
@@ -570,6 +572,47 @@ ns db:studio
 Optional project settings live in a `.nsn` file at the project root. The supported keys are `port`, `host`, `database`, `auth`, and `publicDir`. Command-line flags win over the config file.
 
 [← Installation](/docs/installation) [Deploy to production →](/docs/production)
+
+
+---
+
+<!-- Generated from site/src/pages/docs/devtools/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Development toolbar
+
+Every page served by `ns dev` carries a small dev bar in the bottom-right corner. Click the Norsa leaf — or press `Ctrl+Shift+D` — and a taskbar slides up from the bottom edge with everything about the request being served: timings, routes, components, database state, and logs. Press `Esc` to close it.
+
+## The tabs
+
+- Tab — What it shows
+
+- Request — Method, path, status, the page file that answered, server render time, response size, request and navigation counters, and the Norsa version.
+- Timers — Server render time, time to first byte, DOM content loaded, load event, transfer size, navigation type, uptime, and JS heap usage — plus a waterfall timeline of the render phases (routing, page read, component expansion, layout expansion, binding compilation, assembly), each bar positioned by start offset and duration on a shared time axis.
+- Routes — The matched route, its page file, and the layout chain — plus, at the bottom, every route in the project as clickable links with a filter box.
+- Components — Each component file the render expanded, with use counts ( ×N when a component appears more than once).
+- Database — Connection status with a dot: green when connected, red when the connection failed or no DB_* settings exist. Queries executed in this tab and the last SQL statement, with status and duration.
+- Hot reload — Watcher state, poll interval, and counters for polls, reloads, re-renders, and navigations — plus Re-render now and Reload page actions.
+- Logs — console.warn and console.error output, uncaught errors, and unhandled promise rejections captured in this tab.
+
+## All available routes
+
+The bottom of the Routes tab lists every route the project defines — each `page.nsn` under `src/pages` with the URL it answers and its source file. Type in the filter box to narrow the list, and click a row to navigate there through the normal client-side router. The route you are currently on is marked, dynamic `[slug]` patterns are tagged dynamic, and protected `+folder` routes are tagged auth.
+
+## Database status dot
+
+The Database tab carries the connection state at a glance in two places: a dot next to the Status row inside the tab, and a small floating dot in the top-right corner of the tab button itself, like a notification badge. Green means the database answered; red means it errored or is not configured at all. The trigger button in the corner of the page shows a similar dot for the HTTP status of the current document — green for 2xx, blue for 3xx, amber for 4xx, red for 5xx.
+
+## How it works
+
+`ns dev` injects the toolbar and a per-request data object (`window.__norsaDebug`) into the head of every HTML response, including the error page. While rendering, the server records the page file, the layout chain, and every component file the composer expanded; the routes list is built by walking `src/pages` on each response, so a page added while the server runs shows up on the next navigation — no restart needed.
+
+The bar lives outside `<body>` and reads its request fields from the document currently on screen, so client-side navigation keeps the bar open with its counters intact while the route, status, and timings refresh. Counters and captured logs are per browser tab (kept in `sessionStorage`); the reset button at the right of the bar clears them.
+
+## Development only
+
+The toolbar exists only under `ns dev`. Production builds and static sites never contain it or the debug data — check any file in `dist/` or `dist-static/` and there is no toolbar markup to remove. See [Production](/docs/production) for how the built output is served.
+
+[← CLI reference](/docs/cli) [Components →](/components)
 
 
 ---
@@ -659,4 +702,67 @@ vercel --cwd .
 
 The project's `.env` is copied into the bundle when it exists, so database and port settings work there too. Otherwise set the variables in Vercel. Vercel runs `server.ts`, which starts the binary and forwards requests to it.
 Reproducible builds The framework repository itself needs only `zig build`. There is no root `.env`, and removing one does not change the build.
+
+
+---
+
+<!-- Generated from site/src/pages/docs/benchmarks/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Benchmarks
+
+Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Every framework serves the same two endpoints — `/plaintext` (“Hello, World!”) and `/html` (a 10-item list rendered through the framework) — measured production-style on loopback. Full methodology, raw runs, and reproduction steps live in `bench/` in the repository.
+
+## Results
+
+Median of 3 runs (50 connections, 10 s each, autocannon). Zero errors in all 72 runs. Norsa rows are from the later re-run after precompressed responses; all other rows are from the full-suite run.
+
+- Framework — Endpoint — Median req/s — Avg latency — p99 latency — Bytes/resp
+
+- axum — /plaintext — 23,294 — 1.61 ms — 4 ms — 130
+- axum — /html — 23,184 — 1.62 ms — 4 ms — 387
+- ziex — /plaintext — 18,859 — 2.17 ms — 5 ms — 70
+- ziex — /html — 22,533 — 1.76 ms — 4 ms — 287
+- norsa — /plaintext — 18,599 — 2.21 ms — 5 ms — 6,384
+- norsa — /html — 16,308 — 2.55 ms — 6 ms — 16,950
+- sveltekit — /plaintext — 6,389 — 7.34 ms — 18 ms — 136
+- sveltekit — /html — 2,577 — 18.89 ms — 36 ms — 4,201
+- laravel — /plaintext — 3,705 — 12.99 ms — 40 ms — 1,078
+- laravel — /html — 2,232 — 21.85 ms — 72 ms — 1,336
+- django — /plaintext — 2,199 — 22.21 ms — 42 ms — 189
+- django — /html — 1,521 — 32.32 ms — 43 ms — 517
+
+## When and where
+- Run A (full suite): 2026-12-13 23:45 – 2026-12-14 00:06 (+06:00), clean machine.
+- Run B (Norsa only, after precompressed responses): 2026-12-14 ~00:20 (+06:00).
+- Where: loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (kernel 7.3.7-2-cachyos, x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are modest; treat comparisons as relative.
+
+## Versions and sizes
+
+- Framework — Version built — Server binary — Notes
+
+- Norsa — 0.0.8-dev tree (see repo) — 1,817,896 B (A) / 1,818,944 B (B) — ReleaseSmall, linux-musl x86_64 standalone; Zig 0.17.1
+- Axum — 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) — 1,867,840 B — Release build; Rust 1.100.1
+- Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10
+- SvelteKit — 3.5.2 — — (interpreter) — adapter-node build on Bun 1.4.5
+- Ziex — 0.2.0-dev — 16,544,568 B — Release-fast bundle; SQLite/KV features compiled in
+- Laravel Rust — framework 0.3.0 — 40,837,816 B — Release build; SQLite, memory session/cache
+
+Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bun 1.4.5 · Python 3.14.10.
+
+## Methodology
+- Load: autocannon, 50 connections, 10 s per run, 3 runs per endpoint, median reported; warmup before measuring.
+- Norsa: standalone server binary from `ns build --binary` (ReleaseSmall), serving the prebuilt bundle from memory; dynamic routes render per request.
+- Axum: release binary, multi-thread Tokio runtime.
+- Django: Gunicorn sync workers (2 × 2 threads), `DEBUG=False`.
+- SvelteKit: adapter-node build executed on the Bun runtime.
+- Ziex: release-fast bundle binary (template defaults).
+- Laravel Rust: release skeleton build on SQLite with in-memory session/cache drivers; plain handlers, no frontend build.
+
+## Reading the numbers
+- `/plaintext` mostly measures framework + HTTP-stack overhead per request; `/html` adds template/render work.
+- Bytes/resp counts headers (autocannon throughput), which is why bare-text endpoints show ~70–190 bytes. Norsa’s per-response bytes are dominated by the client runtimes shipped inline in every document head: the navigation runtime (~5.8 KB, always) plus the bindings runtime (~10 KB, only on pages that use bindings or scripts — binding-free pages skip it).
+- The production server gzips when the client sends `Accept-Encoding: gzip` (the 6.1 KB plaintext response goes out as 2,207 bytes); autocannon does not send that header, so the bench table’s bytes are identity sizes. Gzipped variants are precomputed once — bundle assets at startup, dynamic entries on first render — so a gzip response costs the same per-request CPU as identity.
+- Run-to-run spread: most pairs are tight (±5%) on a clean machine; Laravel /plaintext and Ziex /plaintext vary most on this shared, throttling-prone CPU.
+
+[← Development toolbar](/docs/devtools) [Production →](/docs/production)
 
