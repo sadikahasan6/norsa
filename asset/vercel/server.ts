@@ -1,12 +1,20 @@
-// server.ts
+// server.ts — Vercel Node function fronting the bundled norsa-server binary.
+// Spawns the binary on a private loopback port on cold start and proxies
+// requests to it. The binary serves dist/ (and renders dynamic routes from
+// src/) relative to its working directory, which is this bundle's root.
+import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import * as http from "node:http";
 import { basename, join } from "node:path";
 
-const INTERNAL_PORT = 8080;
+// The binary's port must not collide with any port the platform itself
+// binds (commonly 8080): if both want the same port, the binary dies with
+// EADDRINUSE and every request would time out waiting for it.
+const INTERNAL_PORT = 18080;
 const ROOT_DIR = process.cwd();
 const BIN_PATH = join(ROOT_DIR, "norsa-server");
 
-// Vercel's function bundle is read-only, but SQLite needs to create journal
+// The function bundle is read-only, but SQLite needs to create journal
 // files next to the database. Copy the bundled DB to /tmp on cold start so
 // reads (and writes) work. The copy lives for the life of the instance.
 function resolveDatabasePath(): string | undefined {
@@ -29,10 +37,23 @@ function resolveDatabasePath(): string | undefined {
 
 const DB_PATH = resolveDatabasePath();
 
-let proc: ReturnType<typeof Bun.spawn> | null = null;
+let proc: ChildProcess | null = null;
 let readyPromise: Promise<void> | null = null;
 
-function ensureServerRunning() {
+function tryConnectOnce(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { host: "127.0.0.1", port: INTERNAL_PORT, path: "/" },
+      (res) => {
+        res.resume();
+        resolve(true);
+      },
+    );
+    req.on("error", () => resolve(false));
+  });
+}
+
+function ensureServerRunning(): Promise<void> {
   if (readyPromise) return readyPromise;
 
   readyPromise = (async () => {
@@ -40,16 +61,14 @@ function ensureServerRunning() {
       throw new Error(`Binary not found at ${BIN_PATH}`);
     }
 
-    // Ensure executable permissions in Vercel's read-only filesystem
+    // Ensure executable permissions in the read-only bundle filesystem.
     try {
       chmodSync(BIN_PATH, 0o755);
     } catch {
       // Ignore if already executable on read-only layer
     }
 
-    // The binary serves dist/ relative to its working directory, and dist/
-    // lives next to it in the bundle root, so run it from the root.
-    proc = Bun.spawn([BIN_PATH], {
+    proc = spawn(BIN_PATH, [], {
       cwd: ROOT_DIR,
       env: {
         ...process.env,
@@ -57,18 +76,14 @@ function ensureServerRunning() {
         TRUST_PROXY_PROTO: process.env.TRUST_PROXY_PROTO ?? (process.env.VERCEL ? "1" : ""),
         ...(DB_PATH ? { DB_DATABASE: DB_PATH } : {}),
       },
-      stdout: "inherit",
-      stderr: "inherit",
+      stdio: "inherit",
     });
 
-    // Wait for the binary's HTTP server to accept connections (up to 3s)
-    for (let i = 0; i < 60; i++) {
-      try {
-        await fetch(`http://127.0.0.1:${INTERNAL_PORT}/`);
-        return;
-      } catch {
-        await Bun.sleep(50);
-      }
+    // Wait for the binary's HTTP server to accept connections (up to 5s:
+    // cold starts walk the whole bundle before listening).
+    for (let i = 0; i < 100; i++) {
+      if (await tryConnectOnce()) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     throw new Error("Timed out waiting for custom binary to start");
   })().catch((err) => {
@@ -80,29 +95,59 @@ function ensureServerRunning() {
   return readyPromise;
 }
 
-Bun.serve({
-  async fetch(req) {
-    try {
-      await ensureServerRunning();
-    } catch (err) {
-      return Response.json(
-        { error: err instanceof Error ? err.message : String(err) },
-        { status: 502 },
-      );
+export default async function handler(req: http.IncomingMessage, res: http.ServerResponse) {
+  try {
+    await ensureServerRunning();
+  } catch (err) {
+    res.writeHead(502, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
+
+  const proxyReq = http.request(
+    {
+      host: "127.0.0.1",
+      port: INTERNAL_PORT,
+      path: req.url || "/",
+      method: req.method || "GET",
+      headers: {
+        ...req.headers,
+        // The binary keep-alives its sockets; ask it to close after
+        // responding so the upstream body terminates promptly.
+        connection: "close",
+        "x-forwarded-host": req.headers.host || "",
+      },
+    },
+    (upstream) => {
+      // Buffer the upstream body before answering: streaming it straight
+      // through can leave the response unterminated (clients then see
+      // complete headers but an empty body).
+      const chunks: Buffer[] = [];
+      upstream.on("data", (chunk: Buffer) => chunks.push(chunk));
+      upstream.on("end", () => {
+        const body = Buffer.concat(chunks);
+        console.log(
+          `proxy ${req.method} ${req.url} -> status=${upstream.statusCode} ` +
+            `enc=${upstream.headers["content-encoding"] ?? ""} body=${body.length}`,
+        );
+        const headers: Record<string, string | string[]> = {};
+        for (const [key, value] of Object.entries(upstream.headers)) {
+          if (value !== undefined && key.toLowerCase() !== "content-length") {
+            headers[key] = value;
+          }
+        }
+        res.writeHead(upstream.statusCode || 502, headers);
+        res.end(body);
+      });
+    },
+  );
+
+  proxyReq.on("error", (err) => {
+    if (!res.headersSent) {
+      res.writeHead(502, { "content-type": "application/json" });
     }
+    res.end(JSON.stringify({ error: String(err) }));
+  });
 
-    const url = new URL(req.url);
-    const targetUrl = `http://127.0.0.1:${INTERNAL_PORT}${url.pathname}${url.search}`;
-
-    // Forward headers, method, and body to your binary
-    const headers = new Headers(req.headers);
-    headers.set("x-forwarded-host", url.host);
-
-    return fetch(targetUrl, {
-      method: req.method,
-      headers,
-      body: req.body,
-      redirect: "manual",
-    });
-  },
-});
+  req.pipe(proxyReq);
+}

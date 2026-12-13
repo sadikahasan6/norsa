@@ -63,3 +63,6 @@ bench/**/bun.lockb
 bench/wrk/
 bench/results/raw/
 bench/laravel-rust-app/
+
+# Vercel deployment mirror (independent GitHub repo, synced by site/deploy-vercel.sh)
+site/deploy-vercel
