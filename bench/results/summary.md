@@ -1,7 +1,7 @@
 | Framework | Endpoint | Median req/s | Avg latency (ms) | p99 latency (ms) | Bytes/resp | Errors |
 |-----------|----------|-------------:|-----------------:|-----------------:|-----------:|-------:|
-| norsa | /plaintext | 17,049 | 2.43 | 5.00 | 6,384 | 0 |
-| norsa | /html | 16,567 | 2.50 | 6.00 | 16,950 | 0 |
+| norsa | /plaintext | 18,599 | 2.21 | 5.00 | 6,384 | 0 |
+| norsa | /html | 16,308 | 2.55 | 6.00 | 16,951 | 0 |
 | axum | /plaintext | 23,294 | 1.61 | 4.00 | 130 | 0 |
 | axum | /html | 23,184 | 1.62 | 4.00 | 387 | 0 |
 | django | /plaintext | 2,199 | 22.21 | 42.00 | 189 | 0 |

@@ -44,8 +44,8 @@ Median of 3 runs (50 connections, 10 s each), autocannon. Zero errors in all 72 
 
 | Framework | Endpoint | Median req/s | Avg latency (ms) | p99 latency (ms) | Bytes/resp | Errors |
 |-----------|----------|-------------:|-----------------:|-----------------:|-----------:|-------:|
-| norsa | /plaintext | 17,049 | 2.43 | 5.00 | 6,384 | 0 |
-| norsa | /html | 16,567 | 2.50 | 6.00 | 16,950 | 0 |
+| norsa | /plaintext | 18,599 | 2.21 | 5.00 | 6,384 | 0 |
+| norsa | /html | 16,308 | 2.55 | 6.00 | 16,950 | 0 |
 | axum | /plaintext | 23,294 | 1.61 | 4.00 | 130 | 0 |
 | axum | /html | 23,184 | 1.62 | 4.00 | 387 | 0 |
 | django | /plaintext | 2,199 | 22.21 | 42.00 | 189 | 0 |
@@ -57,9 +57,10 @@ Median of 3 runs (50 connections, 10 s each), autocannon. Zero errors in all 72 
 | laravel | /plaintext | 3,705 | 12.99 | 40.00 | 1,078 | 0 |
 | laravel | /html | 2,232 | 21.85 | 72.00 | 1,336 | 0 |
 
-Run-to-run spread (min–max req/s): most pairs are tight (±5%) on a clean
-machine; laravel /plaintext (2.9k–5.3k) and ziex /plaintext (18.4k–23.5k)
-vary most on this shared, throttling-prone CPU. Bytes/resp counts headers
+Norsa rows re-measured after the precompression change (other rows are from
+the full clean-machine run). Run-to-run spread (min–max req/s): most pairs
+are tight (±5%) on a clean machine; laravel /plaintext (2.9k–5.3k) and
+ziex /plaintext (18.4k–23.5k) vary most on this shared, throttling-prone CPU. Bytes/resp counts headers
 (autocannon throughput), which is why bare-text endpoints show ~70–190
 bytes. Previous runs on a contaminated machine (leaked servers from the
 harness's own subshell kills) read lower for axum /html and django; the
@@ -71,4 +72,4 @@ harness now `exec`s servers so cleanup actually reaps them.
 - `/html` adds template/render work.
 - Norsa renders from source files per request (routing → page/layer/component composition → bindings) — that composition work is the app's cost center, and its dev-mode timings waterfall shows exactly where it goes. Static `ns build --static` output removes it entirely by pre-rendering.
 - Binary sizes (`ls -l` per build): Norsa standalone server 1.80 MB; Axum 1.87 MB; Ziex `ziex_app` 16.5 MB (SQLite/KV features compiled in); Laravel Rust skeleton 40.8 MB (full framework + auth/queues/notifications). Django and SvelteKit-on-Bun run on their language runtimes and have no comparable single binary.
-- Norsa's per-response bytes are dominated by the client runtimes shipped inline in every document head: the navigation runtime (~5.8 KB, always) plus the bindings runtime (~10 KB, only on pages that actually use bindings or scripts — binding-free pages skip it, which is why `/plaintext` dropped from 16.6 KB to 6.1 KB identity). The production server also gzips compressible bodies when the client sends `Accept-Encoding: gzip` (the 6.1 KB plaintext response goes out as 2,207 bytes); autocannon does not send that header, so the table's bytes are identity sizes. Its server re-reads and re-composes sources per request, which is exactly the work the dev toolbar's Timers waterfall itemizes; a pre-rendered `ns build --static` site removes that cost by serving files.
+- Norsa's per-response bytes are dominated by the client runtimes shipped inline in every document head: the navigation runtime (~5.8 KB, always) plus the bindings runtime (~10 KB, only on pages that actually use bindings or scripts — binding-free pages skip it, which is why `/plaintext` dropped from 16.6 KB to 6.1 KB identity). The production server also gzips compressible bodies when the client sends `Accept-Encoding: gzip` (the 6.1 KB plaintext response goes out as 2,207 bytes); autocannon does not send that header, so the table's bytes are identity sizes. Gzipped variants are precomputed once (bundle assets at startup, dynamic entries on first render) and served from memory, so a gzip response costs the same per-request CPU as identity — verified sequentially; autocannon's own gunzip is what makes gzip look slower in-process on this shared CPU. Its server re-reads and re-composes sources per request, which is exactly the work the dev toolbar's Timers waterfall itemizes; a pre-rendered `ns build --static` site removes that cost by serving files.

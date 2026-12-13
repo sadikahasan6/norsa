@@ -606,6 +606,11 @@ const Asset = struct {
     content_type: []const u8,
     cache_control: []const u8,
     status: std.http.Status = .ok,
+    /// Precompressed form of `body`, computed once when the asset enters
+    /// memory (bundle load or dynamic-cache put) so serving a gzipping
+    /// client never pays compression cost per request. Null when the body
+    /// is not worth compressing.
+    gzipped: ?[]const u8 = null,
 };
 
 const Bundle = std.StringHashMapUnmanaged(Asset);
@@ -621,9 +626,17 @@ const Bundle = std.StringHashMapUnmanaged(Asset);
 /// fields or a redirect. The browser still receives `no-store`; this cache is
 /// strictly server-side.
 const DynamicCache = struct {
+    /// A cached document in both wire forms: the identity body every
+    /// client can read, and its gzipped variant (computed once, on put)
+    /// for clients that accept it. Null when not worth compressing.
+    const Entry = struct {
+        body: []const u8,
+        gzipped: ?[]const u8,
+    };
+
     mutex: std.Io.Mutex = .init,
     allocator: std.mem.Allocator,
-    map: std.StringHashMapUnmanaged([]const u8) = .empty,
+    map: std.StringHashMapUnmanaged(Entry) = .empty,
 
     /// A cap keeps a long-running process with many distinct slugs bounded.
     /// Past it, new targets are simply rendered per request instead.
@@ -639,34 +652,45 @@ const DynamicCache = struct {
         var it = self.map.iterator();
         while (it.next()) |entry| {
             self.allocator.free(entry.key_ptr.*);
-            self.allocator.free(entry.value_ptr.*);
+            self.allocator.free(entry.value_ptr.*.body);
+            if (entry.value_ptr.*.gzipped) |gz| self.allocator.free(gz);
         }
         self.map.deinit(self.allocator);
     }
 
-    /// Returns a body owned by the cache. Entries are only ever added, so the
-    /// slice stays valid after the lock is released and can be written without
-    /// holding up other requests.
-    fn get(self: *DynamicCache, io: std.Io, target: []const u8) ?[]const u8 {
+    /// Returns an entry owned by the cache. Entries are only ever added, so
+    /// the slices stay valid after the lock is released and can be written
+    /// without holding up other requests.
+    fn get(self: *DynamicCache, io: std.Io, target: []const u8) ?Entry {
         self.mutex.lockUncancelable(io);
         defer self.mutex.unlock(io);
         return self.map.get(target);
     }
 
-    fn put(self: *DynamicCache, io: std.Io, target: []const u8, body: []const u8) void {
+    /// Stores `body` (and its gzipped variant, computed once here) and
+    /// returns the stored entry, or null when the cache is full, already
+    /// holds the target, or allocation failed.
+    fn put(self: *DynamicCache, io: std.Io, target: []const u8, body: []const u8) ?Entry {
         self.mutex.lockUncancelable(io);
         defer self.mutex.unlock(io);
-        if (self.map.count() >= max_entries or self.map.contains(target)) return;
+        if (self.map.count() >= max_entries or self.map.contains(target)) return null;
         const allocator = self.allocator;
-        const key = allocator.dupe(u8, target) catch return;
+        const key = allocator.dupe(u8, target) catch return null;
         const value = allocator.dupe(u8, body) catch {
             allocator.free(key);
-            return;
+            return null;
         };
-        self.map.put(allocator, key, value) catch {
+        const entry = Entry{
+            .body = value,
+            .gzipped = gzipVariantAlloc(allocator, value, "text/html; charset=utf-8"),
+        };
+        self.map.put(allocator, key, entry) catch {
             allocator.free(key);
             allocator.free(value);
+            if (entry.gzipped) |gz| allocator.free(gz);
+            return null;
         };
+        return entry;
     }
 };
 
@@ -733,12 +757,15 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         // build metadata for `ns serve`, not something a visitor downloads.
         if (std.mem.eql(u8, entry.path, ".norsa-base")) continue;
 
-        const asset = Asset{
+        var asset = Asset{
             .body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024)),
             .content_type = contentType(entry.path),
             .cache_control = if (isHtml(entry.path)) "no-cache" else "public, max-age=86400",
             .status = if (std.mem.eql(u8, entry.path, "404.html")) .not_found else .ok,
         };
+        // Bundle bytes are immutable for the process's life, so the gzipped
+        // variant is computed once here (arena-owned) instead of per request.
+        asset.gzipped = gzipVariantAlloc(bundle_allocator, asset.body, asset.content_type);
         // The base restates `/path` as `<base>/path`, matching how a static
         // build rewrote its documents. The bare form is kept too, so the
         // preview also answers at the root and `ns serve` keeps working for
@@ -1014,7 +1041,8 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
         if (request.head.method == .GET and auth_token == null) {
             if (context.cache.get(context.io, request.head.target)) |cached| {
                 try respondAsset(context, request, .{
-                    .body = cached,
+                    .body = cached.body,
+                    .gzipped = cached.gzipped,
                     .content_type = "text/html; charset=utf-8",
                     .cache_control = "no-store",
                 });
@@ -1094,21 +1122,30 @@ pub const EncodedBody = struct {
     gzipped: bool,
 };
 
+/// The gzipped form of `body` for precomputed serving, or null when the
+/// body is not worth compressing (too small, wrong type, compression
+/// failed, or it did not shrink). Owned by `allocator`.
+fn gzipVariantAlloc(allocator: std.mem.Allocator, body: []const u8, content_type: []const u8) ?[]u8 {
+    if (body.len < gzip_min_bytes or !compressibleContentType(content_type)) return null;
+    const compressed = gzipAlloc(allocator, body) catch return null;
+    if (compressed.len >= body.len) {
+        allocator.free(compressed);
+        return null;
+    }
+    return compressed;
+}
+
 pub fn encodeBodyAlloc(
     allocator: std.mem.Allocator,
     request: *const std.http.Server.Request,
     body: []const u8,
     content_type: []const u8,
 ) !EncodedBody {
-    if (body.len < gzip_min_bytes or !compressibleContentType(content_type) or !acceptsGzip(request)) {
-        return .{ .bytes = body, .gzipped = false };
+    if (!acceptsGzip(request)) return .{ .bytes = body, .gzipped = false };
+    if (gzipVariantAlloc(allocator, body, content_type)) |compressed| {
+        return .{ .bytes = compressed, .gzipped = true };
     }
-    const compressed = gzipAlloc(allocator, body) catch return .{ .bytes = body, .gzipped = false };
-    if (compressed.len >= body.len) {
-        allocator.free(compressed);
-        return .{ .bytes = body, .gzipped = false };
-    }
-    return .{ .bytes = compressed, .gzipped = true };
+    return .{ .bytes = body, .gzipped = false };
 }
 
 /// Appends the two headers a gzipped body needs, when it was gzipped.
@@ -1120,15 +1157,17 @@ fn appendEncodingHeaders(headers: *std.ArrayList(std.http.Header), allocator: st
 
 fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request, asset: Asset) !void {
     const allocator = context.allocator;
-    const encoded = try encodeBodyAlloc(allocator, request, asset.body, asset.content_type);
-    defer if (encoded.gzipped) allocator.free(encoded.bytes);
+    // Assets carry their precompressed variant (computed once when they
+    // entered memory), so this path never compresses per request.
+    const use_gzip = asset.gzipped != null and acceptsGzip(request);
+    const bytes = if (use_gzip) asset.gzipped.? else asset.body;
 
     var headers: std.ArrayList(std.http.Header) = .empty;
     defer headers.deinit(allocator);
     try headers.append(allocator, .{ .name = "content-type", .value = asset.content_type });
     try headers.append(allocator, .{ .name = "cache-control", .value = asset.cache_control });
     try headers.append(allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
-    try appendEncodingHeaders(&headers, allocator, encoded.gzipped);
+    try appendEncodingHeaders(&headers, allocator, use_gzip);
 
     // A built HTML page is sent as a plain file, without the dynamic renderer
     // that issues the CSRF double-submit cookie. Without that cookie the
@@ -1149,7 +1188,7 @@ fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request,
             try headers.append(allocator, .{ .name = "set-cookie", .value = csrf_cookie.? });
         }
     }
-    try request.respond(encoded.bytes, .{
+    try request.respond(bytes, .{
         .status = asset.status,
         .extra_headers = headers.items,
     });
@@ -1308,10 +1347,24 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     const minified = try finalizeAlloc(allocator, document, true);
     defer allocator.free(minified);
 
-    if (cacheable and page.status == .ok) context.cache.put(io, target, minified);
-
-    const encoded = try encodeBodyAlloc(allocator, request, minified, "text/html; charset=utf-8");
-    defer if (encoded.gzipped) allocator.free(encoded.bytes);
+    // Cacheable responses compress once, when the cache stores them; the
+    // entry's gzipped variant is then served at zero compression cost.
+    // Anything uncacheable (session, POST, non-200) falls back to per-request
+    // encoding below.
+    var encoded = EncodedBody{ .bytes = minified, .gzipped = false };
+    var encoded_owned = false;
+    if (cacheable and page.status == .ok) {
+        if (context.cache.put(io, target, minified)) |entry| {
+            if (entry.gzipped) |gz| {
+                if (acceptsGzip(request)) encoded = .{ .bytes = gz, .gzipped = true };
+            }
+        }
+    }
+    if (!encoded.gzipped) {
+        encoded = try encodeBodyAlloc(allocator, request, minified, "text/html; charset=utf-8");
+        encoded_owned = encoded.gzipped;
+    }
+    defer if (encoded_owned) allocator.free(encoded.bytes);
 
     var headers: std.ArrayList(std.http.Header) = .empty;
     defer headers.deinit(allocator);
@@ -1490,13 +1543,39 @@ test "dynamic cache keys on the full target and owns its copy" {
     defer cache.deinit(io);
 
     try std.testing.expect(cache.get(io, "/user/123") == null);
-    cache.put(io, "/user/123?x=1", "<main>one</main>");
-    cache.put(io, "/user/123?x=2", "<main>two</main>");
-    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?);
-    try std.testing.expectEqualStrings("<main>two</main>", cache.get(io, "/user/123?x=2").?);
+    _ = cache.put(io, "/user/123?x=1", "<main>one</main>");
+    _ = cache.put(io, "/user/123?x=2", "<main>two</main>");
+    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?.body);
+    try std.testing.expectEqualStrings("<main>two</main>", cache.get(io, "/user/123?x=2").?.body);
     try std.testing.expect(cache.get(io, "/user/123") == null);
 
+    // Small bodies are not worth a gzipped variant.
+    try std.testing.expect(cache.get(io, "/user/123?x=1").?.gzipped == null);
+
     // A second put for the same key must not leak another copy.
-    cache.put(io, "/user/123?x=1", "<main>replaced</main>");
-    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?);
+    _ = cache.put(io, "/user/123?x=1", "<main>replaced</main>");
+    try std.testing.expectEqualStrings("<main>one</main>", cache.get(io, "/user/123?x=1").?.body);
+}
+
+test "dynamic cache stores a gzipped variant for large bodies" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var cache = DynamicCache.init(allocator);
+    defer cache.deinit(io);
+
+    const body = try allocator.alloc(u8, 8192);
+    defer allocator.free(body);
+    @memset(body, 'a');
+
+    const entry = cache.put(io, "/big", body).?;
+    try std.testing.expect(entry.gzipped != null);
+    try std.testing.expect(entry.gzipped.?.len < body.len / 10);
+
+    // The variant is a real gzip stream of the stored body.
+    var source = std.Io.Reader.fixed(entry.gzipped.?);
+    var window: [std.compress.flate.max_window_len]u8 = undefined;
+    var decompress = std.compress.flate.Decompress.init(&source, .gzip, &window);
+    const restored = try decompress.reader.readAllocAll(allocator, body.len);
+    defer allocator.free(restored);
+    try std.testing.expectEqualSlices(u8, entry.body, restored);
 }
