@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const db = @import("db.zig");
+const port_owner = @import("port.zig");
 const production = @import("production.zig");
 
 fn valueAfter(args: []const []const u8, index: *usize, flag: []const u8) ?[]const u8 {
@@ -164,9 +165,23 @@ pub fn main(init: std.process.Init) !void {
     const trust_proxy = if (try projectValue(init, io, allocator, "TRUST_PROXY_PROTO")) |value| truthy(value) else false;
 
     std.debug.print("Norsa production server — http://{s}:{d}\n", .{ host, port });
-    try production.serve(io, allocator, host, port, .{
+    production.serve(io, allocator, host, port, .{
         .dynamic = true,
         .allow_anonymous_queries = allow_anonymous,
         .trust_proxy_proto = trust_proxy,
-    });
+    }) catch |err| switch (err) {
+        error.AddressInUse => {
+            if (port_owner.find(io, allocator, port) catch null) |conflict| {
+                std.debug.print(
+                    "\x1b[33mPort {d} is already in use by {s}.\x1b[0m\nStop that process, or run with --port <another-port> to continue.\n",
+                    .{ port, conflict.owner },
+                );
+                conflict.deinit();
+            } else {
+                std.debug.print("\x1b[33mPort {d} is already in use. Run with --port <another-port> to continue.\x1b[0m\n", .{port});
+            }
+            std.process.exit(1);
+        },
+        else => return err,
+    };
 }

@@ -1150,7 +1150,13 @@ fn runDbStudio(init: std.process.Init, cli_port: ?u16) !void {
         std.debug.print("\x1b[33mNo database configured. The studio will show setup instructions.\x1b[0m\n", .{});
     }
 
-    return studio.serve(io, port, configured != null);
+    studio.serve(io, port, configured != null) catch |err| switch (err) {
+        // The studio prints the port-conflict explanation itself; ending
+        // here keeps a duplicate launch to that one clean message instead
+        // of an error trace through main.
+        error.AddressInUse => std.process.exit(1),
+        else => return err,
+    };
 }
 
 /// The stylesheet `ns init` writes. Thin, theme-aware scrollbars match the

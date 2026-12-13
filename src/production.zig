@@ -14,6 +14,7 @@ const template = @import("template.zig");
 const minify = @import("minify.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
+const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
@@ -834,6 +835,15 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         );
         return err;
     };
+    // Refuse to share the port with a server that is already running. The
+    // listen below uses reuse_address, which also sets SO_REUSEPORT: without
+    // this check a second process would bind successfully and the kernel
+    // would silently split traffic between the two. (The dev server has
+    // checked this way since port_owner existed; production now does too.)
+    if (port_owner.find(io, allocator, port) catch null) |conflict| {
+        conflict.deinit();
+        return error.AddressInUse;
+    }
     var server = try address.listen(io, .{ .reuse_address = true });
     defer server.deinit(io);
 

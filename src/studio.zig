@@ -18,6 +18,7 @@
 const std = @import("std");
 const Io = std.Io;
 const build_options = @import("build_options");
+const port_owner = @import("port.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
 const request_body = @import("body.zig");
@@ -56,6 +57,15 @@ pub fn serve(io: Io, port: u16, configured: bool) !void {
         std.debug.print("\x1b[31mInvalid studio port {d}: {}\x1b[0m\n", .{ port, err });
         return err;
     };
+
+    // Same duplicate check as the dev server: reuse_address also sets
+    // SO_REUSEPORT, so a second studio would otherwise bind successfully
+    // and silently split traffic with the first.
+    if (port_owner.find(io, std.heap.page_allocator, port) catch null) |conflict| {
+        std.debug.print("\x1b[31mPort {d} is already in use. Start the studio with another port:\x1b[0m\n  ns db:studio --port 4984\n", .{port});
+        conflict.deinit();
+        return error.AddressInUse;
+    }
 
     var server = address.listen(io, .{ .reuse_address = true }) catch |err| {
         if (err == error.AddressInUse) {
