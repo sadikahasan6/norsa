@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Single source of truth for shad-norsa components: site/src/lib/shad-norsa
+# Single source of truth for norsa-components components: site/src/lib/norsa-components
 # Propagates to test/ and repacks asset/lib.tar.gz (which zig embeds).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,9 +9,9 @@ TAR="$ROOT/asset/lib.tar.gz"
 
 if [ ! -d "$SRC" ]; then echo "source not found: $SRC" >&2; exit 1; fi
 
-# Sync shad-norsa to test tree.
-SRC_SHAD="$SRC/shad-norsa"
-TEST_SHAD="$TEST/shad-norsa"
+# Sync norsa-components to test tree.
+SRC_SHAD="$SRC/norsa-components"
+TEST_SHAD="$TEST/norsa-components"
 if [ -d "$SRC_SHAD" ]; then
     rm -rf "$TEST_SHAD"
     mkdir -p "$TEST_SHAD"

@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("");
-</norsa:script>
-
-<span data-hover-card-trigger class="{className}">
-	<slot />
-</span>

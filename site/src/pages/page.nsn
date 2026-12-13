@@ -222,7 +222,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
 
     <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40 norsa-reveal">
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
-            <StatItem value="56" label="shad-norsa components" />
+            <StatItem value="55" label="norsa-components" />
             <StatItem value="6,287" label="Tabler icons" />
             <StatItem value="1.8 MiB" label="standalone server" />
             <StatItem value="0" label="runtime dependencies" />
@@ -279,7 +279,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
             <Badge variant="secondary">Components</Badge>
             <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">55 components. Zero imports.</h2>
             <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-                <code class="font-mono text-sm">ns init</code> copies the shad-norsa library into <code class="font-mono text-sm">src/lib/shad-norsa/</code>. After that, a tag name is all it takes — no installs, no import graph. These previews are the real components, running on this page:
+                <code class="font-mono text-sm">ns init</code> copies the norsa-components library into <code class="font-mono text-sm">src/lib/norsa-components/</code>. After that, a tag name is all it takes — no installs, no import graph. These previews are the real components, running on this page:
             </p>
         </div>
 

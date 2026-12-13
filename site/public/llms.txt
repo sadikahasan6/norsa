@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.0.8. Every page below is also one plain-text file, so a client can read only what it needs. https://sadikahasan6.codeberg.page/norsa/llms-full.txt has all of them in one file.
+Version 0.0.9. Every page below is also one plain-text file, so a client can read only what it needs. https://sadikahasan6.codeberg.page/norsa/llms-full.txt has all of them in one file.
 
 ## Docs
 
@@ -15,10 +15,11 @@ Version 0.0.8. Every page below is also one plain-text file, so a client can rea
 - [CLI reference](https://sadikahasan6.codeberg.page/norsa/llms/cli.txt): One binary scaffolds, runs, builds, and ships a Norsa app. Every command works from the project root and reads the .nsn config when present.
 - [Development toolbar](https://sadikahasan6.codeberg.page/norsa/llms/devtools.txt): Every page served by ns dev carries a small dev bar in the bottom-right corner. Click the Norsa leaf — or press Ctrl+Shift+D — and a taskbar...
 - [Production](https://sadikahasan6.codeberg.page/norsa/llms/production.txt): Norsa builds a static bundle plus a small server that can resolve dynamic routes. You can deploy either one, or both — and the standalone server...
+- [Benchmarks](https://sadikahasan6.codeberg.page/norsa/llms/benchmarks.txt): Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Every framework serves the same two endpoints — /plaintext (“Hello,...
 
 ## Components
 
-All 55 shad-norsa components, each with a live preview, install snippet, usage code, and API reference:
+All 55 components, each with a live preview, install snippet, usage code, and API reference:
 
 - [Accordion](https://sadikahasan6.codeberg.page/norsa/components/accordion/): A vertically stacked set of headings that reveal content.
 - [Alert](https://sadikahasan6.codeberg.page/norsa/components/alert/): Displays a callout for user attention.
@@ -52,7 +53,7 @@ All 55 shad-norsa components, each with a live preview, install snippet, usage c
 - [Kbd](https://sadikahasan6.codeberg.page/norsa/components/kbd/): Displays keyboard keys and shortcuts.
 - [Label](https://sadikahasan6.codeberg.page/norsa/components/label/): A label for a form control.
 - [Menubar](https://sadikahasan6.codeberg.page/norsa/components/menubar/): A horizontal menu bar with menus.
-- [NativeSelect](https://sadikahasan6.codeberg.page/norsa/components/native-select/): A native select element styled like the rest of shad-norsa.
+- [NativeSelect](https://sadikahasan6.codeberg.page/norsa/components/native-select/): A native select element styled like the rest of norsa-components.
 - [NavigationMenu](https://sadikahasan6.codeberg.page/norsa/components/navigation-menu/): A collection of links for site navigation.
 - [Pagination](https://sadikahasan6.codeberg.page/norsa/components/pagination/): Pagination with previous, next, and page links.
 - [Popover](https://sadikahasan6.codeberg.page/norsa/components/popover/): A popover that displays rich content next to its trigger.
@@ -60,7 +61,7 @@ All 55 shad-norsa components, each with a live preview, install snippet, usage c
 - [RadioGroup](https://sadikahasan6.codeberg.page/norsa/components/radio-group/): A set of radio controls where only one option can be selected.
 - [Resizable](https://sadikahasan6.codeberg.page/norsa/components/resizable/): A container with two panes separated by a draggable divider.
 - [ScrollArea](https://sadikahasan6.codeberg.page/norsa/components/scroll-area/): A scrollable area with custom overflow styling.
-- [Select](https://sadikahasan6.codeberg.page/norsa/components/select/): A select component styled like the rest of shad-norsa.
+- [Select](https://sadikahasan6.codeberg.page/norsa/components/select/): A select component styled like the rest of norsa-components.
 - [Separator](https://sadikahasan6.codeberg.page/norsa/components/separator/): Visually separates content, horizontally or vertically.
 - [Sheet](https://sadikahasan6.codeberg.page/norsa/components/sheet/): A panel that slides in from the side of the screen.
 - [Sidebar](https://sadikahasan6.codeberg.page/norsa/components/sidebar/): A vertical navigation container for app sections.

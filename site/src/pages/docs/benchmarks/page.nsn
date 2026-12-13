@@ -1,0 +1,87 @@
+<norsa:head>
+    <title>Benchmarks — Norsa</title>
+    <meta name="description" content="Norsa benchmarked against Axum, Django, SvelteKit on Bun, Ziex, and Laravel for Rust: requests per second, latency, response sizes, versions, and methodology." />
+</norsa:head>
+
+<Badge variant="secondary">Reference</Badge>
+<h1 class="mt-4 text-4xl font-bold tracking-tight">Benchmarks</h1>
+<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
+    Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Every framework serves the same two endpoints — <code class="font-mono">/plaintext</code> (“Hello, World!”) and <code class="font-mono">/html</code> (a 10-item list rendered through the framework) — measured production-style on loopback. Full methodology, raw runs, and reproduction steps live in <code class="font-mono">bench/</code> in the repository.
+</p>
+
+<h2 class="mt-10 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Results</h2>
+<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+    Median of 3 runs (50 connections, 10 s each, autocannon). Zero errors in all 72 runs. Norsa rows are from the later re-run after precompressed responses; all other rows are from the full-suite run.
+</p>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="min-w-[36rem] w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+            <tr><th class="px-4 py-3">Framework</th><th class="px-4 py-3">Endpoint</th><th class="px-4 py-3">Median req/s</th><th class="px-4 py-3">Avg latency</th><th class="px-4 py-3">p99 latency</th><th class="px-4 py-3">Bytes/resp</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3 font-mono font-medium">axum</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3">23,294</td><td class="px-4 py-3">1.61 ms</td><td class="px-4 py-3">4 ms</td><td class="px-4 py-3">130</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">axum</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3">23,184</td><td class="px-4 py-3">1.62 ms</td><td class="px-4 py-3">4 ms</td><td class="px-4 py-3">387</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ziex</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3">18,859</td><td class="px-4 py-3">2.17 ms</td><td class="px-4 py-3">5 ms</td><td class="px-4 py-3">70</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ziex</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3">22,533</td><td class="px-4 py-3">1.76 ms</td><td class="px-4 py-3">4 ms</td><td class="px-4 py-3">287</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium text-emerald-700 dark:text-emerald-400">norsa</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3 font-medium">18,599</td><td class="px-4 py-3">2.21 ms</td><td class="px-4 py-3">5 ms</td><td class="px-4 py-3">6,384</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium text-emerald-700 dark:text-emerald-400">norsa</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3 font-medium">16,308</td><td class="px-4 py-3">2.55 ms</td><td class="px-4 py-3">6 ms</td><td class="px-4 py-3">16,950</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">sveltekit</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3">6,389</td><td class="px-4 py-3">7.34 ms</td><td class="px-4 py-3">18 ms</td><td class="px-4 py-3">136</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">sveltekit</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3">2,577</td><td class="px-4 py-3">18.89 ms</td><td class="px-4 py-3">36 ms</td><td class="px-4 py-3">4,201</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">laravel</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3">3,705</td><td class="px-4 py-3">12.99 ms</td><td class="px-4 py-3">40 ms</td><td class="px-4 py-3">1,078</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">laravel</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3">2,232</td><td class="px-4 py-3">21.85 ms</td><td class="px-4 py-3">72 ms</td><td class="px-4 py-3">1,336</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">django</td><td class="px-4 py-3 font-mono text-xs">/plaintext</td><td class="px-4 py-3">2,199</td><td class="px-4 py-3">22.21 ms</td><td class="px-4 py-3">42 ms</td><td class="px-4 py-3">189</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">django</td><td class="px-4 py-3 font-mono text-xs">/html</td><td class="px-4 py-3">1,521</td><td class="px-4 py-3">32.32 ms</td><td class="px-4 py-3">43 ms</td><td class="px-4 py-3">517</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">When and where</h2>
+<ul class="mt-4 list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li><strong class="text-slate-900 dark:text-white">Run A (full suite):</strong> 2026-12-13 23:45 – 2026-12-14 00:06 (+06:00), clean machine.</li>
+    <li><strong class="text-slate-900 dark:text-white">Run B (Norsa only, after precompressed responses):</strong> 2026-12-14 ~00:20 (+06:00).</li>
+    <li><strong class="text-slate-900 dark:text-white">Where:</strong> loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (kernel 7.3.7-2-cachyos, x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are modest; treat comparisons as relative.</li>
+</ul>
+
+<h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Versions and sizes</h2>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="min-w-[36rem] w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+            <tr><th class="px-4 py-3">Framework</th><th class="px-4 py-3">Version built</th><th class="px-4 py-3">Server binary</th><th class="px-4 py-3">Notes</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3 font-medium">Norsa</td><td class="px-4 py-3 font-mono text-xs">0.0.8-dev tree (see repo)</td><td class="px-4 py-3">1,817,896 B (A) / 1,818,944 B (B)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">ReleaseSmall, linux-musl x86_64 standalone; Zig 0.17.1</td></tr>
+            <tr><td class="px-4 py-3 font-medium">Axum</td><td class="px-4 py-3 font-mono text-xs">0.8.9 (Tokio 1.54.2, Hyper 1.13.1)</td><td class="px-4 py-3">1,867,840 B</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Release build; Rust 1.100.1</td></tr>
+            <tr><td class="px-4 py-3 font-medium">Django</td><td class="px-4 py-3 font-mono text-xs">5.2.20</td><td class="px-4 py-3">— (interpreter)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Gunicorn 27.0.1 sync 2×2; Python 3.14.10</td></tr>
+            <tr><td class="px-4 py-3 font-medium">SvelteKit</td><td class="px-4 py-3 font-mono text-xs">3.5.2</td><td class="px-4 py-3">— (interpreter)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">adapter-node build on Bun 1.4.5</td></tr>
+            <tr><td class="px-4 py-3 font-medium">Ziex</td><td class="px-4 py-3 font-mono text-xs">0.2.0-dev</td><td class="px-4 py-3">16,544,568 B</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Release-fast bundle; SQLite/KV features compiled in</td></tr>
+            <tr><td class="px-4 py-3 font-medium">Laravel Rust</td><td class="px-4 py-3 font-mono text-xs">framework 0.3.0</td><td class="px-4 py-3">40,837,816 B</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Release build; SQLite, memory session/cache</td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+    Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bun 1.4.5 · Python 3.14.10.
+</p>
+
+<h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Methodology</h2>
+<ul class="mt-4 list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li><strong class="text-slate-900 dark:text-white">Load:</strong> autocannon, 50 connections, 10 s per run, 3 runs per endpoint, median reported; warmup before measuring.</li>
+    <li><strong class="text-slate-900 dark:text-white">Norsa:</strong> standalone server binary from <code class="font-mono">ns build --binary</code> (ReleaseSmall), serving the prebuilt bundle from memory; dynamic routes render per request.</li>
+    <li><strong class="text-slate-900 dark:text-white">Axum:</strong> release binary, multi-thread Tokio runtime.</li>
+    <li><strong class="text-slate-900 dark:text-white">Django:</strong> Gunicorn sync workers (2 × 2 threads), <code class="font-mono">DEBUG=False</code>.</li>
+    <li><strong class="text-slate-900 dark:text-white">SvelteKit:</strong> adapter-node build executed on the Bun runtime.</li>
+    <li><strong class="text-slate-900 dark:text-white">Ziex:</strong> release-fast bundle binary (template defaults).</li>
+    <li><strong class="text-slate-900 dark:text-white">Laravel Rust:</strong> release skeleton build on SQLite with in-memory session/cache drivers; plain handlers, no frontend build.</li>
+</ul>
+
+<h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Reading the numbers</h2>
+<ul class="mt-4 list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li><code class="font-mono">/plaintext</code> mostly measures framework + HTTP-stack overhead per request; <code class="font-mono">/html</code> adds template/render work.</li>
+    <li>Bytes/resp counts headers (autocannon throughput), which is why bare-text endpoints show ~70–190 bytes. Norsa’s per-response bytes are dominated by the client runtimes shipped inline in every document head: the navigation runtime (~5.8 KB, always) plus the bindings runtime (~10 KB, only on pages that use bindings or scripts — binding-free pages skip it).</li>
+    <li>The production server gzips when the client sends <code class="font-mono">Accept-Encoding: gzip</code> (the 6.1 KB plaintext response goes out as 2,207 bytes); autocannon does not send that header, so the bench table’s bytes are identity sizes. Gzipped variants are precomputed once — bundle assets at startup, dynamic entries on first render — so a gzip response costs the same per-request CPU as identity.</li>
+    <li>Run-to-run spread: most pairs are tight (±5%) on a clean machine; Laravel /plaintext and Ziex /plaintext vary most on this shared, throttling-prone CPU.</li>
+</ul>
+
+<div class="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
+    <a href="/docs/devtools" class="font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← Development toolbar</a>
+    <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production →</a>
+</div>

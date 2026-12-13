@@ -124,7 +124,7 @@ to configure and none is read by the build.
 `ns init` scaffolds a complete project in the current directory:
 
 - `src/pages/` — a welcome page, layout, and error page
-- `src/lib/shad-norsa/` — 55 shadcn-style components (163 files: 32 single files
+- `src/lib/norsa-components/` — 55 shadcn-style components (163 files: 32 single files
   plus 23 folders for the compound families)
 - `src/lib/tabler-icons v3.51.0/` — the complete Tabler Icons set (6,287 icons)
 - `.env` — every supported setting, with examples and safe defaults
@@ -149,7 +149,7 @@ Icons are referenced with `nsnsrc`:
 <IconActivity nsnsrc="src/lib/tabler-icons v3.51.0/IconActivity.nsn" />
 ```
 
-After `ns init`, see `src/lib/shad-norsa/README.md` and
+After `ns init`, see `src/lib/norsa-components/README.md` and
 `src/lib/tabler-icons v3.51.0/README.md` for the full component list and usage
 notes.
 
@@ -301,14 +301,14 @@ tar -C /tmp/norsa-lib -czf asset/lib.tar.gz lib
 
 The next `zig build` embeds the updated archive.
 
-The preferred workflow is to edit components in `site/src/lib/shad-norsa/` (the
+The preferred workflow is to edit components in `site/src/lib/norsa-components/` (the
 single source of truth) and run:
 
 ```sh
 zig build sync-lib
 ```
 
-which propagates them to `test/src/lib/shad-norsa/` and repacks
+which propagates them to `test/src/lib/norsa-components/` and repacks
 `asset/lib.tar.gz`.
 
 ## Code signing (Windows releases)

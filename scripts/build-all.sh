@@ -9,7 +9,7 @@ echo "=== Building cross-platform binaries ==="
 rm -rf zig-out
 mkdir -p site/public/dist
 
-for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x86_64-macos darwin-arm64:aarch64-macos windows-x64:x86_64-windows windows-arm64:aarch64-windows; do
+for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x86_64-macos darwin-arm64:aarch64-macos freebsd-x64:x86_64-freebsd freebsd-arm64:aarch64-freebsd windows-x64:x86_64-windows windows-arm64:aarch64-windows; do
     name=$(echo $t | cut -d: -f1)
     target=$(echo $t | cut -d: -f2)
     echo "=== Building $name ($target) ==="

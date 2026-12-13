@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>Command — shad-norsa — Norsa</title>
+    <title>Command — norsa-components — Norsa</title>
     <meta name="description" content="A command palette for fast, keyboard-driven navigation." />
 </norsa:head>
 
@@ -101,12 +101,12 @@
         </div>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds every component to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Command/Command.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/shad-norsa/Command/</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds every component to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/Command/Command.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/norsa-components/Command/</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Command.nsn</code> under <code class="font-mono">src/lib/shad-norsa/Command/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Compose the palette from <code class="font-mono">CommandInput</code>, <code class="font-mono">CommandList</code>, <code class="font-mono">CommandEmpty</code>, <code class="font-mono">CommandGroup</code>, <code class="font-mono">CommandItem</code>, <code class="font-mono">CommandSeparator</code> and <code class="font-mono">CommandShortcut</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Command.nsn</code> under <code class="font-mono">src/lib/norsa-components/Command/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Compose the palette from <code class="font-mono">CommandInput</code>, <code class="font-mono">CommandList</code>, <code class="font-mono">CommandEmpty</code>, <code class="font-mono">CommandGroup</code>, <code class="font-mono">CommandItem</code>, <code class="font-mono">CommandSeparator</code> and <code class="font-mono">CommandShortcut</code>.</p>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">The root owns search: typing filters the items, and groups, separators and the empty state hide themselves when nothing matches.</p>
         <DocsCodeBlock lang="norsa" code="&lt;Command class=&quot;max-w-sm rounded-lg border&quot;&gt;
   &lt;CommandInput placeholder=&quot;Type a command or search...&quot; /&gt;

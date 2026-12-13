@@ -1,8 +1,0 @@
-<norsa:script>
-</norsa:script>
-
-<span aria-hidden="true" class="text-slate-300 flex items-center justify-center dark:text-slate-700">
-	<svg width="1rem" height="1rem" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-		<path d="M5 12l14 0" />
-	</svg>
-</span>

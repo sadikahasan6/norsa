@@ -249,7 +249,7 @@ def write_llm(written, texts):
         "",
         "## Components",
         "",
-        "All 55 shad-norsa components, each with a live preview, install snippet, usage code, and API reference:",
+        "All 55 components, each with a live preview, install snippet, usage code, and API reference:",
         "",
     ]
     for page in sorted(COMPONENTS_ROOT.glob("*/page.nsn")):

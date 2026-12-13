@@ -17,7 +17,7 @@
     <li class="rounded-lg bg-slate-100 px-3 py-2 text-sm">{feature}</li>
   {/each}
 </ul>`,
-            state: `{\n  "features": ["File-based routing", "shad-norsa", "One binary"]\n}`
+            state: `{\n  "features": ["File-based routing", "norsa-components", "One binary"]\n}`
         },
         conditional: {
             template: `{#if signedIn}
@@ -40,7 +40,7 @@
     </div>
   {/each}
 </div>`,
-            state: `{\n  "groups": [{ "title": "Core", "items": ["Routing", "Bindings"] }, { "title": "UI", "items": ["shad-norsa", "Dark mode"] }]\n}`
+            state: `{\n  "groups": [{ "title": "Core", "items": ["Routing", "Bindings"] }, { "title": "UI", "items": ["norsa-components", "Dark mode"] }]\n}`
         },
         all: {
             template: `<section class="space-y-3">

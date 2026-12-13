@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>InputGroup — shad-norsa — Norsa</title>
+    <title>InputGroup — norsa-components — Norsa</title>
     <meta name="description" content="Groups an input with addons such as prefixes and buttons." />
 </norsa:head>
 
@@ -18,12 +18,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/InputGroup.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/InputGroup.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">InputGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>. The group draws a single border, so the input inside it has none, and it rings itself when the input is focused. <code class="font-mono">prefix</code> renders the leading addon; children render after the input through the component's <code class="font-mono">&lt;slot /&gt;</code> for trailing buttons or text.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">InputGroup.nsn</code> under <code class="font-mono">src/lib/norsa-components/</code>. The group draws a single border, so the input inside it has none, and it rings itself when the input is focused. <code class="font-mono">prefix</code> renders the leading addon; children render after the input through the component's <code class="font-mono">&lt;slot /&gt;</code> for trailing buttons or text.</p>
         <DocsCodeBlock lang="norsa" code="&lt;InputGroup&gt;
   &lt;span class=&quot;flex h-9 items-center rounded-l-md border border-r-0 border-slate-200 px-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400&quot;&gt;https://&lt;/span&gt;
   &lt;Input placeholder=&quot;example.com&quot; /&gt;

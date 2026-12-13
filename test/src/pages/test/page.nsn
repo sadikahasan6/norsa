@@ -1,7 +1,7 @@
 <main class="p-8 space-y-10 max-w-5xl mx-auto">
-    <h1 class="text-3xl font-bold">shad-norsa showcase</h1>
+    <h1 class="text-3xl font-bold">norsa-components showcase</h1>
     <p class="text-slate-500">
-        All components available in src/lib/shad-norsa.
+        All components available in src/lib/norsa-components.
     </p>
         <section class="space-y-4">
         <h2 class="text-xl font-semibold">Badges & Kbd</h2>

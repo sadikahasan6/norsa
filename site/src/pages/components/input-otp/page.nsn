@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>InputOTP — shad-norsa — Norsa</title>
+    <title>InputOTP — norsa-components — Norsa</title>
     <meta name="description" content="A one-time password input with individual character slots." />
 </norsa:head>
 
@@ -36,12 +36,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives in <code class="font-mono">src/lib/shad-norsa/InputOTP/</code>; the parts are <code class="font-mono">InputOTP.nsn</code> (root), <code class="font-mono">InputOTPGroup.nsn</code>, <code class="font-mono">InputOTPSlot.nsn</code> and <code class="font-mono">InputOTPSeparator.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives in <code class="font-mono">src/lib/norsa-components/InputOTP/</code>; the parts are <code class="font-mono">InputOTP.nsn</code> (root), <code class="font-mono">InputOTPGroup.nsn</code>, <code class="font-mono">InputOTPSlot.nsn</code> and <code class="font-mono">InputOTPSeparator.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers the component family in <code class="font-mono">src/lib/shad-norsa/InputOTP/</code>; children render through the component slot.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers the component family in <code class="font-mono">src/lib/norsa-components/InputOTP/</code>; children render through the component slot.</p>
         <DocsCodeBlock lang="norsa" code="&lt;InputOTP length=&quot;6&quot;&gt;
   &lt;InputOTPGroup&gt;
     &lt;InputOTPSlot /&gt;

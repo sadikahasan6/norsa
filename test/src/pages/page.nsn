@@ -73,19 +73,19 @@
       >
     </div>
     <div class="mt-6 flex space-x-4 items-center">
-      <Button nsnsrc="src/lib/shad-norsa/Button.nsn" variant="outline" href="#get-started">Get Started</Button>
-      <Button nsnsrc="src/lib/shad-norsa/Button.nsn" variant="secondary" size="md">Secondary large btn</Button>
-      <Button nsnsrc="src/lib/shad-norsa/Button.nsn"
+      <Button nsnsrc="src/lib/norsa-components/Button.nsn" variant="outline" href="#get-started">Get Started</Button>
+      <Button nsnsrc="src/lib/norsa-components/Button.nsn" variant="secondary" size="md">Secondary large btn</Button>
+      <Button nsnsrc="src/lib/norsa-components/Button.nsn"
         variant="{open ? 'destructive' : 'default'}"
         size="md"
         onclick="{toggleView}"
       >
         {open ? 'Hide' : 'Show' }
       </Button>
-      <Button nsnsrc="src/lib/shad-norsa/Button.nsn" variant="outline" size="icon">
+      <Button nsnsrc="src/lib/norsa-components/Button.nsn" variant="outline" size="icon">
         <IconAdOff />
       </Button>
-      <Button nsnsrc="src/lib/shad-norsa/Button.nsn" variant="ghost" size="md" onclick="{increment(1)}">
+      <Button nsnsrc="src/lib/norsa-components/Button.nsn" variant="ghost" size="md" onclick="{increment(1)}">
         Increase the count
       </Button>
     </div>

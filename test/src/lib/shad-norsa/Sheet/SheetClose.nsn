@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("");
-</norsa:script>
-
-<button type="button" data-sheet-close class="{className}">
-	<slot />
-</button>

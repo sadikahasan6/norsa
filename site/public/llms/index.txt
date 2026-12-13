@@ -6,7 +6,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [02 · Routing Pages, nested layouts, dynamic slugs, and protected routes. Learn the file map →](/docs/routing)
 
-[03 · Templates Bindings, control flow, shad-norsa components, and icons. Write a page →](/docs/templates)
+[03 · Templates Bindings, control flow, norsa-components, and icons. Write a page →](/docs/templates)
 
 [04 · Scripts Reactive state, actions, and client-side behavior with .nsn scripts. Add interactivity →](/docs/scripts)
 
@@ -16,7 +16,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
 
-[08 · Components Browse all 55 shad-norsa components with previews and API references. Browse components →](/components)
+[08 · Components Browse all 55 norsa-components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 
@@ -29,7 +29,3 @@ ns build --binary
 ```
 
 Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.
-
-Good to know
-
-SQLite files always live in `db/`. Run `zig build` from the framework root; it does not need a `.env` file.

@@ -16,7 +16,7 @@
             <tr><th class="px-4 py-3">Command</th><th class="px-4 py-3">Description</th></tr>
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app with pages, layouts, <code class="font-mono">public/</code>, and the shad-norsa components.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app with pages, layouts, <code class="font-mono">public/</code>, and the norsa-components.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init db</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Configure PostgreSQL or SQLite in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init data</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write the sample todo page at <code class="font-mono">/data</code>, and allow its browser queries in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init auth</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Add session auth with login, register, and logout routes.</td></tr>

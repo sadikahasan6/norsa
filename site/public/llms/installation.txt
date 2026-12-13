@@ -10,6 +10,8 @@ On Windows, run the command in PowerShell. It puts `ns.exe` in `%USERPROFILE%\.n
 
 On macOS, the installer clears the quarantine flag, because Gatekeeper refuses an unsigned binary that carries it. A copy you download with a browser keeps the flag: run `xattr -d com.apple.quarantine ~/.norsa/bin/ns` once before the first run.
 
+On FreeBSD, the same one-command installer works and picks the native amd64 or arm64 build. No Linux emulation is involved: the release binaries are cross-compiled with Zig and run directly on FreeBSD.
+
 ### Windows: if SmartScreen blocks ns.exe
 
 Windows can stop `ns.exe` the first time you run it. Do these steps in order.
@@ -36,12 +38,14 @@ The installer above is a shell script. If you prefer a file, download the archiv
 - Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
 - macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
 - macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
+- FreeBSD x64 — [ns-freebsd-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-x64.tar.gz)
+- FreeBSD arm64 — [ns-freebsd-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-arm64.tar.gz)
 - Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
 - Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
 
 All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
 
-#### Linux and macOS
+#### Linux, macOS, and FreeBSD
 
 ```
 curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
@@ -53,7 +57,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ns version
 ```
 
-Change the file name for arm64 or macOS. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
+Change the file name for arm64, macOS, or FreeBSD. Add the `export` line to `~/.bashrc` or `~/.zshrc` to keep it on the PATH. On macOS, a file saved by a browser needs `xattr -d com.apple.quarantine ~/.local/bin/ns` before it runs.
 
 #### Windows
 
@@ -81,7 +85,7 @@ export PATH="$PWD/zig-out/bin:$PATH"
 ns version
 ```
 
-On Windows, add `zig-out\bin` to your PATH instead. The CLI is one executable: `ns.exe`.
+On Windows, add `zig-out\bin` to your PATH instead. The CLI is one executable: `ns.exe`. On FreeBSD, install Zig 0.17.1 or later built for FreeBSD first (for example via zigup), then run the same commands.
 
 ## 3. Scaffold a project
 
@@ -108,7 +112,7 @@ my-app/
 │   │   ├── page.nsn
 │   │   └── error.nsn
 │   └── lib/
-│       ├── shad-norsa/
+│       ├── norsa-components/
 │       └── tabler-icons v3.51.0/
 └── dist/          # after ns build
 ```

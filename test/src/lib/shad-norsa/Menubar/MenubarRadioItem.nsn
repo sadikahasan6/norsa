@@ -1,6 +1,0 @@
-<button type="button" role="menuitemradio" data-menubar-radio-item aria-checked="false" class="relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-none select-none transition-colors hover:bg-slate-100 focus:bg-slate-100 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 dark:hover:bg-slate-800 dark:focus:bg-slate-800">
-	<span data-menubar-radio-indicator class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center opacity-0">
-		<svg class="size-2 fill-current" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"></circle></svg>
-	</span>
-	<slot />
-</button>

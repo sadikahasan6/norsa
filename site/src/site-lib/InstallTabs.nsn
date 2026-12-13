@@ -6,12 +6,12 @@
 <div data-install class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
 	<div class="flex items-center justify-between gap-3 border-b border-slate-200 px-3 py-2 dark:border-slate-800">
 		<div class="flex items-center gap-1" role="tablist" aria-label="Install command">
-			<button type="button" role="tab" aria-selected="true" data-install-tab="unix" class="install-tab install-tab-active">Linux / macOS</button>
+			<button type="button" role="tab" aria-selected="true" data-install-tab="unix" class="install-tab install-tab-active">Linux / macOS / FreeBSD</button>
 			<button type="button" role="tab" aria-selected="false" data-install-tab="windows" class="install-tab">Windows</button>
 		</div>
 		<button type="button" data-install-copy class="{copyButton}">Copy</button>
 	</div>
 
-	<div data-install-panel="unix" class="{panel}">curl -fsSL https://sadikahasan6.codeberg.page/norsa/install.sh | bash</div>
+	<div data-install-panel="unix" class="{panel}">curl -fsSL https://sadikahasan6.codeberg.page/norsa/install.sh | sh</div>
 	<div data-install-panel="windows" class="{panel} hidden">powershell -c "irm https://sadikahasan6.codeberg.page/norsa/install.ps1 | iex"</div>
 </div>

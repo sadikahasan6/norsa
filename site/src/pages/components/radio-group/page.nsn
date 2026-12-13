@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>RadioGroup — shad-norsa — Norsa</title>
+    <title>RadioGroup — norsa-components — Norsa</title>
     <meta name="description" content="A set of radio controls where only one option can be selected." />
 </norsa:head>
 
@@ -38,12 +38,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/RadioGroup/RadioGroup.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/shad-norsa/RadioGroup/</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/RadioGroup/RadioGroup.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/norsa-components/RadioGroup/</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">RadioGroup.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Pair <code class="font-mono">RadioGroupItem</code> with <code class="font-mono">Label</code> so the whole row is clickable.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">RadioGroup.nsn</code> under <code class="font-mono">src/lib/norsa-components/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Pair <code class="font-mono">RadioGroupItem</code> with <code class="font-mono">Label</code> so the whole row is clickable.</p>
         <DocsCodeBlock lang="norsa" code="&lt;RadioGroup&gt;
   &lt;Label class=&quot;flex items-center gap-2&quot;&gt;
     &lt;RadioGroupItem name=&quot;plan&quot; value=&quot;default&quot; checked=&quot;true&quot; /&gt;

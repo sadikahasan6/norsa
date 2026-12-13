@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("flex flex-col space-y-2 text-center sm:text-left");
-</norsa:script>
-
-<div data-sheet-header class="{className}">
-	<slot />
-</div>

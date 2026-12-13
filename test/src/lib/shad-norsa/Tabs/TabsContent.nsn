@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "mt-2";
-
-</norsa:script>
-
-<div data-tabs-content role="tabpanel" class="{baseline}">
-	<slot />
-</div>

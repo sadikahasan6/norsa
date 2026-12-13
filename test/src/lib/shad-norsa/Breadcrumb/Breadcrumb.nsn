@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "flex flex-wrap items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400";
-
-</norsa:script>
-
-<nav aria-label="Breadcrumb" class="{baseline}">
-	<slot />
-</nav>

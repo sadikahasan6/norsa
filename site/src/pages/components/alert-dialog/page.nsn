@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>AlertDialog — shad-norsa — Norsa</title>
+    <title>AlertDialog — norsa-components — Norsa</title>
     <meta name="description" content="A modal dialog that interrupts the user with important content and expects a response." />
 </norsa:head>
 
@@ -38,12 +38,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/AlertDialog/AlertDialog.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/shad-norsa/AlertDialog/</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/AlertDialog/AlertDialog.nsn</code>; sub-components live alongside it in <code class="font-mono">src/lib/norsa-components/AlertDialog/</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">AlertDialog.nsn</code> under <code class="font-mono">src/lib/shad-norsa/AlertDialog/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Use <code class="font-mono">AlertDialogHeader</code>, <code class="font-mono">AlertDialogTitle</code>, <code class="font-mono">AlertDialogDescription</code>, <code class="font-mono">AlertDialogContent</code>, <code class="font-mono">AlertDialogFooter</code>, <code class="font-mono">AlertDialogAction</code>, and <code class="font-mono">AlertDialogCancel</code> as sub-components.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">AlertDialog.nsn</code> under <code class="font-mono">src/lib/norsa-components/AlertDialog/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Use <code class="font-mono">AlertDialogHeader</code>, <code class="font-mono">AlertDialogTitle</code>, <code class="font-mono">AlertDialogDescription</code>, <code class="font-mono">AlertDialogContent</code>, <code class="font-mono">AlertDialogFooter</code>, <code class="font-mono">AlertDialogAction</code>, and <code class="font-mono">AlertDialogCancel</code> as sub-components.</p>
         <DocsCodeBlock lang="norsa" code="&lt;AlertDialog open=&quot;true&quot;&gt;
   &lt;AlertDialogHeader&gt;
     &lt;AlertDialogTitle&gt;Are you absolutely sure?&lt;/AlertDialogTitle&gt;

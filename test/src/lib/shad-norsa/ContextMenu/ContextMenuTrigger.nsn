@@ -1,7 +1,0 @@
-<norsa:script>
-	type className = default("");
-</norsa:script>
-
-<div data-context-menu-trigger class="{className}">
-	<slot />
-</div>

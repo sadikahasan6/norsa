@@ -1,5 +1,5 @@
 <div class="space-y-10 p-6">
-    <h1 class="text-2xl font-semibold">shad-norsa component audit</h1>
+    <h1 class="text-2xl font-semibold">norsa-components component audit</h1>
     <p class="text-sm text-slate-500">Every component rendered with its documented props.</p>
 
     <section class="space-y-4">
@@ -15,7 +15,7 @@
             <Button size="sm">Small</Button>
             <Button size="lg">Large</Button>
             <Button size="icon">+</Button>
-            <Button href="/shad-norsa/gallery">As link</Button>
+            <Button href="/norsa-components/gallery">As link</Button>
             <Button disabled>Disabled</Button>
         </div>
         <div class="flex flex-wrap items-center gap-2">

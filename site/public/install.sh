@@ -1,5 +1,8 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# POSIX sh on purpose: stock FreeBSD has no bash (its default shell is sh)
+# and no curl (it ships fetch(1) instead). This script must run under a
+# plain Bourne-style shell everywhere: Linux, macOS, and FreeBSD.
+set -eu
 
 APP_NAME="ns"
 FOLDER_NAME="norsa"
@@ -11,9 +14,10 @@ OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
 
 case "$OS" in
-  darwin) OS="darwin" ;;
-  linux)  OS="linux" ;;
-  *)      echo "Unsupported OS: $OS"; exit 1 ;;
+  darwin)  OS="darwin" ;;
+  linux)   OS="linux" ;;
+  freebsd) OS="freebsd" ;;
+  *)       echo "Unsupported OS: $OS"; exit 1 ;;
 esac
 
 case "$ARCH" in
@@ -25,13 +29,24 @@ esac
 TARGET="${APP_NAME}-${OS}-${ARCH}"
 URL="${BASE_URL}/${TARGET}.tar.gz"
 
+download() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$URL" -o "$1"
+  elif command -v fetch >/dev/null 2>&1; then
+    fetch -o "$1" "$URL"
+  else
+    echo "error: install curl (pkg install curl) to download $URL" >&2
+    exit 1
+  fi
+}
+
 # 2. Download and Extract
 mkdir -p "$INSTALL_DIR"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading Norsa ($OS-$ARCH)..."
-curl -fsSL "$URL" -o "$TMP_DIR/$TARGET.tar.gz"
+download "$TMP_DIR/$TARGET.tar.gz"
 tar -xzf "$TMP_DIR/$TARGET.tar.gz" -C "$INSTALL_DIR"
 chmod +x "$INSTALL_DIR/$APP_NAME"
 
@@ -47,9 +62,10 @@ SHELL_PROFILE=""
 case "${SHELL:-}" in
   */zsh)  SHELL_PROFILE="$HOME/.zshrc" ;;
   */bash) SHELL_PROFILE="$HOME/.bashrc" ;;
+  */sh)   SHELL_PROFILE="$HOME/.profile" ;;
 esac
 
-if [[ -n "$SHELL_PROFILE" ]] && ! grep -q "$INSTALL_DIR" "$SHELL_PROFILE" 2>/dev/null; then
+if [ -n "$SHELL_PROFILE" ] && ! grep -q "$INSTALL_DIR" "$SHELL_PROFILE" 2>/dev/null; then
   printf "\n# Norsa\nexport PATH=\"%s:\$PATH\"\n" "$INSTALL_DIR" >> "$SHELL_PROFILE"
   echo "Added $INSTALL_DIR to $SHELL_PROFILE"
 fi

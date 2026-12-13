@@ -5,6 +5,7 @@
 Plain text copies of the site docs. Edit the `.nsn` page in
 `site/src/pages/docs/`, then run `python3 scripts/docs-to-text.py`.
 
+- [Benchmarks](benchmarks.md) — `site/src/pages/docs/benchmarks/page.nsn`
 - [CLI reference](cli.md) — `site/src/pages/docs/cli/page.nsn`
 - [Database & auth](database.md) — `site/src/pages/docs/database/page.nsn`
 - [Development toolbar](devtools.md) — `site/src/pages/docs/devtools/page.nsn`

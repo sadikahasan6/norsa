@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "text-lg font-semibold leading-none tracking-tight";
-
-</norsa:script>
-
-<h3 class="{baseline}">
-	<slot />
-</h3>

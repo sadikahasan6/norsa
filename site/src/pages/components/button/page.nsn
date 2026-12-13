@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>Button — shad-norsa — Norsa</title>
+    <title>Button — norsa-components — Norsa</title>
     <meta name="description" content="Displays a button or a component that looks like a button." />
 </norsa:head>
 
@@ -26,12 +26,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Button.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/Button.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Button.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Button.nsn</code> under <code class="font-mono">src/lib/norsa-components/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
         <DocsCodeBlock lang="norsa" code="&lt;div class=&quot;flex flex-wrap items-center gap-3&quot;&gt;
   &lt;Button&gt;Default&lt;/Button&gt;
   &lt;Button variant=&quot;secondary&quot;&gt;Secondary&lt;/Button&gt;

@@ -1,8 +1,0 @@
-<norsa:script>
-const baseline = "mt-4 flex justify-end gap-2";
-
-</norsa:script>
-
-<div class="{baseline}">
-	<slot />
-</div>

@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>ScrollArea — shad-norsa — Norsa</title>
+    <title>ScrollArea — norsa-components — Norsa</title>
     <meta name="description" content="A scrollable area with custom overflow styling." />
 </norsa:head>
 
@@ -16,12 +16,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/ScrollArea.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/ScrollArea.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">ScrollArea.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Pass <code class="font-mono">class</code> for height, width and border; the area scrolls natively with the site's thin scrollbar.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">ScrollArea.nsn</code> under <code class="font-mono">src/lib/norsa-components/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>. Pass <code class="font-mono">class</code> for height, width and border; the area scrolls natively with the site's thin scrollbar.</p>
         <DocsCodeBlock lang="norsa" code="&lt;ScrollArea class=&quot;h-[200px] w-[350px] rounded-md border p-4 text-sm leading-6 text-slate-600 dark:text-slate-400&quot;&gt;
   Jokester began sneaking into the castle in the middle of the night and leaving jokes all over the place.
 &lt;/ScrollArea&gt;" />

@@ -34,7 +34,7 @@ pub fn build(b: *std.Build) void {
     // package, where `@embedFile` cannot reach, so it is embedded as an option
     // instead of keeping a second copy of the PNG under `src`.
     build_options.addOption([]const u8, "studio_logo", @embedFile("extension/vsc-ext/logo.png"));
-    // Starter library that `ns init` unpacks into `src/lib`: the shad-norsa
+    // Starter library that `ns init` unpacks into `src/lib`: the norsa-components
     // components and Tabler icons. `asset/lib.tar.gz` is the source of truth;
     // the binary carries it without depending on a test/example tree.
     build_options.addOption([]const u8, "lib_archive", @embedFile("asset/lib.tar.gz"));
@@ -268,11 +268,16 @@ pub fn build(b: *std.Build) void {
     //
     // Lastly, the Zig build system is relatively simple and self-contained,
     // and reading its source code will allow you to master it.
-    // Sync shad-norsa components from the single source of truth (site/) to
+    // Sync norsa-components components from the single source of truth (site/) to
     // test/ and asset/lib.tar.gz. Run `zig build sync-lib` after editing
     // components; zig build then embeds the refreshed archive.
-    const sync_lib_step = b.step("sync-lib", "Sync shad-norsa components from site/ to test/ and asset/lib.tar.gz");
+    const sync_lib_step = b.step("sync-lib", "Sync norsa-components components from site/ to test/ and asset/lib.tar.gz");
     const sync_cmd = b.addSystemCommand(&.{ "bash", "scripts/sync-lib.sh" });
     sync_cmd.setCwd(b.path("."));
     sync_lib_step.dependOn(&sync_cmd.step);
+    // The test project under test/ is generated, not checked in: its library
+    // copy is synced from site/ (the single source of truth) before the
+    // test executables compile and run, so the tree carries one copy.
+    mod_tests.step.dependOn(&sync_cmd.step);
+    exe_tests.step.dependOn(&sync_cmd.step);
 }

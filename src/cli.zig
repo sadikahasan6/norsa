@@ -1459,7 +1459,7 @@ fn initializeProject(init: std.process.Init) !void {
     // time it writes its database file.
     createDbDir(init);
     if (library_created) {
-        std.debug.print("created src/lib/ (shad-norsa components and tabler-icons)\n", .{});
+        std.debug.print("created src/lib/ (norsa-components components and tabler-icons)\n", .{});
     } else {
         std.debug.print("kept existing src/lib/\n", .{});
     }

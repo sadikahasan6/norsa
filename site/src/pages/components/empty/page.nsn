@@ -1,5 +1,5 @@
 <norsa:head>
-    <title>Empty — shad-norsa — Norsa</title>
+    <title>Empty — norsa-components — Norsa</title>
     <meta name="description" content="A composable empty state for lists and tables." />
 </norsa:head>
 
@@ -20,12 +20,12 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">shad-norsa ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/shad-norsa/</code>; there is no separate registry step.</p>
-        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/shad-norsa/Empty.nsn</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 55 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/Empty.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 
         <DocsHeading id="usage" title="Usage" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Empty.nsn</code> under <code class="font-mono">src/lib/shad-norsa/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Norsa discovers <code class="font-mono">Empty.nsn</code> under <code class="font-mono">src/lib/norsa-components/</code>; children render through the component's <code class="font-mono">&lt;slot /&gt;</code>.</p>
         <DocsCodeBlock lang="norsa" code="&lt;Empty&gt;
   &lt;div class=&quot;text-sm font-medium&quot;&gt;No results found&lt;/div&gt;
   &lt;p class=&quot;text-sm text-slate-500 dark:text-slate-400&quot;&gt;Try adjusting your search or filters.&lt;/p&gt;
