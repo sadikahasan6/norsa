@@ -66,6 +66,17 @@ pub fn rateLimit(io: std.Io, key: []const u8) bool {
     return true;
 }
 
+/// Builds the rate-limit key for an auth action. A username that fits is used
+/// as-is; a longer one is hashed so two long names that share a prefix get
+/// different buckets.
+fn rateKey(buf: []u8, action: []const u8, username: []const u8) []const u8 {
+    const max_user = buf.len - action.len - 1;
+    if (username.len <= max_user) {
+        return std.fmt.bufPrint(buf, "{s}:{s}", .{ action, username }) catch action;
+    }
+    return std.fmt.bufPrint(buf, "{s}:#{x}", .{ action, std.hash.Wyhash.hash(0, username) }) catch action;
+}
+
 /// True when the request's Origin (if any) agrees with its Host.
 pub fn originAllowed(request: *const std.http.Server.Request) bool {
     var origin: ?[]const u8 = null;
@@ -610,7 +621,7 @@ pub fn handle(
     // submitted username, so one account's attempts do not lock out another.
     if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup")) {
         var rate_key_buf: [256]u8 = undefined;
-        const rate_key = std.fmt.bufPrint(&rate_key_buf, "{s}:{s}", .{ action, username }) catch action;
+        const rate_key = rateKey(&rate_key_buf, action, username);
         if (!rateLimit(io, rate_key)) {
             try request.respond("Too Many Requests\n", .{
                 .status = .too_many_requests,
@@ -944,6 +955,24 @@ test "x-forwarded-proto is read as the client's own hop" {
     try std.testing.expect(!protoHeaderIsHttps("http"));
     try std.testing.expect(!protoHeaderIsHttps("http, https"));
     try std.testing.expect(!protoHeaderIsHttps(""));
+}
+
+test "long usernames with the same prefix get different rate keys" {
+    var a: [256]u8 = undefined;
+    var b: [256]u8 = undefined;
+    var common: [300]u8 = undefined;
+    @memset(&common, 'a');
+    var first_buf: [301]u8 = undefined;
+    @memcpy(first_buf[0..300], &common);
+    first_buf[300] = 'x';
+    var second_buf: [301]u8 = undefined;
+    @memcpy(second_buf[0..300], &common);
+    second_buf[300] = 'y';
+    try std.testing.expect(!std.mem.eql(
+        u8,
+        rateKey(&a, "signin", &first_buf),
+        rateKey(&b, "signin", &second_buf),
+    ));
 }
 
 test "rate limit blocks after the allowed number of attempts" {

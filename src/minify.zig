@@ -341,6 +341,19 @@ fn templateExprEnd(src: []const u8, start: usize) usize {
     var depth: usize = 0;
     while (i < src.len) {
         const c = src[i];
+        if (c == '/' and i + 1 < src.len and src[i + 1] == '/') {
+            while (i < src.len and src[i] != '\n') i += 1;
+            continue;
+        }
+        if (c == '/' and i + 1 < src.len and src[i + 1] == '*') {
+            const closed = std.mem.indexOfPos(u8, src, i + 2, "*/");
+            i = if (closed) |at| at + 2 else src.len;
+            continue;
+        }
+        if (c == '/' and regexStartsInTemplate(src, i)) {
+            i = regexEnd(src, i);
+            continue;
+        }
         if (c == '\'' or c == '"') {
             i = stringEnd(src, i);
             continue;
@@ -357,6 +370,20 @@ fn templateExprEnd(src: []const u8, start: usize) usize {
         i += 1;
     }
     return src.len;
+}
+
+/// True when a `/` inside a template expression starts a regex literal.
+fn regexStartsInTemplate(src: []const u8, at: usize) bool {
+    var i = at;
+    while (i > 0 and isSpace(src[i - 1])) i -= 1;
+    const last: ?u8 = if (i > 0) src[i - 1] else null;
+    var start = i;
+    while (start > 0 and isIdChar(src[start - 1])) start -= 1;
+    const two: [2]u8 = .{
+        if (i >= 2) src[i - 2] else 0,
+        if (i >= 1) src[i - 1] else 0,
+    };
+    return regexAllowed(last, src[start..i], two, false);
 }
 
 // --- HTML -----------------------------------------------------------------
@@ -703,6 +730,14 @@ test "js keeps the spaces that separate tokens" {
         defer allocator.free(out);
         try std.testing.expectEqualStrings(pair.to, out);
     }
+}
+
+test "js skips a regex with a brace and a backtick inside a template expression" {
+    const allocator = std.testing.allocator;
+    const src = "const t = `a ${ /}`/.test(x) } b`;";
+    const out = try js(allocator, src);
+    defer allocator.free(out);
+    try std.testing.expectEqualStrings("const t=`a ${ /}`/.test(x) } b`;", out);
 }
 
 test "js copies templates and regexes verbatim" {

@@ -155,7 +155,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // The page's own markup has to balance; an unclosed element would be
     // repaired silently by the browser otherwise.
     const page_file = diagnostic.rootFile();
-    try validateMarkup(page_extracted.source, page_file);
+    try validateMarkup(allocator, page_extracted.source, page_file);
 
     const page_prefix = pageStatePrefix(page);
     var page_segments: std.ArrayList(ScriptSeg) = .empty;
@@ -206,7 +206,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         defer allocator.free(extracted.source);
         defer allocator.free(extracted.script);
         defer allocator.free(extracted.blocks);
-        try validateMarkup(extracted.source, layout.path);
+        try validateMarkup(allocator, extracted.source, layout.path);
         if (extracted.script.len == 0) continue;
         // Lines already in the buffer sit above this layout's own, so its
         // segments start counting from the next line the body will use.
@@ -671,10 +671,10 @@ fn tagNameByte(byte: u8) bool {
 /// Only whole files are checked — a page, a layout, a component — never a slice
 /// of one: a tag written inside `{#if}` still appears in file order, so what
 /// matters is whether the file as a whole balances.
-fn validateMarkup(source: []const u8, file: []const u8) !void {
+fn validateMarkup(allocator: std.mem.Allocator, source: []const u8, file: []const u8) !void {
     const Entry = struct { name: []const u8, at: usize };
-    var stack: [128]Entry = undefined;
-    var depth: usize = 0;
+    var stack: std.ArrayList(Entry) = .empty;
+    defer stack.deinit(allocator);
 
     var cursor: usize = 0;
     while (std.mem.indexOfScalarPos(u8, source, cursor, '<')) |open| {
@@ -702,10 +702,10 @@ fn validateMarkup(source: []const u8, file: []const u8) !void {
             if (listed(&optional_end_elements, name) or listed(&void_elements, name)) continue;
 
             var match: ?usize = null;
-            var index = depth;
+            var index = stack.items.len;
             while (index > 0) {
                 index -= 1;
-                if (std.ascii.eqlIgnoreCase(stack[index].name, name)) {
+                if (std.ascii.eqlIgnoreCase(stack.items[index].name, name)) {
                     match = index;
                     break;
                 }
@@ -718,14 +718,14 @@ fn validateMarkup(source: []const u8, file: []const u8) !void {
             };
             // An element opened above the one this closer matches is the
             // mistake: `<div><span></div>` is missing `</span>`.
-            if (at + 1 != depth) {
-                const unclosed = stack[at + 1];
+            if (at + 1 != stack.items.len) {
+                const unclosed = stack.items[at + 1];
                 diagnostic.setFile(file);
                 diagnostic.at(source, unclosed.at);
                 diagnostic.hintUnclosedTag(unclosed.name, name);
                 return error.UnclosedHtmlTag;
             }
-            depth -= 1;
+            _ = stack.pop();
             continue;
         }
 
@@ -751,14 +751,11 @@ fn validateMarkup(source: []const u8, file: []const u8) !void {
             cursor = skipRawText(source, cursor, name) orelse return;
             continue;
         }
-        if (depth < stack.len) {
-            stack[depth] = .{ .name = name, .at = open };
-            depth += 1;
-        }
+        try stack.append(allocator, .{ .name = name, .at = open });
     }
 
-    if (depth > 0) {
-        const unclosed = stack[depth - 1];
+    if (stack.items.len > 0) {
+        const unclosed = stack.items[stack.items.len - 1];
         diagnostic.setFile(file);
         diagnostic.at(source, unclosed.at);
         diagnostic.hintUnclosedTag(unclosed.name, "");
@@ -1025,7 +1022,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         defer allocator.free(component.source);
         defer allocator.free(component.script);
         defer allocator.free(component.blocks);
-        try validateMarkup(component.source, template.path);
+        try validateMarkup(allocator, component.source, template.path);
         // A component's own template may nest other components whose attribute
         // values read this component's props (`<DocsCodeBlock code="{code}">`).
         // Its instance name and exported names are known before the template is
@@ -1895,22 +1892,22 @@ test "balanced markup passes validation" {
         "<div>{value}</div>",
     };
     for (cases) |source| {
-        try validateMarkup(source, "src/pages/test/page.nsn");
+        try validateMarkup(std.testing.allocator, source, "src/pages/test/page.nsn");
     }
 }
 
 test "markup validation reports elements that are never closed" {
     const file = "src/pages/test/page.nsn";
-    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<div>hello\n", file));
-    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<section><div>x</div>", file));
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup(std.testing.allocator, "<div>hello\n", file));
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup(std.testing.allocator, "<section><div>x</div>", file));
     // The inner element is the one left open when the outer one closes.
-    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup("<div><span>x</div>", file));
+    try std.testing.expectError(error.UnclosedHtmlTag, validateMarkup(std.testing.allocator, "<div><span>x</div>", file));
 }
 
 test "markup validation reports a closer without an opener" {
     try std.testing.expectError(
         error.UnmatchedHtmlClose,
-        validateMarkup("<div></div></span>", "src/pages/test/page.nsn"),
+        validateMarkup(std.testing.allocator, "<div></div></span>", "src/pages/test/page.nsn"),
     );
 }
 
