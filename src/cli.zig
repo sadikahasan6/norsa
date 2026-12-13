@@ -2878,7 +2878,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     var usage: template.Usage = .{};
     defer usage.deinit(allocator);
     const resolved = router.resolveDebug(io, allocator, target, post_body, auth_token, &usage) catch |err| {
-        return respondRenderFailure(io, request, err);
+        return respondRenderFailure(io, request, err, usage.segments.items);
     };
     const render_elapsed = std.Io.Timestamp.durationTo(render_started, std.Io.Timestamp.now(io, .awake));
     const render_ms: u64 = @intCast(@divTrunc(render_elapsed.nanoseconds, std.time.ns_per_ms));
@@ -2914,6 +2914,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
             resolved_page.page_path,
             resolved_page.layouts,
             resolved_page.components,
+            resolved_page.segments,
             routes,
             render_ms,
             body.len,
@@ -2952,7 +2953,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
 /// reports for a broken file is the hash of this very page, which means the
 /// view settles while broken and swaps back to the real page the moment the
 /// source compiles again.
-fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anyerror) !void {
+fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anyerror, segments: []const template.Segment) !void {
     const allocator = std.heap.page_allocator;
     const report = diagnostic.capture(io, err, request.head.target);
     diagnostic.reportOnce(report);
@@ -2971,6 +2972,7 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
         null,
         &.{},
         &.{},
+        segments,
         routes,
         0,
         body.len,
@@ -3466,9 +3468,20 @@ const debug_bar_client =
     \\  '.nd-db-dot{width:9px;height:9px;border-radius:50%;background:#64748b;flex:0 0 auto}' +
     \\  '.nd-db-dot.nd-ok{background:#22c55e;box-shadow:0 0 7px rgba(34,197,94,.85)}' +
     \\  '.nd-db-dot.nd-bad{background:#ef4444;box-shadow:0 0 7px rgba(239,68,68,.85)}' +
-    \\  '.nd-tab-dot{position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:#64748b;border:1.5px solid #12151b}' +
+    \\  '.nd-tab-dot{position:absolute;top:5px;right:2px;width:9px;height:9px;border-radius:50%;background:#64748b;border:2px solid #12151b;box-shadow:0 1px 4px rgba(0,0,0,.45);z-index:1}' +
     \\  '.nd-tab-dot.nd-ok{background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.85)}' +
     \\  '.nd-tab-dot.nd-bad{background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.85)}' +
+    \\  '.nd-timeline{grid-column:1/-1;margin:2px 0 4px}' +
+    \\  '.nd-tl-head,.nd-tl-row{display:grid;grid-template-columns:minmax(120px,1.2fr) 64px 58px 2fr;gap:10px;align-items:center;padding:3px 0}' +
+    \\  '.nd-tl-head{color:#6b7280;font:600 10px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;border-bottom:1px solid #232833;padding-bottom:5px}' +
+    \\  '.nd-tl-row{border-bottom:1px solid rgba(255,255,255,.035)}' +
+    \\  '.nd-tl-name{color:#dbe1ea;word-break:break-word}' +
+    \\  '.nd-tl-comp{color:#8b93a3;font:11px/1.4 ui-monospace,Menlo,monospace}' +
+    \\  '.nd-tl-dur{color:#e6e8ee;font:11px/1.4 ui-monospace,Menlo,monospace;text-align:right}' +
+    \\  '.nd-tl-track{position:relative;height:12px;border-radius:3px;background-color:rgba(255,255,255,.03);background-image:linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:25% 100%}' +
+    \\  '.nd-tl-bar{position:absolute;top:2px;height:8px;border-radius:4px;background:linear-gradient(90deg,#f59e0b,#f97316);min-width:3px}' +
+    \\  '.nd-tl-scale{position:relative;height:14px;color:#6b7280;font:10px/1.4 ui-monospace,Menlo,monospace;text-transform:none;letter-spacing:0}' +
+    \\  '.nd-tl-scale span{position:absolute;white-space:nowrap}' +
     \\  '.nd-note{grid-column:1/-1;margin:8px 0;padding:8px 10px;border-radius:8px;background:#1b2130;color:#a8b1c2;font-size:12px;white-space:pre-wrap;word-break:break-word}' +
     \\  '.nd-code{grid-column:1/-1;margin:8px 0 0;padding:9px 10px;border-radius:8px;background:#0e1117;border:1px solid #232833;color:#e6e8ee;font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}' +
     \\  '.nd-actions{grid-column:1/-1;display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}' +
@@ -3496,7 +3509,7 @@ const debug_bar_client =
     \\  '.nd-route-file{flex:1;text-align:right;color:#6b7280;font:11px/1.45 ui-monospace,Menlo,monospace;word-break:break-word}' +
     \\  '.nd-route.nd-current{background:rgba(52,211,153,.07)}' +
     \\  '.nd-route.nd-current .nd-route-url{color:#86efac}' +
-    \\  '@media (max-width:860px){.nd-tab span{display:none}.nd-tab{padding:10px 8px}#nd-name{display:none}}' +
+    \\  '@media (max-width:860px){.nd-tab span:not(.nd-tab-dot){display:none}.nd-tab{padding:10px 8px}#nd-name{display:none}}' +
     \\  '</style>' +
     \\  '<button id="nd-btn" type="button" aria-label="Norsa dev tools" aria-expanded="false" title="Norsa dev tools (Ctrl+Shift+D)"><img data-norsa-logo src="/favicon.svg" alt="Norsa"><span class="nd-fallback">🌿</span><span class="nd-dot" id="nd-dot"></span></button>' +
     \\  '<section id="nd-bar" aria-label="Norsa development toolbar" aria-hidden="true">' +
@@ -3777,10 +3790,54 @@ const debug_bar_client =
     \\  frag.appendChild(list);
     \\  return frag;
     \\};
+    \\// CodeIgniter-style waterfall: one row per render phase, its bar
+    \\// positioned by start offset and sized by duration on a shared axis.
+    \\const timelineEl = (segments, totalMs) => {
+    \\  const wrap = el('div', 'nd-timeline');
+    \\  let total = Number(totalMs) || 0;
+    \\  for (const segment of segments) {
+    \\    total = Math.max(total, (Number(segment.start) || 0) + (Number(segment.dur) || 0));
+    \\  }
+    \\  if (!(total > 0)) total = 1;
+    \\  const head = el('div', 'nd-tl-head');
+    \\  head.appendChild(el('span', null, 'Name'));
+    \\  head.appendChild(el('span', null, 'Phase'));
+    \\  const durHead = el('span', null, 'Duration');
+    \\  durHead.style.textAlign = 'right';
+    \\  head.appendChild(durHead);
+    \\  const scale = el('div', 'nd-tl-scale');
+    \\  for (let tickIndex = 0; tickIndex <= 4; tickIndex += 1) {
+    \\    const tick = el('span', null, Math.round(total * tickIndex / 4) + ' ms');
+    \\    tick.style.left = (tickIndex * 25) + '%';
+    \\    tick.style.transform = tickIndex === 0 ? 'none' : tickIndex === 4 ? 'translateX(-100%)' : 'translateX(-50%)';
+    \\    scale.appendChild(tick);
+    \\  }
+    \\  head.appendChild(scale);
+    \\  wrap.appendChild(head);
+    \\  for (const segment of segments) {
+    \\    const start = Number(segment.start) || 0;
+    \\    const dur = Number(segment.dur) || 0;
+    \\    const line = el('div', 'nd-tl-row');
+    \\    line.appendChild(el('span', 'nd-tl-name', segment.name));
+    \\    line.appendChild(el('span', 'nd-tl-comp', segment.component || 'Timer'));
+    \\    line.appendChild(el('span', 'nd-tl-dur', fmtMs(dur)));
+    \\    const track = el('div', 'nd-tl-track');
+    \\    const bar = el('span', 'nd-tl-bar');
+    \\    bar.style.left = (start / total * 100) + '%';
+    \\    bar.style.width = Math.max(dur / total * 100, 0.6) + '%';
+    \\    bar.title = segment.name + ' — ' + fmtMs(dur);
+    \\    track.appendChild(bar);
+    \\    line.appendChild(track);
+    \\    wrap.appendChild(line);
+    \\  }
+    \\  return wrap;
+    \\};
     \\const renderTimers = (info) => {
     \\  const frag = document.createDocumentFragment();
     \\  frag.appendChild(section('Server'));
     \\  frag.appendChild(row('Render', fmtMs(info.renderMs)));
+    \\  const segments = (Array.isArray(info.segments) ? info.segments : []).filter((segment) => segment && segment.name);
+    \\  if (segments.length) frag.appendChild(timelineEl(segments, info.renderMs));
     \\  frag.appendChild(section('Browser'));
     \\  const timing = navTiming();
     \\  if (timing) {
@@ -4110,6 +4167,7 @@ fn debugInfoAlloc(
     route_path: ?[]const u8,
     layouts: []const []const u8,
     components: []const template.ComponentUse,
+    segments: []const template.Segment,
     routes: []const RouteEntry,
     render_ms: u64,
     body_len: usize,
@@ -4147,6 +4205,20 @@ fn debugInfoAlloc(
         try appendJsonString(&out, allocator, component.path);
         var count_buf: [48]u8 = undefined;
         try out.appendSlice(allocator, try std.fmt.bufPrint(&count_buf, ",\"count\":{d}}}", .{component.count}));
+    }
+    try out.appendSlice(allocator, "],\"segments\":[");
+    for (segments, 0..) |segment, index| {
+        if (index > 0) try out.append(allocator, ',');
+        try out.appendSlice(allocator, "{\"name\":");
+        try appendJsonString(&out, allocator, segment.name);
+        try out.appendSlice(allocator, ",\"component\":");
+        try appendJsonString(&out, allocator, segment.component);
+        var seg_buf: [96]u8 = undefined;
+        try out.appendSlice(allocator, try std.fmt.bufPrint(
+            &seg_buf,
+            ",\"start\":{d:.2},\"dur\":{d:.2}}}",
+            .{ segment.start_ms, segment.dur_ms },
+        ));
     }
     try out.appendSlice(allocator, "],\"routes\":[");
     for (routes, 0..) |route, index| {
@@ -4289,6 +4361,10 @@ test "the dev toolbar carries the request it answered" {
     defer allocator.free(route_url);
     const route_file = try allocator.dupe(u8, "src/pages/products/[slug]/page.nsn");
     defer allocator.free(route_file);
+    const seg_name = try allocator.dupe(u8, "Routing");
+    defer allocator.free(seg_name);
+    const seg_component = try allocator.dupe(u8, "Timer");
+    defer allocator.free(seg_component);
     const info = try debugInfoAlloc(
         allocator,
         "GET",
@@ -4297,6 +4373,7 @@ test "the dev toolbar carries the request it answered" {
         "src/pages/docs/page.nsn",
         &.{"src/pages/layout.nsn"},
         &.{.{ .path = component_path, .count = 2 }},
+        &.{.{ .name = seg_name, .component = seg_component, .start_ms = 0, .dur_ms = 1.25 }},
         &.{.{ .url = route_url, .file = route_file, .dynamic = true, .protected = false }},
         12,
         345,
@@ -4325,6 +4402,14 @@ test "the dev toolbar carries the request it answered" {
     try std.testing.expectEqual(@as(usize, 1), components.items.len);
     try std.testing.expectEqualStrings("src/components/Callout.nsn", components.items[0].object.get("path").?.string);
     try std.testing.expectEqual(@as(i64, 2), components.items[0].object.get("count").?.integer);
+    // Render phases travel too, so the Timers tab can draw its waterfall
+    // without asking the server for anything.
+    const segments = parsed.value.object.get("segments").?.array;
+    try std.testing.expectEqual(@as(usize, 1), segments.items.len);
+    try std.testing.expectEqualStrings("Routing", segments.items[0].object.get("name").?.string);
+    try std.testing.expectEqualStrings("Timer", segments.items[0].object.get("component").?.string);
+    try std.testing.expectEqual(@as(f64, 0), segments.items[0].object.get("start").?.float);
+    try std.testing.expectEqual(@as(f64, 1.25), segments.items[0].object.get("dur").?.float);
     const routes = parsed.value.object.get("routes").?.array;
     try std.testing.expectEqual(@as(usize, 1), routes.items.len);
     try std.testing.expectEqualStrings("/products/[slug]", routes.items[0].object.get("url").?.string);

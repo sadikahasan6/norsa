@@ -35,8 +35,14 @@ ORDER = [
     "scripts.md",
     "database.md",
     "cli.md",
+    "devtools.md",
     "production.md",
 ]
+# Every routable page in the site, for sitemap.xml.
+PAGES_ROOT = ROOT / "site/src/pages"
+# Component showcase pages, listed in llms.txt so an agent can find all 55
+# without crawling the site. Descriptions come from each page's meta tag.
+COMPONENTS_ROOT = PAGES_ROOT / "components"
 
 # Blocks whose content is demo code, page metadata or a live demo, not docs.
 SKIP = {"norsa:head", "norsa:script", "badge", "button"}
@@ -231,10 +237,26 @@ def write_llm(written, texts):
         index.append("- [%s](%s/llms/%s): %s" % (title, SITE_URL, name[:-3] + ".txt", describe(body)))
     index += [
         "",
+        "## Components",
+        "",
+        "All 55 shad-norsa components, each with a live preview, install snippet, usage code, and API reference:",
+        "",
+    ]
+    for page in sorted(COMPONENTS_ROOT.glob("*/page.nsn")):
+        source = page.read_text(encoding="utf-8")
+        title_match = re.search(r"<title>([^<]+?) —", source)
+        desc_match = re.search(r'<meta name="description" content="([^"]+)"', source)
+        title = title_match.group(1).strip() if title_match else page.parent.name.title()
+        desc = desc_match.group(1).strip() if desc_match else ""
+        url = "%s/components/%s/" % (SITE_URL, page.parent.name)
+        index.append("- [%s](%s): %s" % (title, url, desc) if desc else "- [%s](%s)" % (title, url))
+    index += [
+        "",
         "## More",
         "",
         "- [Source code](https://codeberg.org/sadikahasan6/Norsa)",
         "- [Download the CLI](%s/dist/)" % SITE_URL,
+        "- [Sitemap](%s/sitemap.xml)" % SITE_URL,
         "- [Norsa docs for agents](%s/llms/index.txt): the same index as a page" % SITE_URL,
     ]
     (SITE / "llms.txt").write_text("\n".join(index) + "\n", encoding="utf-8")
@@ -255,6 +277,34 @@ def write_llm(written, texts):
         plain = texts[name].split("\n", 1)[1].lstrip("\n") if texts[name].startswith("<!--") else texts[name]
         (LLM_DIR / (name[:-3] + ".txt")).write_text(plain, encoding="utf-8")
     return "%d page(s)" % len(written)
+
+
+def write_sitemap():
+    """Write sitemap.xml covering every routable page (docs, components,
+    tutorials, playground), so search engines and AI crawlers can enumerate
+    the site without guessing URLs."""
+    from datetime import datetime, timezone
+
+    entries = []
+    for page in sorted(PAGES_ROOT.rglob("page.nsn")):
+        rel = page.parent.relative_to(PAGES_ROOT).as_posix()
+        path = "/" if rel == "." else "/" + rel + "/"
+        if path == "/":
+            priority = "1.0"
+        elif path.startswith("/docs"):
+            priority = "0.8"
+        else:
+            priority = "0.6"
+        modified = datetime.fromtimestamp(page.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d")
+        entries.append(
+            "  <url><loc>%s%s</loc><lastmod>%s</lastmod><priority>%s</priority></url>"
+            % (SITE_URL, path, modified, priority)
+        )
+    body = ['<?xml version="1.0" encoding="UTF-8"?>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    body += entries
+    body.append("</urlset>")
+    (SITE / "sitemap.xml").write_text("\n".join(body) + "\n", encoding="utf-8")
+    return len(entries)
 
 
 def main():
@@ -301,9 +351,11 @@ def main():
     rank = {name: i for i, name in enumerate(ORDER)}
     ordered = sorted(written, key=lambda row: (rank.get(row[0], len(ORDER)), row[0]))
     count = write_llm(ordered, texts)
+    routes = write_sitemap()
 
     print("wrote %d page(s) to %s" % (len(written), OUT.relative_to(ROOT)))
     print("wrote llms.txt, llms-full.txt and %s to %s" % (count, SITE.relative_to(ROOT)))
+    print("wrote sitemap.xml with %d route(s) to %s" % (routes, SITE.relative_to(ROOT)))
     return 0
 
 

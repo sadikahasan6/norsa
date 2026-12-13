@@ -153,6 +153,20 @@ pub const ComponentUse = struct {
     count: u32 = 1,
 };
 
+/// One named phase of a render, for the toolbar's timeline waterfall.
+///
+/// `start_ms` is when the phase began, relative to the first mark, and
+/// `dur_ms` how long it ran until the next mark closed it. `component`
+/// groups phases by the part of the pipeline that ran them (`Timer` for the
+/// router's own steps, `Template` for composition), mirroring the segment
+/// kinds other frameworks' toolbars show.
+pub const Segment = struct {
+    name: []u8,
+    component: []u8,
+    start_ms: f64,
+    dur_ms: f64,
+};
+
 /// What a composition pulled from disk, for the development toolbar.
 ///
 /// The composer already knows every component it reads; recording them here
@@ -161,6 +175,17 @@ pub const ComponentUse = struct {
 /// browser. Layouts are recorded by the router, which owns the chain.
 pub const Usage = struct {
     components: std.ArrayListUnmanaged(ComponentUse) = .empty,
+    /// Closed render phases, in the order they ran. Filled by `mark` calls
+    /// from the router and the composer; see `Segment`.
+    segments: std.ArrayListUnmanaged(Segment) = .empty,
+    /// Nanosecond reading of the first mark; every segment start is relative
+    /// to it. Zero until the first `mark`.
+    t_origin: i128 = 0,
+    /// When the currently open phase started, in nanoseconds.
+    t_pending_since: i128 = 0,
+    /// The open phase's name and component, owned until it closes.
+    t_pending_name: ?[]u8 = null,
+    t_pending_component: ?[]u8 = null,
 
     /// Adds one expansion of `path`, counting repeats instead of listing the
     /// same file again.
@@ -176,9 +201,66 @@ pub const Usage = struct {
         try self.components.append(allocator, .{ .path = owned });
     }
 
+    fn nowNs(io: std.Io) i128 {
+        return std.Io.Timestamp.now(io, .awake).nanoseconds;
+    }
+
+    fn nsToMs(ns: i128) f64 {
+        return @as(f64, @floatFromInt(@as(i64, @intCast(ns)))) / 1_000_000.0;
+    }
+
+    /// Closes the open phase at `now`, appending it to `segments`.
+    fn closePending(self: *Usage, allocator: std.mem.Allocator, now: i128) !void {
+        const name = self.t_pending_name orelse return;
+        const component = self.t_pending_component.?;
+        self.t_pending_name = null;
+        self.t_pending_component = null;
+        errdefer {
+            allocator.free(name);
+            allocator.free(component);
+        }
+        try self.segments.append(allocator, .{
+            .name = name,
+            .component = component,
+            .start_ms = nsToMs(self.t_pending_since - self.t_origin),
+            .dur_ms = nsToMs(now - self.t_pending_since),
+        });
+    }
+
+    /// Opens a new phase named `name` in `component`, closing the previous
+    /// one. Marks are sequential boundaries: a phase's duration is the span
+    /// until the next mark (or `finish`). Callers guard with `if (usage)`,
+    /// so production renders never pay for the clock.
+    pub fn mark(self: *Usage, io: std.Io, allocator: std.mem.Allocator, name: []const u8, component: []const u8) !void {
+        const now = nowNs(io);
+        if (self.t_origin == 0) self.t_origin = now;
+        try self.closePending(allocator, now);
+        self.t_pending_name = try allocator.dupe(u8, name);
+        errdefer if (self.t_pending_name) |pending| {
+            allocator.free(pending);
+            self.t_pending_name = null;
+        };
+        self.t_pending_component = try allocator.dupe(u8, component);
+        self.t_pending_since = now;
+    }
+
+    /// Closes the open phase without opening another. Call once per render,
+    /// on both the redirect and the normal return paths.
+    pub fn finish(self: *Usage, io: std.Io, allocator: std.mem.Allocator) !void {
+        if (self.t_origin == 0) return;
+        try self.closePending(allocator, nowNs(io));
+    }
+
     pub fn deinit(self: *Usage, allocator: std.mem.Allocator) void {
         for (self.components.items) |entry| allocator.free(entry.path);
         self.components.deinit(allocator);
+        for (self.segments.items) |segment| {
+            allocator.free(segment.name);
+            allocator.free(segment.component);
+        }
+        self.segments.deinit(allocator);
+        if (self.t_pending_name) |name| allocator.free(name);
+        if (self.t_pending_component) |component| allocator.free(component);
     }
 };
 
@@ -194,6 +276,7 @@ pub fn composeDocumentWithLayoutsUsageAlloc(io: std.Io, allocator: std.mem.Alloc
 }
 
 fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layouts: []const Source, page: []const u8, usage: ?*Usage) ![]u8 {
+    if (usage) |u| try u.mark(io, allocator, "Extract page", "Template");
     const page_extracted = try script.extractAlloc(allocator, page);
     defer allocator.free(page_extracted.source);
     defer allocator.free(page_extracted.script);
@@ -234,6 +317,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // last recorded: the router names `src/index.html` before it hands the
     // document over for binding attribution, and a component tag that cannot
     // be found has to be reported at the page that wrote it.
+    if (usage) |u| try u.mark(io, allocator, "Expand page components", "Template");
     const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "", usage);
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
@@ -245,6 +329,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     var head_contents: []u8 = try allocator.dupe(u8, page_parts.head);
     defer allocator.free(head_contents);
 
+    if (usage) |u| try u.mark(io, allocator, "Collect layout scripts", "Template");
     // Layout scripts run outermost-first, so they are collected up front while
     // the markup below is folded inside-out.
     var layout_scripts: std.ArrayList(u8) = .empty;
@@ -277,6 +362,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         try layout_scripts.append(allocator, '\n');
     }
 
+    if (usage) |u| try u.mark(io, allocator, "Expand layouts", "Template");
     var layout_index = layouts.len;
     while (layout_index > 0) {
         layout_index -= 1;
@@ -306,6 +392,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         head_contents = nested_head;
     }
 
+    if (usage) |u| try u.mark(io, allocator, "Compile bindings", "Template");
     // Compile bindings once for head and body so marker ids stay unique, and
     // collect the JavaScript that rebinds them to the script state. The
     // document being compiled is the merged one, so point the report back at
@@ -321,6 +408,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     const compiled_app = try compileAndCollectAlloc(allocator, app, &next_id, &bindings_js);
     defer allocator.free(compiled_app);
 
+    if (usage) |u| try u.mark(io, allocator, "Assemble document", "Template");
     diagnostic.setFile("src/index.html");
     var document = try replacePlaceholderAlloc(allocator, index, "<Norsa />", compiled_app);
     defer allocator.free(document);

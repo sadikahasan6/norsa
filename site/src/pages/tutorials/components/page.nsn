@@ -1,0 +1,76 @@
+<norsa:head>
+    <title>Components, props, and slots — Norsa</title>
+</norsa:head>
+
+<section class="mx-auto max-w-3xl px-6 py-20">
+    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+    <h1 class="mt-4 text-4xl font-bold tracking-tight">Components, props, and slots</h1>
+    <p class="mt-3 text-slate-600 dark:text-slate-400">About 15 minutes. You need a project from <a href="/tutorials/first-page" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Your first page</a> — <code class="font-mono">ns init</code> already added the component library.</p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">1. Use the shipped library</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        <code class="font-mono">ns init</code> copies 55 components into <code class="font-mono">src/lib/shad-norsa/</code>. There is no import step: a tag whose name matches a file is expanded at render time. Make a page that uses three of them:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;h1&gt;Settings&lt;/h1&gt;
+
+&lt;Card&gt;
+    &lt;CardHeader&gt;
+        &lt;CardTitle&gt;Profile&lt;/CardTitle&gt;
+        &lt;CardDescription&gt;How the app shows you.&lt;/CardDescription&gt;
+    &lt;/CardHeader&gt;
+    &lt;Input name="displayName" placeholder="Display name" /&gt;
+    &lt;div class="mt-4 flex gap-2"&gt;
+        &lt;Button type="submit"&gt;Save&lt;/Button&gt;
+        &lt;Button variant="outline" type="button"&gt;Cancel&lt;/Button&gt;
+    &lt;/div&gt;
+&lt;/Card&gt;</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Browse every component with previews and API references on the <a href="/components" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">components pages</a>.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Props change behavior</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Attributes on the tag become the component's props. <code class="font-mono">variant</code> and <code class="font-mono">size</code> restyle a <code class="font-mono">Button</code>; <code class="font-mono">href</code> turns it into a link; anything between the tags lands in the component's <code class="font-mono">&lt;slot /&gt;</code>:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;Button variant="secondary" size="sm"&gt;Small&lt;/Button&gt;
+&lt;Button variant="destructive"&gt;Delete&lt;/Button&gt;
+&lt;Button href="/about"&gt;Go to About&lt;/Button&gt;
+&lt;Button onclick=&#123;increment&#125;&gt;Click me&lt;/Button&gt;</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Attribute values written inside braces are expressions, evaluated where the tag is written — the same binding rules as pages.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">3. Write your own component</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A component is one <code class="font-mono">.nsn</code> file. Props are declared in its script with <code class="font-mono">type</code> lines; create <code class="font-mono">src/lib/StatCard.nsn</code>:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
+    type title = default("Untitled");
+    type value = default("0");
+&lt;/norsa:script&gt;
+
+&lt;div class="rounded-xl border border-slate-200 p-4 dark:border-slate-800"&gt;
+    &lt;div class="text-sm text-slate-500 dark:text-slate-400"&gt;&#123;title&#125;&lt;/div&gt;
+    &lt;div class="mt-1 text-2xl font-semibold"&gt;&#123;value&#125;&lt;/div&gt;
+    &lt;slot /&gt;
+&lt;/div&gt;</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Use it like the library components, with children for anything extra:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;div class="grid gap-4 sm:grid-cols-2"&gt;
+    &lt;StatCard title="Visitors" value="128"&gt;
+        &lt;p class="text-xs"&gt;last 30 days&lt;/p&gt;
+    &lt;/StatCard&gt;
+    &lt;StatCard title="Signups" value="42" /&gt;
+&lt;/div&gt;</code></pre>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">4. Where names come from</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Component names are file names without the extension, matched case-insensitively anywhere under <code class="font-mono">src/</code> — except <code class="font-mono">src/pages</code>, where files are routes. If two folders hold a <code class="font-mono">Header.nsn</code>, the tag is ambiguous and render fails; add <code class="font-mono">nsnsrc</code> to pick a file, for example <code class="font-mono">&lt;Header nsnsrc="/components/one" /&gt;</code>.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Move around the app without full page loads: <a href="/tutorials/navigation" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Navigation, redirects, and dynamic routes</a>.
+    </p>
+</section>

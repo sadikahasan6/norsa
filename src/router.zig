@@ -207,6 +207,9 @@ pub const Resolved = struct {
     /// Components expanded by the composer, each path with its use count.
     /// Filled only for the development toolbar; owned by the caller.
     components: []template.ComponentUse = &.{},
+    /// Render phases for the toolbar's timeline waterfall, in run order.
+    /// Filled only for the development toolbar; owned by the caller.
+    segments: []template.Segment = &.{},
 };
 
 /// Frees the debugging side of a resolution: the page file, layout chain and
@@ -218,6 +221,11 @@ pub fn freeDebugAlloc(allocator: std.mem.Allocator, resolved: Resolved) void {
     if (resolved.layouts.len > 0) allocator.free(resolved.layouts);
     for (resolved.components) |component| allocator.free(component.path);
     if (resolved.components.len > 0) allocator.free(resolved.components);
+    for (resolved.segments) |segment| {
+        allocator.free(segment.name);
+        allocator.free(segment.component);
+    }
+    if (resolved.segments.len > 0) allocator.free(resolved.segments);
 }
 
 /// Reads `src/pages/error.nsn`, or returns null when the project has none.
@@ -527,10 +535,14 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     // Every request starts with a clean slate: a failure in this one must not
     // inherit the file or position recorded by the previous one on this thread.
     diagnostic.reset();
+    if (usage) |u| try u.mark(io, allocator, "Routing", "Timer");
     const page_path = try pagePathWithProtectedAlloc(io, allocator, request_target);
     defer if (page_path) |path| allocator.free(path);
 
     var current_user: ?auth.User = null;
+    if (auth_token != null) {
+        if (usage) |u| try u.mark(io, allocator, "Auth session", "Timer");
+    }
     if (auth_token) |token| current_user = auth.session(io, allocator, token) catch null;
     defer if (current_user) |u| auth.freeUser(allocator, u);
 
@@ -544,6 +556,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     // True only when the page was really read from `src/pages` (including
     // dynamic routes): form-action state is embedded only for those.
     var real_page = false;
+    if (usage) |u| try u.mark(io, allocator, "Read page", "Timer");
     if (page_path) |path| {
         if (!(is_protected and current_user == null)) {
             page = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
@@ -595,6 +608,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     // script's documented `__n_formData || {}` would otherwise throw on its
     // first load, which stopped the rest of the page script — including the
     // bindings — from ever running.
+    if (usage) |u| try u.mark(io, allocator, "Form state", "Timer");
     if (real_page) {
         var fields: std.ArrayList(FormField) = .empty;
         defer {
@@ -638,6 +652,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         .unauthorized => "{ message: \"Unauthorized\" }",
         else => "{ message: \"Not Found\" }",
     };
+    if (usage) |u| try u.mark(io, allocator, "Page state", "Timer");
     const with_page_state = try withPageStateAlloc(allocator, status, error_value, request_target, page_source);
     defer allocator.free(with_page_state);
 
@@ -667,6 +682,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     );
     defer allocator.free(with_norsa_state);
 
+    if (usage) |u| try u.mark(io, allocator, "Load layouts", "Timer");
     const layouts = try layoutChainAlloc(io, allocator, page_source_path orelse "src/pages/error.nsn");
     defer {
         for (layouts) |source| {
@@ -680,6 +696,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     // here, before the document is built: the browser gets a 302 and never
     // paints a page it is leaving. Redirects inside `onMount` stay in the
     // browser, where the callback can see the mounted markup.
+    if (usage) |u| try u.mark(io, allocator, "Redirect check", "Timer");
     if (try renderTimeRedirectAlloc(allocator, page_source, layouts, request_target, status)) |location| {
         // The matched page still names the route a redirect came from, so the
         // development toolbar can show it; ownership moves to the caller.
@@ -687,13 +704,16 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         page_source_path = null;
         var resolved = Resolved{ .body = null, .status = .found, .redirect = location, .page_path = route };
         if (usage) |collector| {
+            try collector.finish(io, allocator);
             resolved.layouts = try layoutPathsAlloc(allocator, layouts);
             resolved.components = try collector.components.toOwnedSlice(allocator);
+            resolved.segments = try collector.segments.toOwnedSlice(allocator);
         }
         return resolved;
     }
 
     diagnostic.setFile("src/index.html");
+    if (usage) |u| try u.mark(io, allocator, "Read index", "Timer");
     const index = std.Io.Dir.cwd().readFileAlloc(io, "src/index.html", allocator, .limited(1024 * 1024)) catch |err| switch (err) {
         error.FileNotFound => null,
         else => return err,
@@ -707,8 +727,10 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     page_source_path = null;
     var resolved = Resolved{ .body = body, .status = status, .page_path = route };
     if (usage) |collector| {
+        try collector.finish(io, allocator);
         resolved.layouts = try layoutPathsAlloc(allocator, layouts);
         resolved.components = try collector.components.toOwnedSlice(allocator);
+        resolved.segments = try collector.segments.toOwnedSlice(allocator);
     }
     return resolved;
 }

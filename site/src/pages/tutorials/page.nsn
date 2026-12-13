@@ -6,7 +6,7 @@
     <Badge variant="secondary">Learn by doing</Badge>
     <h1 class="mt-4 text-4xl font-bold tracking-tight">Tutorials</h1>
     <p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
-        Three short tutorials. Each one takes about ten minutes and starts from a new project. No database needed.
+        Nine short tutorials that take you from an empty folder to a shipped app. Each builds on the project from the first one — work through them in order, or skip to the step you need. The first three need no database.
     </p>
 
     <div class="mt-10 grid gap-5 sm:grid-cols-1 md:grid-cols-3">
@@ -29,6 +29,48 @@
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Layouts and routes</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Share a header between pages, and add a page in a folder.
+            </p>
+        </a>
+        <a href="/tutorials/forms" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">04 · 10 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Forms and actions</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Post a form to a named action and read its fields back with formData().
+            </p>
+        </a>
+        <a href="/tutorials/database" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">05 · 15 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">A todo list with SQLite</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Add a database, read the generated CRUD page, and query safely with parameters.
+            </p>
+        </a>
+        <a href="/tutorials/components" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">06 · 15 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Components, props, and slots</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Style with the 55 shipped components, then write one of your own.
+            </p>
+        </a>
+        <a href="/tutorials/navigation" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">07 · 10 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Navigation and dynamic routes</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Client-side navigation, goto and redirect, [slug] pages, and your own 404.
+            </p>
+        </a>
+        <a href="/tutorials/auth" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">08 · 10 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Logins and protected pages</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Add accounts, guard folders with a plus prefix, and show the signed-in user.
+            </p>
+        </a>
+        <a href="/tutorials/deploy" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">09 · 10 min</div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Ship your app</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Build a standalone binary, a bundle, or a static site — and confirm production is clean.
             </p>
         </a>
     </div>

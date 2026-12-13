@@ -1,6 +1,16 @@
 <norsa:head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, shad-norsa components, and zero runtime dependencies." />
+    <meta name="theme-color" content="#0f172a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Norsa" />
+    <meta property="og:title" content="Norsa — native-speed web framework for Zig" />
+    <meta property="og:description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, shad-norsa components, and zero runtime dependencies." />
+    <meta property="og:image" content="https://sadikahasan6.codeberg.page/norsa/favicon.svg" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Norsa — native-speed web framework for Zig" />
+    <meta name="twitter:description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, shad-norsa components, and zero runtime dependencies." />
+    <meta name="twitter:image" content="https://sadikahasan6.codeberg.page/norsa/favicon.svg" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Norsa docs for AI" />
 </norsa:head>
@@ -57,6 +67,38 @@
     }
 
     onMount(() => {
+        // Structured data for search engines and AI crawlers. Injected from
+        // script because a literal JSON-LD block would be read as .nsn
+        // bindings (its braces) by the template compiler.
+        if (!document.querySelector('script[data-norsa-ld="1"]')) {
+            const ld = document.createElement("script");
+            ld.type = "application/ld+json";
+            ld.setAttribute("data-norsa-ld", "1");
+            ld.textContent = JSON.stringify({
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "WebSite",
+                        "name": "Norsa",
+                        "url": "https://sadikahasan6.codeberg.page/norsa/",
+                        "description": "Norsa — a lightweight, file-based web framework for Zig with native speed, shad-norsa components, and zero runtime dependencies."
+                    },
+                    {
+                        "@type": "SoftwareApplication",
+                        "name": "Norsa",
+                        "applicationCategory": "DeveloperApplication",
+                        "operatingSystem": "Linux, macOS, Windows",
+                        "softwareVersion": "0.0.8",
+                        "url": "https://sadikahasan6.codeberg.page/norsa/",
+                        "downloadUrl": "https://sadikahasan6.codeberg.page/norsa/dist/",
+                        "license": "https://codeberg.org/sadikahasan6/Norsa",
+                        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+                    }
+                ]
+            });
+            document.head.appendChild(ld);
+        }
+
         let saved = null;
         try {
             saved = localStorage.getItem("norsa-theme");

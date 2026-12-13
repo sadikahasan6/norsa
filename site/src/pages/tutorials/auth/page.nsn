@@ -1,0 +1,50 @@
+<norsa:head>
+    <title>Logins and protected pages — Norsa</title>
+</norsa:head>
+
+<section class="mx-auto max-w-3xl px-6 py-20">
+    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+    <h1 class="mt-4 text-4xl font-bold tracking-tight">Logins and protected pages</h1>
+    <p class="mt-3 text-slate-600 dark:text-slate-400">About 10 minutes. You need the database from <a href="/tutorials/database" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">A todo list with SQLite</a> — auth stores users and sessions there.</p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">1. Add the auth pages</h2>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init auth
+ns dev</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        This creates the <code class="font-mono">/auth</code> page (register, login, logout), the user and session tables, and a sample protected area. Open <code class="font-mono">http://127.0.0.1:8080/auth</code> and create an account, then sign in and out.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Protect a folder with a plus</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Prefix a folder with <code class="font-mono">+</code> and the server checks the session before the page renders. Move a page under a plus folder — the URL drops the plus:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>src/pages/+account/page.nsn   →  /account (login required)
+src/pages/+account/settings/page.nsn   →  /account/settings</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Visit <code class="font-mono">/account</code> signed out and you get the project's 401 error page (the <code class="font-mono">error.nsn</code> from the navigation tutorial). Sign in at <code class="font-mono">/auth</code> and the same URL renders normally. The scaffold's error page redirects anonymous visitors to <code class="font-mono">/auth</code> so the flow feels like a normal app.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">3. Show the signed-in user</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Every page script can read <code class="font-mono">norsa.signedIn</code> and, when signed in, <code class="font-mono">norsa.user</code> (with <code class="font-mono">id</code>, <code class="font-mono">name</code>, <code class="font-mono">username</code>, and <code class="font-mono">avatar</code>). In your root layout header:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;#if norsa.signedIn&#125;
+    &lt;span&gt;Hello, &#123;norsa.user.name&#125;&lt;/span&gt;
+    &lt;a href="/auth"&gt;Account&lt;/a&gt;
+&#123;:else&#125;
+    &lt;a href="/auth"&gt;Sign in&lt;/a&gt;
+&#123;/if&#125;</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        The session resolves from the cookie on every request, server-side — the header is correct on the first paint, signed in or out.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">4. Lock down browser queries</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        The database tutorial left <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> in <code class="font-mono">.env</code> so the demo page works without an account. With auth in place, remove that line: browser <code class="font-mono">query(...)</code> calls then need a session, and protected pages keep working because the same cookie rides along.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Ship what you built: <a href="/tutorials/deploy" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Ship your app</a>.
+    </p>
+</section>

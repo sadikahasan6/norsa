@@ -40,3 +40,26 @@ node_modules/
 *.vsix
 *.log
 .DS_Store
+# Benchmarks: generated projects, vendored toolchains and raw output are
+# reproducible from bench/README.md + bench/run.sh; sources and summaries
+# are tracked.
+bench/**/.venv/
+bench/**/node_modules/
+bench/**/target/
+bench/**/.svelte-kit/
+bench/**/build/
+bench/**/bundle/
+bench/**/zig-out/
+bench/**/.zig-cache/
+bench/**/__pycache__/
+bench/**/*.log
+bench/**/*.db
+bench/**/*.db-journal
+bench/**/norsa-server
+bench/**/ziex_app
+bench/**/package-lock.json
+bench/**/bun.lock
+bench/**/bun.lockb
+bench/wrk/
+bench/results/raw/
+bench/laravel-rust-app/

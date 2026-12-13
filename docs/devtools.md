@@ -9,7 +9,7 @@ Every page served by `ns dev` carries a small dev bar in the bottom-right corner
 - Tab — What it shows
 
 - Request — Method, path, status, the page file that answered, server render time, response size, request and navigation counters, and the Norsa version.
-- Timers — Server render time, time to first byte, DOM content loaded, load event, transfer size, navigation type, uptime, and JS heap usage.
+- Timers — Server render time, time to first byte, DOM content loaded, load event, transfer size, navigation type, uptime, and JS heap usage — plus a waterfall timeline of the render phases (routing, page read, component expansion, layout expansion, binding compilation, assembly), each bar positioned by start offset and duration on a shared time axis.
 - Routes — The matched route, its page file, and the layout chain — plus, at the bottom, every route in the project as clickable links with a filter box.
 - Components — Each component file the render expanded, with use counts ( ×N when a component appears more than once).
 - Database — Connection status with a dot: green when connected, red when the connection failed or no DB_* settings exist. Queries executed in this tab and the last SQL statement, with status and duration.

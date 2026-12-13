@@ -11,12 +11,102 @@
             setTimeout(() => { button.textContent = old; }, 1200);
         }
     }
+
+    // The plain-text URL for the docs page currently on screen. Works under
+    // a deployment sub-path (/norsa on Codeberg Pages) and at a domain root.
+    fn plainTextUrl() {
+        const path = window.location.pathname;
+        const docsAt = path.indexOf("/docs");
+        const base = docsAt >= 0 ? path.slice(0, docsAt) : "";
+        let slug = docsAt >= 0 ? path.slice(docsAt + 5) : "";
+        slug = slug.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\//g, "-");
+        return base + "/llms/" + (slug || "index") + ".txt";
+    }
+
+    onMount(() => {
+        const syncPlain = () => {
+            const link = document.getElementById("docs-plain");
+            if (link) link.setAttribute("href", plainTextUrl());
+        };
+        syncPlain();
+
+        // Client-side navigation keeps this layout mounted, so follow the
+        // URL: retarget the plain-text link on every docs route change and
+        // stop watching once the reader leaves /docs. Installed once per
+        // document: layout scripts re-evaluate on navigation and hot
+        // reloads, and stacked watchers would overwrite each other.
+        if (!window.__norsaDocsWired) {
+            window.__norsaDocsWired = true;
+            let lastPath = window.location.pathname;
+            const watcher = setInterval(() => {
+                const current = window.location.pathname;
+                if (current.indexOf("/docs") < 0) {
+                    clearInterval(watcher);
+                    window.__norsaDocsWired = false;
+                    return;
+                }
+                if (current !== lastPath) {
+                    lastPath = current;
+                    syncPlain();
+                }
+            }, 300);
+        }
+
+        const copyButton = document.getElementById("docs-copy");
+        if (copyButton) {
+            copyButton.addEventListener("click", () => {
+                fetch(plainTextUrl())
+                    .then((response) => response.text())
+                    .then((text) => {
+                        if (!navigator.clipboard) return;
+                        navigator.clipboard.writeText(text).then(() => {
+                            const old = copyButton.textContent;
+                            copyButton.textContent = "Copied";
+                            setTimeout(() => { copyButton.textContent = old; }, 1200);
+                        }).catch(() => {});
+                    })
+                    .catch(() => {});
+            });
+        }
+
+        const search = document.getElementById("docs-search");
+        if (search) {
+            const links = Array.from(document.querySelectorAll("aside nav a"));
+            search.addEventListener("input", () => {
+                const needle = search.value.trim().toLowerCase();
+                for (const link of links) {
+                    link.style.display = !needle || link.textContent.toLowerCase().includes(needle) ? "" : "none";
+                }
+            });
+            search.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    const first = links.find((link) => link.style.display !== "none");
+                    if (first) first.click();
+                }
+            });
+        }
+
+        if (!window.__norsaDocsKeys) {
+            window.__norsaDocsKeys = true;
+            document.addEventListener("keydown", (event) => {
+                const tag = (event.target && event.target.tagName) || "";
+                if (event.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && !event.metaKey && !event.ctrlKey) {
+                    const input = document.getElementById("docs-search");
+                    if (input) {
+                        event.preventDefault();
+                        input.focus();
+                    }
+                }
+            });
+        }
+    });
 </norsa:script>
 
 <div class="mx-auto grid max-w-6xl gap-10 px-6 py-14 lg:grid-cols-[15rem_1fr]">
     <aside class="hidden lg:block">
         <div class="sticky top-24">
             <div class="text-xs font-semibold uppercase tracking-widest text-slate-500">Documentation</div>
+            <input id="docs-search" type="search" placeholder="Filter docs…  ( / )" aria-label="Filter documentation pages" class="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200" />
             <nav class="mt-4 space-y-1 text-sm">
                 <a urlMatch('/docs'):class=" {sideActive}" href="/docs" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Overview</a>
                 <a urlMatch('/installation'):class=" {sideActive}" href="/docs/installation" class="block rounded-lg px-3 py-2 text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">Installation</a>
@@ -38,6 +128,10 @@
     </aside>
 
     <article class="min-w-0 max-w-3xl">
+        <div class="mb-6 flex items-center justify-end gap-2 text-xs">
+            <a id="docs-plain" href="/llms/index.txt" class="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-slate-800 dark:text-slate-400 dark:hover:text-emerald-400">Plain text</a>
+            <button id="docs-copy" type="button" class="rounded-lg border border-slate-200 px-3 py-1.5 font-medium text-slate-600 transition-colors hover:border-emerald-400 hover:text-emerald-700 dark:border-slate-800 dark:text-slate-400 dark:hover:text-emerald-400">Copy markdown</button>
+        </div>
         <slot />
     </article>
 </div>
