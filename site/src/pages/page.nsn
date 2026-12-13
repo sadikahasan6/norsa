@@ -180,18 +180,18 @@
             <div class="order-2 text-center lg:order-1 lg:text-left">
                 <div class="norsa-fade-up norsa-delay-1 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
                     <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                    Zig 0.17.1 · v0.0.8 · zero runtime dependencies
+                    v{norsa.version} · zero runtime dependencies
                 </div>
                 <h1 class="norsa-fade-up norsa-delay-2 mt-8 text-4xl font-bold tracking-tight sm:text-5xl xl:text-6xl">
                     Ship web apps at
                     <span class="bg-gradient-to-r from-emerald-500 to-sky-500 bg-clip-text text-transparent">native speed.</span>
                 </h1>
                 <p class="norsa-fade-up norsa-delay-3 mx-auto mt-6 max-w-xl text-base leading-8 text-slate-600 sm:text-lg dark:text-slate-400 lg:mx-0">
-                    Norsa is a file-based web framework written in Zig, but your apps ship as standalone binaries — no Zig, npm or Python needed on the host. Write pages in <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code>,
-                    use 55 shad-norsa components without imports, and compile one small standalone binary that serves production traffic.
+                    Build web apps from plain files. Pages are <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code> files,
+                    55 components need no imports, and production is one small binary. The framework is built with Zig — you never install Zig, npm, or Python to develop or deploy an app.
                 </p>
                 <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
-                    <Button href="/docs/installation" size="lg">Get started →</Button>
+                    <Button href="/tutorials" size="lg">Start building →</Button>
                     <Button href="/components" variant="outline" size="lg">Explore components</Button>
                 </div>
             </div>
@@ -215,7 +215,7 @@ created src/pages, src/lib, .env
 <span class="text-slate-400">→</span> http://127.0.0.1:8080
 <span class="text-emerald-400">$</span> ns build --binary
 Built 8 routes, 1 asset into dist/
-Standalone production server: norsa-server <span class="text-slate-400">(442 KiB)</span></code></pre>
+Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB)</span></code></pre>
             </div>
         </div>
     </section>
@@ -224,7 +224,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
             <StatItem value="56" label="shad-norsa components" />
             <StatItem value="6,287" label="Tabler icons" />
-            <StatItem value="442 KiB" label="standalone server" />
+            <StatItem value="1.8 MiB" label="standalone server" />
             <StatItem value="0" label="runtime dependencies" />
         </div>
     </section>
@@ -257,7 +257,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
                     Components are just <code class="font-mono text-sm">.nsn</code> files. Props are declared in a script block, children arrive through <code class="font-mono text-sm">&lt;slot /&gt;</code>, and there is no import graph to manage.
                 </p>
                 <div class="mt-6">
-                    <Button href="/docs/templates" variant="outline">Read the template guide →</Button>
+                    <Button href="/playground" variant="outline">Try it in the playground →</Button>
                 </div>
             </div>
 
@@ -274,14 +274,106 @@ Standalone production server: norsa-server <span class="text-slate-400">(442 KiB
         </div>
     </section>
 
+    <section class="mx-auto max-w-6xl px-6 py-20 norsa-reveal">
+        <div class="max-w-2xl">
+            <Badge variant="secondary">Components</Badge>
+            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">55 components. Zero imports.</h2>
+            <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                <code class="font-mono text-sm">ns init</code> copies the shad-norsa library into <code class="font-mono text-sm">src/lib/shad-norsa/</code>. After that, a tag name is all it takes — no installs, no import graph. These previews are the real components, running on this page:
+            </p>
+        </div>
+
+        <div class="mt-10 grid gap-5 md:grid-cols-3">
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">Buttons &amp; badges</div>
+                <div class="mt-4 flex flex-wrap items-center gap-2">
+                    <Button>Default</Button>
+                    <Button variant="secondary">Secondary</Button>
+                    <Button variant="outline">Outline</Button>
+                    <Button variant="destructive">Delete</Button>
+                    <Button variant="ghost" size="sm">Ghost</Button>
+                </div>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <Badge>New</Badge>
+                    <Badge variant="secondary">Beta</Badge>
+                    <Badge variant="success">Stable</Badge>
+                    <Badge variant="outline">Docs</Badge>
+                </div>
+            </div>
+
+            <div class="rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+                <div class="text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">Forms that work</div>
+                <div class="mt-4 space-y-4">
+                    <Input name="displayName" placeholder="Display name" />
+                    <label class="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
+                        <Switch checked="true" /> Email notifications
+                    </label>
+                    <Button type="button">Save changes</Button>
+                </div>
+            </div>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Cards compose</CardTitle>
+                    <CardDescription>Header, content, and footer pieces that nest.</CardDescription>
+                </CardHeader>
+                <div class="flex items-center justify-between">
+                    <span class="text-sm text-slate-600 dark:text-slate-400">Ships with every project</span>
+                    <Badge variant="success">55 files</Badge>
+                </div>
+            </Card>
+        </div>
+
+        <div class="mt-8">
+            <Button href="/components" variant="outline">Browse all 55 components →</Button>
+        </div>
+    </section>
+
+    <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40">
+        <div class="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 lg:grid-cols-2">
+            <div class="norsa-reveal">
+                <Badge variant="secondary">Standalone server</Badge>
+                <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">One binary runs the whole app.</h2>
+                <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                    <code class="font-mono text-sm">ns build --binary</code> writes a single self-contained production server (~1.8 MiB) — pages, components, and database access bundled in, with no runtime dependencies.
+                </p>
+                <ul class="mt-6 space-y-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                    <li><strong class="text-slate-900 dark:text-white">Dynamic routes work.</strong> <code class="font-mono text-xs">[slug]</code> pages, form actions, auth, and browser <code class="font-mono text-xs">query()</code> all run — it is a server, not just static files.</li>
+                    <li><strong class="text-slate-900 dark:text-white">Fast out of the box.</strong> Gzipped variants are precomputed at startup and anonymous documents are cached server-side, so repeat requests are plain memory writes.</li>
+                    <li><strong class="text-slate-900 dark:text-white">Copy and run anywhere.</strong> Drop the binary next to your <code class="font-mono text-xs">.env</code> on any Linux, macOS, or Windows host — no Zig, npm, or Python installed.</li>
+                </ul>
+                <div class="mt-6">
+                    <Button href="/docs/production" variant="outline">Read the production guide →</Button>
+                </div>
+            </div>
+
+            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-2xl shadow-slate-300/40 dark:border-slate-800 dark:shadow-slate-950/60 norsa-reveal">
+                <div class="flex items-center gap-2 border-b border-slate-800 px-4 py-3">
+                    <span class="h-3 w-3 rounded-full bg-red-400"></span>
+                    <span class="h-3 w-3 rounded-full bg-amber-400"></span>
+                    <span class="h-3 w-3 rounded-full bg-emerald-400"></span>
+                    <span class="ml-3 font-mono text-xs text-slate-400">deploy — terminal</span>
+                </div>
+                <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns build --binary
+Built 77 routes into dist/
+Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB)</span>
+<span class="text-emerald-400">$</span> ./norsa-server --port 8080
+<span class="text-slate-400">→</span> http://127.0.0.1:8080
+<span class="text-emerald-400">$</span> curl -sI -H "Accept-Encoding: gzip" localhost:8080/
+<span class="text-slate-400">content-encoding: gzip</span>
+<span class="text-slate-400">content-length: 2207</span></code></pre>
+            </div>
+        </div>
+    </section>
+
     <section class="mx-auto max-w-6xl px-6 py-12">
         <div class="relative overflow-hidden rounded-3xl bg-slate-900 px-8 py-14 text-center text-white dark:bg-slate-900">
             <div class="absolute inset-0 bg-gradient-to-br from-emerald-500/20 to-sky-500/20"></div>
             <div class="relative">
                 <h2 class="text-3xl font-bold tracking-tight md:text-4xl">Your next app is one install away.</h2>
-                <p class="mx-auto mt-4 max-w-xl text-slate-300">Install the CLI with one command, then run <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">ns init</code> and <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">ns dev</code>.</p>
+                <p class="mx-auto mt-4 max-w-xl text-slate-300">Install the CLI with one command, scaffold a project with <code class="rounded bg-white/10 px-1.5 py-0.5 font-mono text-sm">ns init</code>, and follow the short tutorials to your first shipped app.</p>
                 <div class="mt-8">
-                    <Button href="/docs/installation" size="lg" variant="secondary">Open the installation guide →</Button>
+                    <Button href="/tutorials" size="lg" variant="secondary">Browse the tutorials →</Button>
                 </div>
             </div>
         </div>

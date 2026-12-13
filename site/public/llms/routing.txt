@@ -40,7 +40,7 @@ Prefix a folder with `+`. The server checks the session before the page renders;
 src/pages/+dashboard/page.nsn   # signed-in users only
 ```
 
-Pages can read the resolved identity from `norsa.signedIn` and `norsa.user.name`. No client-side auth guard is needed.
+Pages can read the resolved identity from `norsa.signedIn` and `norsa.user.name`, plus `norsa.version` for the framework version that rendered the page. No client-side auth guard is needed.
 
 ## Not found and errors
 

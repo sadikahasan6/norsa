@@ -4,6 +4,7 @@
 //! layout, and generated stylesheet output before responding to the client.
 
 const std = @import("std");
+const build_options = @import("build_options");
 const bindings = @import("bindings.zig");
 const diagnostic = @import("diagnostic.zig");
 const script = @import("script.zig");
@@ -264,8 +265,8 @@ pub fn errorDocumentAlloc(
     defer allocator.free(with_page_state);
     const with_norsa_state = try std.fmt.allocPrint(
         allocator,
-        "<norsa:script>const norsa = {{ signedIn: false, user: null }};</norsa:script>\n{s}",
-        .{with_page_state},
+        "<norsa:script>const norsa = {{ signedIn: false, user: null, version: \"{s}\" }};</norsa:script>\n{s}",
+        .{ build_options.version, with_page_state },
     );
     defer allocator.free(with_norsa_state);
 
@@ -671,9 +672,13 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         try bindings.appendJsonString(allocator, &norsa_literal, u.username);
         try norsa_literal.appendSlice(allocator, ", avatar: ");
         if (u.avatar) |a| try bindings.appendJsonString(allocator, &norsa_literal, a) else try norsa_literal.appendSlice(allocator, "null");
-        try norsa_literal.appendSlice(allocator, " } }");
+        try norsa_literal.appendSlice(allocator, " }, version: ");
+        try bindings.appendJsonString(allocator, &norsa_literal, build_options.version);
+        try norsa_literal.appendSlice(allocator, " }");
     } else {
-        try norsa_literal.appendSlice(allocator, "{ signedIn: false, user: null }");
+        try norsa_literal.appendSlice(allocator, "{ signedIn: false, user: null, version: ");
+        try bindings.appendJsonString(allocator, &norsa_literal, build_options.version);
+        try norsa_literal.appendSlice(allocator, " }");
     }
     const with_norsa_state = try std.fmt.allocPrint(
         allocator,

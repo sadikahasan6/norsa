@@ -88,7 +88,7 @@
                         "name": "Norsa",
                         "applicationCategory": "DeveloperApplication",
                         "operatingSystem": "Linux, macOS, Windows",
-                        "softwareVersion": "0.0.8",
+                        "softwareVersion": (typeof norsa !== "undefined" && norsa.version) || "unknown",
                         "url": "https://sadikahasan6.codeberg.page/norsa/",
                         "downloadUrl": "https://sadikahasan6.codeberg.page/norsa/dist/",
                         "license": "https://codeberg.org/sadikahasan6/Norsa",
@@ -148,28 +148,28 @@
             <a href="/" class="flex items-center gap-2.5">
                 <img src="/favicon.svg" alt="Norsa" class="h-8 w-8" />
                 <span class="text-lg font-semibold tracking-tight">Norsa</span>
-                <Badge variant="success">v0.0.8</Badge>
+                <Badge variant="success">v{norsa.version}</Badge>
             </a>
 
             <nav class="ml-auto hidden items-center gap-1 text-sm text-slate-600 md:flex dark:text-slate-400">
-                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
                 <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
+                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
             </nav>
 
             <div class="ml-auto flex items-center gap-2 md:ml-0">
                 <Button id="theme-toggle" variant="outline" size="icon" onclick={toggleTheme} aria-label="Switch to dark mode">☾</Button>
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 sm:inline-flex dark:border-slate-800 dark:hover:bg-slate-900">Source</a>
-                <Button href="/docs/installation" class="whitespace-nowrap">Get started</Button>
+                <Button href="/tutorials" class="whitespace-nowrap">Get started</Button>
             </div>
         </div>
         <div class="border-t border-slate-200 md:hidden dark:border-slate-800">
             <nav class="mx-auto flex max-w-6xl flex-wrap gap-x-5 gap-y-1 px-6 py-2 text-xs text-slate-600 dark:text-slate-400">
-                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
                 <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="py-1">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="py-1">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="py-1">Playground</a>
+                <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
             </nav>
         </div>
     </header>

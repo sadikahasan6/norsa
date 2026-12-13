@@ -41,7 +41,7 @@ products/
 </p>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>src/pages/+dashboard/page.nsn   <span class="text-slate-400"># signed-in users only</span></code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    Pages can read the resolved identity from <code class="font-mono">norsa.signedIn</code> and <code class="font-mono">norsa.user.name</code>. No client-side auth guard is needed.
+    Pages can read the resolved identity from <code class="font-mono">norsa.signedIn</code> and <code class="font-mono">norsa.user.name</code>, plus <code class="font-mono">norsa.version</code> for the framework version that rendered the page. No client-side auth guard is needed.
 </p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Not found and errors</h2>

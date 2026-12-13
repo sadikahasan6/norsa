@@ -55,13 +55,15 @@ pub fn build(b: *std.Build) void {
     // release binary and embedded into `ns`; a project's `ns build --binary`
     // writes those bytes out without needing Zig installed. Using
     // ReleaseSmall keeps the copyable server as small as the target allows.
+    const standalone_module = b.createModule(.{
+        .root_source_file = b.path("src/standalone.zig"),
+        .target = target,
+        .optimize = .ReleaseSmall,
+        .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
+    });
     const standalone = b.addExecutable(.{
         .name = "norsa-server",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/standalone.zig"),
-            .target = target,
-            .optimize = .ReleaseSmall,
-        }),
+        .root_module = standalone_module,
     });
     b.installArtifact(standalone);
 
@@ -105,14 +107,16 @@ pub fn build(b: *std.Build) void {
         .os_tag = .linux,
         .abi = .musl,
     });
+    const vercel_module = b.createModule(.{
+        .root_source_file = b.path("src/standalone.zig"),
+        .target = vercel_target,
+        .optimize = .ReleaseSmall,
+        .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
+        .strip = true,
+    });
     const vercel_server = b.addExecutable(.{
         .name = "norsa-server",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/standalone.zig"),
-            .target = vercel_target,
-            .optimize = .ReleaseSmall,
-            .strip = true,
-        }),
+        .root_module = vercel_module,
     });
     const vercel_wf = b.addWriteFiles();
     _ = vercel_wf.addCopyFile(vercel_server.getEmittedBin(), "norsa-server.bin");

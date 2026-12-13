@@ -210,10 +210,20 @@ def describe(body):
     return joined
 
 
+def site_version():
+    """The framework version, from build.zig.zon (the single source the
+    binary is built with); falls back to the copied public/version file."""
+    zon = (ROOT / "build.zig.zon").read_text(encoding="utf-8")
+    match = re.search(r'\.version\s*=\s*"([^"]+)"', zon)
+    if match:
+        return match.group(1)
+    return (SITE / "version").read_text(encoding="utf-8").strip()
+
+
 def write_llm(written, texts):
     """Write the files an AI client reads: /llms.txt, /llms-full.txt and one
     plain-text copy of every page under /llms/."""
-    version = (SITE / "version").read_text(encoding="utf-8").strip()
+    version = site_version()
     blurb = (
         "Norsa is a web framework for Zig. Pages are `.nsn` files, the build is "
         "one binary, and a project gets optional auth, browser SQL over "
