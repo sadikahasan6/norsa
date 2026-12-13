@@ -155,6 +155,7 @@
                 <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Playground</a>
+                <a urlMatch('/benchmarks'):class=" {navActive}" href="/docs/benchmarks" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Benchmarks</a>
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="rounded-md px-3 py-2 transition-colors hover:text-slate-900 dark:hover:text-white">Docs</a>
             </nav>
 
@@ -169,6 +170,7 @@
                 <a urlMatch('/tutorials'):class=" {navActive}" href="/tutorials" class="py-1">Tutorials</a>
                 <a urlMatch('/components'):class=" {navActive}" href="/components" class="py-1">Components</a>
                 <a urlMatch('/playground'):class=" {navActive}" href="/playground" class="py-1">Playground</a>
+                <a urlMatch('/benchmarks'):class=" {navActive}" href="/docs/benchmarks" class="py-1">Benchmarks</a>
                 <a urlMatch('/docs'):class=" {navActive}" href="/docs" class="py-1">Docs</a>
             </nav>
         </div>

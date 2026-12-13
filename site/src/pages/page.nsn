@@ -229,6 +229,26 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
         </div>
     </section>
 
+    <section class="mx-auto max-w-6xl px-6 py-16 norsa-reveal">
+        <div class="max-w-2xl">
+            <Badge variant="secondary">Benchmarks</Badge>
+            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">Fast, and measured.</h2>
+            <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+                Median of 3 runs (50 connections × 10 s, autocannon) on loopback over a 2012 dual-core laptop — the same machine that builds the releases. Indicative, not cherry-picked: the full comparison against Axum, Ziex, SvelteKit, Laravel Rust, and Django is on the benchmarks page.
+            </p>
+        </div>
+
+        <div class="mt-10 grid grid-cols-3 gap-8 text-center">
+            <StatItem value="18,599" label="plaintext req/s (median)" />
+            <StatItem value="16,308" label="rendered HTML req/s (median)" />
+            <StatItem value="5 ms" label="p99 latency" />
+        </div>
+
+        <div class="mt-8">
+            <Button href="/docs/benchmarks" variant="outline">See the full benchmarks →</Button>
+        </div>
+    </section>
+
     <section class="mx-auto max-w-6xl px-6 py-20 norsa-reveal">
         <div class="max-w-2xl">
             <Badge variant="secondary">Why Norsa</Badge>
