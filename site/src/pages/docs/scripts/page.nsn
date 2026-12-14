@@ -41,6 +41,8 @@
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">goto(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Client-side navigation with active-link updates.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">redirect(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Full navigation to another document.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">query(sql, params)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs SQL against the configured database and returns rows.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">ws(path, onMessage, onStatus?)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Joins the WebSocket room at <code class="font-mono">/_norsa/ws/&lt;room&gt;</code> and returns <code class="font-mono">&#123; send, close &#125;</code>. Everything a client sends is broadcast to the whole room. See WebSockets below.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">flush()</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Re-renders bindings now. Event handlers flush on their own; async callbacks (timers, WebSocket messages) call it explicitly after mutating state.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">__norsaData</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Rows the server seeded from <code class="font-mono">&lt;norsa:data&gt;</code> blocks, keyed by declaration name in the same <code class="font-mono">&#123; rows &#125;</code> shape as <code class="font-mono">query()</code>. See Database &amp; auth.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">formData()</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Reads the current form in an action handler.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">Actions</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Registers named handlers for <code class="font-mono">action=</code> forms.</td></tr>
@@ -68,6 +70,46 @@
 &lt;/form&gt;</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     The form posts to <code class="font-mono">?/save</code>; the page that comes back reads the fields with <code class="font-mono">formData()</code> and runs <code class="font-mono">save()</code>. <code class="font-mono">query(sql, params)</code> is synchronous, so the insert completes before the <code class="font-mono">goto</code> that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">WebSockets</h2>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono text-sm">ws(path, onMessage, onStatus?)</code> connects the page to a room on the same server, at <code class="font-mono text-sm">/_norsa/ws/&lt;room&gt;</code> — the path after the prefix names the room, so <code class="font-mono text-sm">/_norsa/ws/chat/lobby</code> and <code class="font-mono text-sm">/_norsa/ws/room/42</code> are different rooms. Anything a client sends with <code class="font-mono text-sm">socket.send(data)</code>, every client in the room receives through its <code class="font-mono text-sm">onMessage</code> callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears <code class="font-mono text-sm">"open"</code>, <code class="font-mono text-sm">"close"</code> and <code class="font-mono text-sm">"error"</code>.
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
+  let messages = [];
+  let draft = "";
+  let connected = false;
+  let socket = null;
+
+  onMount(() =&gt; &#123;
+    socket = ws("/_norsa/ws/chat/lobby", (msg) =&gt; &#123;
+      messages = [...messages, msg.text];
+      flush();
+    &#125;, (status) =&gt; &#123;
+      connected = status === "open";
+      flush();
+    &#125;);
+  &#125;);
+
+  fn onDraft(event) &#123; draft = event.target.value; &#125;
+
+  fn send() &#123;
+    if (!draft) return;
+    socket.send(&#123; text: draft &#125;);
+    draft = "";
+  &#125;
+&lt;/norsa:script&gt;
+
+&lt;p&gt;&#123;connected ? "Live" : "Connecting…"&#125;&lt;/p&gt;
+&lt;ul&gt;&#123;#each messages as msg&#125;&lt;li&gt;&#123;msg&#125;&lt;/li&gt;&#123;/each&#125;&lt;/ul&gt;
+&lt;input value=&#123;draft&#125; oninput=&#123;onDraft&#125; placeholder="Message" /&gt;
+&lt;Button onclick=&#123;send&#125;&gt;Send&lt;/Button&gt;</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Callbacks run outside event handlers, so they call <code class="font-mono text-sm">flush()</code> after mutating state, exactly as a timer callback would. One socket serves each path per document: calling <code class="font-mono text-sm">ws()</code> again with the same path replaces the callbacks rather than dialling twice — that is what a layout script re-evaluating after client-side navigation needs, since the newest callback belongs to the live scope. <code class="font-mono text-sm">socket.close()</code> hangs up for good, leaving the page closes every socket, and a dropped connection reconnects with backoff on its own.
+</p>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Rooms are a relay: the server forwards frames live and keeps nothing — no history, no database rows, and a message sent while you are away is gone. Messages are single frames of up to about 8 KiB. Only same-origin pages may join (the handshake's Origin is checked and the session cookie rides along, but rooms are not access-controlled: anyone who can reach the server and knows the path is in the room). Typing indicators and presence are conventions on top — send <code class="font-mono text-sm">&#123; type: "typing" &#125;</code> and branch on <code class="font-mono text-sm">msg.type</code> in the callback. WebSockets need a running Norsa server (<code class="font-mono text-sm">ns dev</code>, <code class="font-mono text-sm">ns serve</code>, or the standalone binary); on a static host there is no endpoint to upgrade to and the helper simply keeps retrying in the background.
 </p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Scope stays local</h2>

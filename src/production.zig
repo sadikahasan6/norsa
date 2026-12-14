@@ -16,6 +16,7 @@ const db = @import("db.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
+const ws = @import("ws.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -1001,6 +1002,18 @@ fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream)
             return err;
         };
         const persistent = request.head.keep_alive;
+
+        // A WebSocket room request never comes back: the upgrade turns this
+        // thread into the socket's reader for the connection's whole life.
+        // The deadline guard would shut an idle socket down at the timeout,
+        // so it stops here; the defer below still joins it (a second stop is
+        // a no-op) and closes the stream. Upgraded connections stay out of
+        // `in_flight` so they cannot hold a graceful shutdown open.
+        if (ws.isWsTarget(request.head.target)) {
+            guard.stop();
+            _ = try ws.handleWebSocket(io, &request, .{ .trust_proxy_proto = context.trust_proxy_proto });
+            return;
+        }
 
         // Counted only around the request itself, so a signal lets the process
         // leave as soon as the response in progress is written. Idle keep-alive

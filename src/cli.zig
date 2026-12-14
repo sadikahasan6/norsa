@@ -18,6 +18,7 @@ const db = @import("db.zig");
 const studio = @import("studio.zig");
 const auth = @import("auth.zig");
 const request_body = @import("body.zig");
+const ws = @import("ws.zig");
 const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
@@ -2917,7 +2918,9 @@ fn serveConnection(io: std.Io, stream: std.Io.net.Stream) void {
 fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
     defer stream.close(io);
 
-    var reader_buf: [4096]u8 = undefined;
+    // The reader buffer is also the largest WebSocket message a client may
+    // send (std's WebSocket reads into it), so it matches production's 8 KiB.
+    var reader_buf: [8192]u8 = undefined;
     var writer_buf: [4096]u8 = undefined;
     var reader_impl = stream.reader(io, &reader_buf);
     var writer_impl = stream.writer(io, &writer_buf);
@@ -2948,6 +2951,16 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // Each request reads context recorded for it alone; a failure from the
     // previous one on this thread must not leak into this report.
     diagnostic.reset();
+
+    // WebSocket rooms (`/_norsa/ws/<room>`, the browser's `ws()` helper) are
+    // answered before every file route: the upgrade takes the connection
+    // over for its whole life. Development serves plain HTTP on loopback, so
+    // no transport header is trusted — the same posture as the auth routes.
+    if (ws.isWsTarget(request.head.target)) {
+        _ = try ws.handleWebSocket(io, request, .{});
+        return;
+    }
+
     if (router.isReloadRequest(request.head.target)) {
         // Render the polled page as the tab did: a protected (`+folder`) page
         // only exists for its session, so the cookie has to come along or the
@@ -5208,4 +5221,144 @@ test "an idle connection does not hold up another" {
     // Served while the other connection is parked in `receiveHead`.
     const response = try testExchange(busy_client.?, io, "/", buffer);
     try std.testing.expect(std.mem.indexOf(u8, response, "\r\n\r\n") != null);
+}
+
+/// Reads exactly `dest.len` bytes of a raw test socket.
+fn testReadExact(stream: std.Io.net.Stream, io: std.Io, dest: []u8) !void {
+    var filled: usize = 0;
+    while (filled < dest.len) {
+        const message = try stream.socket.receive(io, dest[filled..]);
+        if (message.data.len == 0) return error.EndOfStream;
+        filled += message.data.len;
+    }
+}
+
+/// Sends a WebSocket handshake for `target` (plus any `extra` header lines)
+/// and expects the 101 head back.
+fn testWsHandshake(stream: std.Io.net.Stream, io: std.Io, target: []const u8, extra: []const u8, buffer: []u8) !void {
+    var head: [512]u8 = undefined;
+    var writer_impl = stream.writer(io, &head);
+    try writer_impl.interface.print(
+        "GET {s} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{s}\r\n",
+        .{ target, extra },
+    );
+    try writer_impl.interface.flush();
+    var total: usize = 0;
+    while (std.mem.indexOf(u8, buffer[0..total], "\r\n\r\n") == null) {
+        try testReadExact(stream, io, buffer[total..total + 1]);
+        total += 1;
+    }
+    try std.testing.expect(std.mem.startsWith(u8, buffer[0..total], "HTTP/1.1 101"));
+    try std.testing.expect(std.mem.indexOf(u8, buffer[0..total], "sec-websocket-accept:") != null);
+}
+
+/// Sends one masked text frame, the way a browser client must.
+fn testWsSendText(stream: std.Io.net.Stream, io: std.Io, payload: []const u8) !void {
+    std.debug.assert(payload.len < 126);
+    const mask = [4]u8{ 0x12, 0x34, 0x56, 0x78 };
+    var frame: [64]u8 = undefined;
+    var n: usize = 0;
+    frame[n] = 0x81; // FIN + text
+    n += 1;
+    frame[n] = 0x80 | @as(u8, @intCast(payload.len)); // masked, short length
+    n += 1;
+    @memcpy(frame[n..][0..4], &mask);
+    n += 4;
+    for (payload, 0..) |byte, i| {
+        frame[n + i] = byte ^ mask[i % 4];
+    }
+    n += payload.len;
+    var head: [512]u8 = undefined;
+    var writer_impl = stream.writer(io, &head);
+    try writer_impl.interface.writeAll(frame[0..n]);
+    try writer_impl.interface.flush();
+}
+
+/// Reads one unmasked short text frame and returns its payload length.
+fn testWsReadText(stream: std.Io.net.Stream, io: std.Io, dest: []u8) !usize {
+    var header: [2]u8 = undefined;
+    try testReadExact(stream, io, &header);
+    try std.testing.expectEqual(@as(u8, 0x81), header[0]); // FIN + text
+    try std.testing.expectEqual(@as(u8, 0), header[1] & 0x80); // server frames are unmasked
+    const len: usize = header[1];
+    try std.testing.expect(len < 126);
+    try testReadExact(stream, io, dest[0..len]);
+    return len;
+}
+
+test "websocket rooms broadcast to everyone in the room" {
+    const io = std.testing.io;
+    var endpoint = try testListener(io);
+
+    var client_a: ?std.Io.net.Stream = null;
+    var client_b: ?std.Io.net.Stream = null;
+    var thread_a: ?std.Thread = null;
+    var thread_b: ?std.Thread = null;
+    defer {
+        if (client_a) |stream| stream.close(io);
+        if (client_b) |stream| stream.close(io);
+        if (thread_a) |thread| thread.join();
+        if (thread_b) |thread| thread.join();
+        endpoint.listener.deinit(io);
+    }
+
+    // Both connections are dialled before any accept thread exists, so a
+    // failure cannot leave a server thread blocked in `accept`.
+    client_a = try endpoint.bound.connect(io, .{ .mode = .stream });
+    client_b = try endpoint.bound.connect(io, .{ .mode = .stream });
+    thread_a = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+    thread_b = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+
+    const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(buffer);
+
+    try testWsHandshake(client_a.?, io, "/_norsa/ws/chat/lobby", "", buffer);
+    try testWsHandshake(client_b.?, io, "/_norsa/ws/chat/lobby", "", buffer);
+
+    try testWsSendText(client_a.?, io, "hello room");
+
+    var dest: [64]u8 = undefined;
+    const received_b = try testWsReadText(client_b.?, io, &dest);
+    try std.testing.expectEqualStrings("hello room", dest[0..received_b]);
+
+    // The sender hears its own message too: a page renders everything it
+    // shows through the one callback, its own sends included.
+    const received_a = try testWsReadText(client_a.?, io, &dest);
+    try std.testing.expectEqualStrings("hello room", dest[0..received_a]);
+}
+
+test "a cross-origin websocket handshake is refused" {
+    const io = std.testing.io;
+    var endpoint = try testListener(io);
+
+    var client: ?std.Io.net.Stream = null;
+    var server_thread: ?std.Thread = null;
+    defer {
+        if (client) |stream| stream.close(io);
+        if (server_thread) |thread| thread.join();
+        endpoint.listener.deinit(io);
+    }
+
+    client = try endpoint.bound.connect(io, .{ .mode = .stream });
+    server_thread = try std.Thread.spawn(.{}, serveOneConnection, .{ io, &endpoint.listener });
+
+    const buffer = try std.testing.allocator.alloc(u8, 64 * 1024);
+    defer std.testing.allocator.free(buffer);
+
+    // The Origin names another site, so the handshake is refused before the
+    // upgrade: no socket, however valid the key.
+    var head: [512]u8 = undefined;
+    var writer_impl = client.?.writer(io, &head);
+    try writer_impl.interface.print(
+        "GET /_norsa/ws/chat/lobby HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nOrigin: http://evil.example\r\n\r\n",
+        .{},
+    );
+    try writer_impl.interface.flush();
+
+    var total: usize = 0;
+    while (std.mem.indexOf(u8, buffer[0..total], "\r\n\r\n") == null) {
+        try testReadExact(client.?, io, buffer[total..total + 1]);
+        total += 1;
+    }
+    try std.testing.expect(std.mem.startsWith(u8, buffer[0..total], "HTTP/1.1 403"));
 }

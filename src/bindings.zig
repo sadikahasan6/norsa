@@ -300,11 +300,76 @@ pub const runtime_js =
     \\};
     \\const __n_goto = (target, options) => __n_navigate(target, false, options);
     \\const __n_redirect = (target, options) => __n_navigate(target, true, options);
+    \\// `ws(path, onMessage, onStatus?)` joins the server room at
+    \\// `/_norsa/ws/<room>` (the path names the room) and returns a handle
+    \\// with `send(data)` and `close()`. Objects are JSON-encoded on the way
+    \\// out and parsed on the way in; strings pass through untouched.
+    \\// Everything any client in the room sends is broadcast to the whole
+    \\// room, the sender included, so a page renders its own messages through
+    \\// the same callback as everyone else's. The socket reconnects with
+    \\// backoff on its own; `onStatus` hears "open", "close" and "error".
+    \\//
+    \\// One socket serves each path per document: calling `ws()` again with
+    \\// the same path replaces the callbacks instead of dialling twice, which
+    \\// is what a layout script re-evaluating after client-side navigation
+    \\// needs — the newest callback belongs to the live scope, the old one
+    \\// would mutate a dead one. A full document unload closes every socket.
+    \\const __n_ws_sockets = {};
+    \\const __n_ws = (path, onMessage, onStatus) => {
+    \\let url;
+    \\try { url = new URL(String(path), location.href); } catch (err) { return { send: () => {}, close: () => {} }; }
+    \\url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    \\const key = url.href;
+    \\let entry = __n_ws_sockets[key];
+    \\if (!entry) {
+    \\entry = { socket: null, retry: 0, closed: false, onMessage: null, onStatus: null };
+    \\__n_ws_sockets[key] = entry;
+    \\const connect = () => {
+    \\if (entry.closed) return;
+    \\let socket;
+    \\try { socket = new WebSocket(key); } catch (err) { return; }
+    \\entry.socket = socket;
+    \\socket.onopen = () => { entry.retry = 0; if (entry.onStatus) entry.onStatus("open"); };
+    \\socket.onmessage = (event) => {
+    \\let data = event.data;
+    \\try { data = JSON.parse(event.data); } catch (err) {}
+    \\if (entry.onMessage) entry.onMessage(data);
+    \\};
+    \\socket.onerror = () => { if (entry.onStatus) entry.onStatus("error"); };
+    \\socket.onclose = () => {
+    \\if (entry.onStatus) entry.onStatus("close");
+    \\if (!entry.closed) setTimeout(connect, Math.min(30000, 500 * Math.pow(2, entry.retry++)));
+    \\};
+    \\};
+    \\connect();
+    \\addEventListener("pagehide", () => {
+    \\entry.closed = true;
+    \\if (entry.socket) { try { entry.socket.close(); } catch (err) {} }
+    \\delete __n_ws_sockets[key];
+    \\});
+    \\}
+    \\entry.onMessage = onMessage || null;
+    \\entry.onStatus = onStatus || null;
+    \\if (entry.socket && entry.socket.readyState === 1 && entry.onStatus) entry.onStatus("open");
+    \\return {
+    \\send: (data) => {
+    \\if (entry.closed || !entry.socket || entry.socket.readyState !== 1) return;
+    \\entry.socket.send(typeof data === "string" ? data : JSON.stringify(data));
+    \\},
+    \\close: () => {
+    \\entry.closed = true;
+    \\if (entry.socket) entry.socket.close();
+    \\delete __n_ws_sockets[key];
+    \\},
+    \\};
+    \\};
     \\// Registered on the global object instead of the enclosing scope so a page
     \\// declaring its own `redirect` variable never breaks the whole script.
     \\if (typeof globalThis !== 'undefined') {
     \\globalThis.goto = __n_goto;
     \\globalThis.redirect = __n_redirect;
+    \\globalThis.ws = __n_ws;
+    \\globalThis.flush = __n.flush;
     \\globalThis.onMount = __n.onMount;
     \\// `formData()` is the fields submitted to a form action, or an empty
     \\// object on a plain page load, so a page can read it without guarding.
@@ -338,7 +403,7 @@ pub const runtime_js =
     \\return parsed && parsed.rows ? parsed : { rows: [] };
     \\};
     \\}
-    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, onMount: __n.onMount });
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onMount: __n.onMount });
 ;
 
 // ───────────────────────────── compiler ─────────────────────────────
