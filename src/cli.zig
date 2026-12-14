@@ -816,6 +816,20 @@ fn trimVersion(text: []const u8) []const u8 {
     return trimmed;
 }
 
+/// Whether `curl` is runnable. Stock FreeBSD ships `fetch(1)` instead, so
+/// the Unix paths below fall back to it rather than failing outright.
+fn haveCurl(init: std.process.Init, allocator: std.mem.Allocator) bool {
+    const res = std.process.run(allocator, init.io, .{
+        .argv = &[_][]const u8{ "curl", "--version" },
+    }) catch return false;
+    allocator.free(res.stdout);
+    allocator.free(res.stderr);
+    return switch (res.term) {
+        .exited => |code| code == 0,
+        else => false,
+    };
+}
+
 /// Fetches the newest published version. The caller frees the result.
 fn fetchLatestVersion(init: std.process.Init, allocator: std.mem.Allocator) ![]u8 {
     const url = try std.fmt.allocPrint(allocator, "{s}/version", .{update_base_url});
@@ -831,8 +845,10 @@ fn fetchLatestVersion(init: std.process.Init, allocator: std.mem.Allocator) ![]u
         break :blk try std.process.run(allocator, init.io, .{
             .argv = &[_][]const u8{ "powershell", "-NoProfile", "-Command", script },
         });
-    } else try std.process.run(allocator, init.io, .{
+    } else if (haveCurl(init, allocator)) try std.process.run(allocator, init.io, .{
         .argv = &[_][]const u8{ "curl", "-fsSL", url },
+    }) else try std.process.run(allocator, init.io, .{
+        .argv = &[_][]const u8{ "fetch", "-o", "-", url },
     });
 
     allocator.free(result.stderr);
@@ -879,8 +895,10 @@ fn upgrade(init: std.process.Init) !void {
 
     const command = if (build_target.os.tag == .windows)
         try std.fmt.allocPrint(allocator, "irm {s}/install.ps1 | iex", .{update_base_url})
+    else if (haveCurl(init, allocator))
+        try std.fmt.allocPrint(allocator, "curl -fsSL {s}/install.sh | bash", .{update_base_url})
     else
-        try std.fmt.allocPrint(allocator, "curl -fsSL {s}/install.sh | bash", .{update_base_url});
+        try std.fmt.allocPrint(allocator, "fetch -o - {s}/install.sh | sh", .{update_base_url});
     defer allocator.free(command);
 
     var child = if (build_target.os.tag == .windows)
