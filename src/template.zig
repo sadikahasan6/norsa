@@ -1386,7 +1386,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         defer allocator.free(rendered);
         var forwarded_attrs: ?[]u8 = null;
         if (component.script.len > 0) {
-            const prepared = try prepareComponentAlloc(allocator, rendered, component.script, scoped_attrs, own_id);
+            const prepared = try prepareComponentAlloc(io, allocator, rendered, component.script, scoped_attrs, own_id);
             allocator.free(rendered);
             rendered = prepared.markup;
             forwarded_attrs = prepared.forwarded_attrs;
@@ -1484,18 +1484,97 @@ fn parseComponentScriptInto(
     }
 }
 
-fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, component_script: []const u8, usage_attrs: []const u8, instance_id: usize) !PreparedComponent {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const a = arena_state.allocator();
+/// Parsed component analysis shared by every instance of the same
+/// (script, markup) pair: declared + conditional props, declaration text,
+/// export and mutable-export names. `parseComponentScriptInto` and
+/// `collectConditionalProps` depend only on those two strings, so the cache
+/// is content-addressed — a changed file simply hashes elsewhere, no mtime
+/// bookkeeping needed. Entries are immutable once stored and never evicted
+/// (page-allocator owned), so borrowed slices stay valid for the process
+/// life; growth is bounded by the distinct component contents a project
+/// actually renders.
+const CachedAnalysis = struct {
+    script: []const u8,
+    markup: []const u8,
+    props: []const ComponentProp,
+    declarations: []const u8,
+    exports: []const []const u8,
+    mutable_exports: []const []const u8,
+};
 
+var analysis_mutex: std.Io.Mutex = .init;
+var analysis_cache: std.AutoHashMapUnmanaged(u64, *CachedAnalysis) = .empty;
+const analysis_allocator = std.heap.page_allocator;
+
+fn getOrParseAnalysis(io: std.Io, markup: []const u8, component_script: []const u8) !*const CachedAnalysis {
+    var hasher = std.hash.Wyhash.init(0);
+    hasher.update(component_script);
+    hasher.update("\x00");
+    hasher.update(markup);
+    const key = hasher.final();
+
+    analysis_mutex.lockUncancelable(io);
+    defer analysis_mutex.unlock(io);
+    if (analysis_cache.get(key)) |cached| {
+        if (std.mem.eql(u8, cached.script, component_script) and std.mem.eql(u8, cached.markup, markup)) return cached;
+        // Hash collision with different content: replace below. The evicted
+        // entry's slices stay valid (page allocator, never freed), so any
+        // borrower from an in-flight prepare keeps working.
+    }
+
+    const a = analysis_allocator;
     var props: std.ArrayList(ComponentProp) = .empty;
     var declarations: std.ArrayList(u8) = .empty;
     var exports: std.ArrayList([]const u8) = .empty;
     var mutable_exports: std.ArrayList([]const u8) = .empty;
     try parseComponentScriptInto(a, component_script, &props, &declarations, &exports, &mutable_exports);
-
     try collectConditionalProps(a, markup, &props, exports.items);
+
+    // Re-home every borrowed slice into cache-owned copies: prop fields
+    // point into the caller's script/markup buffers, which die with the
+    // render that supplied them.
+    const owned_props = try a.alloc(ComponentProp, props.items.len);
+    for (props.items, 0..) |prop, i| {
+        owned_props[i] = .{
+            .name = try a.dupe(u8, prop.name),
+            .map = if (prop.map) |m| try a.dupe(u8, m) else null,
+            .default_key = try a.dupe(u8, prop.default_key),
+            .literal_default = prop.literal_default,
+        };
+    }
+    const owned_exports = try a.alloc([]const u8, exports.items.len);
+    for (exports.items, 0..) |name, i| owned_exports[i] = try a.dupe(u8, name);
+    const owned_mutable = try a.alloc([]const u8, mutable_exports.items.len);
+    for (mutable_exports.items, 0..) |name, i| owned_mutable[i] = try a.dupe(u8, name);
+
+    const entry = try a.create(CachedAnalysis);
+    entry.* = .{
+        .script = try a.dupe(u8, component_script),
+        .markup = try a.dupe(u8, markup),
+        .props = owned_props,
+        .declarations = try declarations.toOwnedSlice(a),
+        .exports = owned_exports,
+        .mutable_exports = owned_mutable,
+    };
+    try analysis_cache.put(a, key, entry);
+    return entry;
+}
+
+fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []const u8, component_script: []const u8, usage_attrs: []const u8, instance_id: usize) !PreparedComponent {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // The parsed analysis is shared across instances (see CachedAnalysis);
+    // this instance works on arena copies of its lists, since prop names
+    // are appended to exports below. The strings stay borrowed from the
+    // cache — they are immutable and outlive the render.
+    const analysis = try getOrParseAnalysis(io, markup, component_script);
+    var props: std.ArrayList(ComponentProp) = .empty;
+    try props.appendSlice(a, analysis.props);
+    var exports: std.ArrayList([]const u8) = .empty;
+    try exports.appendSlice(a, analysis.exports);
+    const mutable_exports = analysis.mutable_exports;
 
     const parsed_attrs = try bindings.parseAttributes(a, usage_attrs, 0, usage_attrs.len);
     const static_markup = try foldStaticConditionalsAlloc(a, markup, props.items, parsed_attrs, 0);
@@ -1520,7 +1599,7 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
     try javascript.appendSlice(a, "const ");
     try javascript.appendSlice(a, instance_name);
     try javascript.appendSlice(a, " = (() => {\n");
-    try javascript.appendSlice(a, declarations.items);
+    try javascript.appendSlice(a, analysis.declarations);
     // Props are locals as well as getters, so the component's own functions and
     // `onMount` can read `checked` or `year` by name instead of only the markup
     // being able to resolve them.
@@ -1541,7 +1620,7 @@ fn prepareComponentAlloc(allocator: std.mem.Allocator, markup: []const u8, compo
         };
         if (is_prop) continue;
         if (has_export) try javascript.append(a, ',');
-        if (hasName(mutable_exports.items, name)) {
+        if (hasName(mutable_exports, name)) {
             try javascript.appendSlice(a, "get ");
             try javascript.appendSlice(a, name);
             try javascript.appendSlice(a, "() { return ");
@@ -2309,6 +2388,7 @@ test "component type declarations provide default and usage props to bindings" {
         \\type size = sizes.default('md');
     ;
     const prepared = try prepareComponentAlloc(
+        std.testing.io,
         allocator,
         "<button class=\"{baseline} {variant} {size}\"></button>",
         component_script,
@@ -2327,20 +2407,20 @@ test "component type declarations provide default and usage props to bindings" {
     try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let size = sizes['lg'] ?? sizes['md'];") != null);
     try std.testing.expectEqualStrings(" aria-label=\"action\"", prepared.forwarded_attrs);
 
-    const defaults = try prepareComponentAlloc(allocator, "<button>{variant} {size}</button>", component_script, "", 2);
+    const defaults = try prepareComponentAlloc(std.testing.io, allocator, "<button>{variant} {size}</button>", component_script, "", 2);
     defer allocator.free(defaults.markup);
     defer allocator.free(defaults.javascript);
     defer allocator.free(defaults.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let variant = variants['primary'] ?? variants['primary'];") != null);
     try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let size = sizes['md'] ?? sizes['md'];") != null);
 
-    const dynamic = try prepareComponentAlloc(allocator, "<button class=\"{variant}\"></button>", component_script, "variant=\"{open ? 'secondary' : 'primary'}\"", 3);
+    const dynamic = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=\"{open ? 'secondary' : 'primary'}\"", 3);
     defer allocator.free(dynamic.markup);
     defer allocator.free(dynamic.javascript);
     defer allocator.free(dynamic.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, dynamic.javascript, "let variant = variants[open ? 'secondary' : 'primary'] ?? variants['primary'];") != null);
 
-    const template_literal = try prepareComponentAlloc(allocator, "<button class=\"{variant}\"></button>", component_script, "variant=`${open ? 'secondary' : 'primary'}`", 4);
+    const template_literal = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=`${open ? 'secondary' : 'primary'}`", 4);
     defer allocator.free(template_literal.markup);
     defer allocator.free(template_literal.javascript);
     defer allocator.free(template_literal.forwarded_attrs);
@@ -2350,6 +2430,7 @@ test "component type declarations provide default and usage props to bindings" {
 test "mutable component state exports a live getter" {
     const allocator = std.testing.allocator;
     const prepared = try prepareComponentAlloc(
+        std.testing.io,
         allocator,
         "<ul class=\"{menuShow ? 'bg-blue-500' : 'bg-green-500'}\"></ul><button onclick={toggleMenu}></button>",
         "let menuShow = false;\nfunction toggleMenu() { menuShow = !menuShow; }",
@@ -2370,6 +2451,7 @@ test "conditional component href prop selects link branch and binds href" {
     const allocator = std.testing.allocator;
     const markup = "{#if href}<a href={href} class=\"{variant}\"><slot /></a>{:else}<button class=\"{variant}\"><slot /></button>{/if}";
     const prepared = try prepareComponentAlloc(
+        std.testing.io,
         allocator,
         markup,
         "let variant = 'button';",
@@ -2401,7 +2483,7 @@ test "conditional component href prop selects link branch and binds href" {
     try std.testing.expect(std.mem.indexOf(u8, with_handler, "<a href=\"{href}\" class=\"{variant}\" onclick=\"{toggle}\">") != null);
     try std.testing.expect(std.mem.indexOf(u8, with_handler, "<button class=\"{variant}\" onclick=\"{toggle}\">") != null);
 
-    const without_href = try prepareComponentAlloc(allocator, markup, "let variant = 'button';", "", 2);
+    const without_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "", 2);
     defer allocator.free(without_href.markup);
     defer allocator.free(without_href.javascript);
     defer allocator.free(without_href.forwarded_attrs);
@@ -2409,7 +2491,7 @@ test "conditional component href prop selects link branch and binds href" {
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<a ") == null);
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<button") != null);
 
-    const dynamic_href = try prepareComponentAlloc(allocator, markup, "let variant = 'button';", "href=\"{target}\"", 3);
+    const dynamic_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "href=\"{target}\"", 3);
     defer allocator.free(dynamic_href.markup);
     defer allocator.free(dynamic_href.javascript);
     defer allocator.free(dynamic_href.forwarded_attrs);
@@ -2620,6 +2702,7 @@ test "component default() props bind arbitrary values" {
         \\type selected = default('27');
     ;
     const prepared = try prepareComponentAlloc(
+        std.testing.io,
         allocator,
         "<span>{year}-{month}-{selected}</span>",
         component_script,
@@ -2639,6 +2722,7 @@ test "multi-line props are escaped into valid javascript" {
     const allocator = std.testing.allocator;
     const component_script = "type code = default('');";
     const prepared = try prepareComponentAlloc(
+        std.testing.io,
         allocator,
         "<pre>{code}</pre>",
         component_script,
@@ -2658,19 +2742,19 @@ test "literal default props fold closed overlay conditionals out of the markup" 
     const overlay_script = "type open = default('false');";
     const overlay_markup = "<div>{#if open}<b>body</b>{/if}</div>";
 
-    const absent = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "", 1);
+    const absent = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "", 1);
     defer allocator.free(absent.markup);
     defer allocator.free(absent.javascript);
     defer allocator.free(absent.forwarded_attrs);
     try std.testing.expectEqualStrings("<div></div>", absent.markup);
 
-    const closed = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "open=\"false\"", 2);
+    const closed = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"false\"", 2);
     defer allocator.free(closed.markup);
     defer allocator.free(closed.javascript);
     defer allocator.free(closed.forwarded_attrs);
     try std.testing.expectEqualStrings("<div></div>", closed.markup);
 
-    const opened = try prepareComponentAlloc(allocator, overlay_markup, overlay_script, "open=\"true\"", 3);
+    const opened = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"true\"", 3);
     defer allocator.free(opened.markup);
     defer allocator.free(opened.javascript);
     defer allocator.free(opened.forwarded_attrs);
@@ -2722,4 +2806,35 @@ test "component index resolves case-insensitively, skips pages, and splits dupli
 
     const missing = indexMatch(&index, "missing.nsn", null);
     try std.testing.expect(missing.chosen == null);
+}
+
+test "component analysis is parsed once per distinct script and markup" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    const before = analysis_cache.count();
+
+    const first = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 901);
+    defer allocator.free(first.markup);
+    defer allocator.free(first.javascript);
+    defer allocator.free(first.forwarded_attrs);
+    try std.testing.expectEqualStrings("<p>{__n_component_901.x}</p>", first.markup);
+    const afterFirst = analysis_cache.count();
+    try std.testing.expectEqual(before + 1, afterFirst);
+
+    // Same script and markup, new instance: cache hit, still correct.
+    const second = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 902);
+    defer allocator.free(second.markup);
+    defer allocator.free(second.javascript);
+    defer allocator.free(second.forwarded_attrs);
+    try std.testing.expectEqualStrings("<p>{__n_component_902.x}</p>", second.markup);
+    try std.testing.expectEqual(afterFirst, analysis_cache.count());
+
+    // Different markup is a different entry and still prepares correctly.
+    const third = try prepareComponentAlloc(io, allocator, "<p>{x}{x}</p>", "let x = 1;", "", 903);
+    defer allocator.free(third.markup);
+    defer allocator.free(third.javascript);
+    defer allocator.free(third.forwarded_attrs);
+    try std.testing.expectEqualStrings("<p>{__n_component_903.x}{__n_component_903.x}</p>", third.markup);
+    try std.testing.expectEqual(afterFirst + 1, analysis_cache.count());
 }
