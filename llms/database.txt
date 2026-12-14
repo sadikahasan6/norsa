@@ -51,6 +51,35 @@ Connections use TLS by default: `require` encrypts the connection without verify
 
 `query(sql, params)` is synchronous and returns `{ rows }`, so the page script reads the rows before the first render; no `await` is needed. The same call works with PostgreSQL. PostgreSQL statements use `$1` placeholders; SQLite accepts both `$1` and `?`.
 
+## Server data with <norsa:data>
+
+`query(sql, params)` runs in the browser and talks to `/_norsa/query`. A `<norsa:data>` block instead names read queries the server runs itself while the page renders, and seeds the rows into the document as `__norsaData` — in the same `{ rows }` shape `query()` returns:
+
+```
+<norsa:data>
+  posts: SELECT id, title FROM posts WHERE active = 1 ORDER BY id
+  post: SELECT id, title FROM posts WHERE slug = $slug
+</norsa:data>
+
+<norsa:script>
+  const posts = __norsaData.posts.rows;
+</norsa:script>
+
+<ul>
+  {#each posts as post}
+    <li>{post.title}</li>
+  {/each}
+</ul>
+```
+
+Rules. One declaration per line, `name: SQL`, and `SELECT` only — one statement, never a write. Writes stay with form actions and `query()`.
+
+Parameters are named tokens bound by the server as protocol parameters, never pasted into the SQL: `$slug` is the dynamic route segment (empty on static routes) and `$user.username` is the signed-in user (empty when signed out).
+
+Where the rows come from. The seed rides with the document: rendered per request by `ns dev`, `ns serve` and the standalone server, and baked in by `ns build` — so a static host serves the rows too, with no `/_norsa/query` round trip. Bindings still fill from page state as usual; the seed is simply there before the page script runs.
+
+Merging and failures. Declarations are collected layout-first with the page last, so a page re-declaring a layout's name wins. A project with no `DB_*` settings seeds empty rows, matching `query()` on a static host. With a database configured, a broken declaration fails the render instead of seeding silently wrong data — fix the SQL and the page is honest again.
+
 ## Sample /data page
 
 `ns init db` and `ns init data` write a small todo app at `/data`. The page calls `query(...)` from the browser, so the command that creates it also writes `QUERY_ALLOW_ANONYMOUS=1` into `.env`. An answer the project already gave, in `.env` or in the environment, is left alone; the server then prints a note when the page's queries are refused.
