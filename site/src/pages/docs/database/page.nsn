@@ -76,7 +76,7 @@ DB_SSLMODE=require</code></pre>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Sample /data page</h2>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    <code class="font-mono">ns init db</code> and <code class="font-mono">ns init data</code> write a small todo app at <code class="font-mono">/data</code>. The page calls <code class="font-mono">query(...)</code> from the browser, so the command that creates it also writes <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> into <code class="font-mono">.env</code>. An answer the project already gave, in <code class="font-mono">.env</code> or in the environment, is left alone; the server then prints a note when the page's queries are refused.
+    <code class="font-mono">ns init db</code> and <code class="font-mono">ns init data</code> write a small todo app at <code class="font-mono">/data</code>. Its reads come from a <code class="font-mono">&lt;norsa:data&gt;</code> block seeded by the server, and the commands create its <code class="font-mono">todos</code> table when the configured database answers. Its form actions write through the browser's <code class="font-mono">query(...)</code>, so the command that creates the page also writes <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> into <code class="font-mono">.env</code>. An answer the project already gave, in <code class="font-mono">.env</code> or in the environment, is left alone; the server then prints a note when the page's queries are refused.
 </p>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># .env
 QUERY_ALLOW_ANONYMOUS=1</code></pre>

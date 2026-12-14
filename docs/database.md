@@ -84,7 +84,7 @@ Merging and failures. Declarations are collected layout-first with the page last
 
 ## Sample /data page
 
-`ns init db` and `ns init data` write a small todo app at `/data`. The page calls `query(...)` from the browser, so the command that creates it also writes `QUERY_ALLOW_ANONYMOUS=1` into `.env`. An answer the project already gave, in `.env` or in the environment, is left alone; the server then prints a note when the page's queries are refused.
+`ns init db` and `ns init data` write a small todo app at `/data`. Its reads come from a `<norsa:data>` block seeded by the server, and the commands create its `todos` table when the configured database answers. Its form actions write through the browser's `query(...)`, so the command that creates the page also writes `QUERY_ALLOW_ANONYMOUS=1` into `.env`. An answer the project already gave, in `.env` or in the environment, is left alone; the server then prints a note when the page's queries are refused.
 
 ```
 # .env

@@ -1,16 +1,19 @@
 <!--
   Data demo: a tiny todo CRUD app backed by the configured database.
 
-  The `todos` table is created on first render if it does not exist, so the
-  page works right after `ns init db` without a separate migration. Each
-  form posts to a named form action (create/update/remove) that runs on the
-  server and re-renders the page.
+  Reads are seeded by the server: the data block below runs its SELECT
+  while the page renders (see `__norsaData`). Writes stay with the
+  form actions, which post back through `query()` and re-render the page.
+  The `todos` table is created by `ns init db` / `ns init data` when the
+  configured database answers, so the seeded SELECT has a table to read.
 -->
 
-<norsa:script>
-    query("CREATE TABLE IF NOT EXISTS todos (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, completed INTEGER NOT NULL DEFAULT 0)");
+<norsa:data>
+    todos: SELECT id, title, completed FROM todos ORDER BY id DESC
+</norsa:data>
 
-    const todos = query("SELECT id, title, completed FROM todos ORDER BY id DESC").rows;
+<norsa:script>
+    const todos = __norsaData.todos.rows;
 
     const fd = formData();
     const title = fd.title;
