@@ -26,7 +26,7 @@ AGENTS.md
 # Benchmarks & Release Outputs
 dist/
 
-# Codeberg Pages worktree (built by deploy.sh)
+# Pages worktree (built by deploy.sh)
 site/deploy
 
 # Environment, Databases & Packages

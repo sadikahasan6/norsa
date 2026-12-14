@@ -13,7 +13,7 @@
     }
 
     // The plain-text URL for the docs page currently on screen. Works under
-    // a deployment sub-path (/norsa on Codeberg Pages) and at a domain root.
+    // a deployment sub-path (/norsa on GitHub Pages) and at a domain root.
     fn plainTextUrl() {
         const path = window.location.pathname;
         const docsAt = path.indexOf("/docs");

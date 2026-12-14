@@ -12,6 +12,6 @@
 		<button type="button" data-install-copy class="{copyButton}">Copy</button>
 	</div>
 
-	<div data-install-panel="unix" class="{panel}">curl -fsSL https://sadikahasan6.codeberg.page/norsa/install.sh | sh</div>
-	<div data-install-panel="windows" class="{panel} hidden">powershell -c "irm https://sadikahasan6.codeberg.page/norsa/install.ps1 | iex"</div>
+	<div data-install-panel="unix" class="{panel}">curl -fsSL https://sadikahasan6.github.io/norsa/install.sh | sh</div>
+	<div data-install-panel="windows" class="{panel} hidden">powershell -c "irm https://sadikahasan6.github.io/norsa/install.ps1 | iex"</div>
 </div>

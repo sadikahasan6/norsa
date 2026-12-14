@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# deploy.sh - Build the static site and deploy it to Codeberg Pages.
+# deploy.sh - Build the static site and deploy it to GitHub Pages
+# (mirrored to Codeberg Pages, which stays live as an archive).
 # Run from any folder: the script finds the project root by itself.
 #
 # 1. Builds the site into site/dist-static/ with `ns build --static`.
 # 2. Copies site/dist-static/ into site/deploy/.
 #    site/deploy/ is the git worktree of the `pages` branch.
-#    Codeberg Pages serves that branch at https://sadikahasan6.codeberg.page/norsa/
-# 3. Commits and pushes the change on the `pages` branch.
+#    GitHub Pages serves that branch at https://sadikahasan6.github.io/norsa/
+# 3. Commits and pushes the change on the `pages` branch, to both hosts.
 #
 # The `main` branch is never changed, and no file is reset or deleted outside
 # site/deploy/.
@@ -18,8 +19,8 @@ SITE="$ROOT/site"
 DIST="$SITE/dist-static"
 DEPLOY="$SITE/deploy"
 BRANCH="pages"
-URL="https://sadikahasan6.codeberg.page/norsa/"
-# Codeberg Pages serves the site under /norsa/, not at the domain root.
+URL="https://sadikahasan6.github.io/norsa/"
+# GitHub Pages serves the site under /norsa/, not at the domain root.
 BASE="/norsa"
 
 # Find the ns binary: PATH first, then the local Zig build.
@@ -89,6 +90,13 @@ else
     echo "  ✓ Committed site/deploy/"
     git push origin "$BRANCH"
     echo "  ✓ Pushed to origin/$BRANCH"
+    # Mirror the same pages branch to GitHub Pages (canonical since the
+    # GitHub move); Codeberg Pages stays live as an archive.
+    if ! git remote get-url github >/dev/null 2>&1; then
+        git remote add github https://github.com/sadikahasan6/norsa.git
+    fi
+    git push github "$BRANCH"
+    echo "  ✓ Pushed to github/$BRANCH"
 fi
 
 echo ""

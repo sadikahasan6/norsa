@@ -137,7 +137,7 @@ pub const BuildOptions = struct {
     /// uses `dist-static/` so both outputs can coexist.
     output_dir: []const u8 = "dist",
     /// Base URL a static build is served from, like `/norsa` for
-    /// sadikahasan6.codeberg.org/norsa/. Every root-absolute URL the
+    /// sadikahasan6.github.io/norsa/. Every root-absolute URL the
     /// documents and the stylesheet carry is restated under it, so styles
     /// and the other pages keep working once the `dist-static/` contents
     /// are uploaded to that path. `/` (the default) leaves root-absolute

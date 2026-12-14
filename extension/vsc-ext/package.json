@@ -6,7 +6,7 @@
   "main": "./extension.js",
   "repository": {
     "type": "git",
-    "url": "https://codeberg.org/sadikahasan6/norsa"
+    "url": "https://github.com/sadikahasan6/norsa"
   },
   "license": "ISC",
   "author": "Sadik Ahsan",

@@ -6,7 +6,7 @@ set -eu
 
 APP_NAME="ns"
 FOLDER_NAME="norsa"
-BASE_URL="https://sadikahasan6.codeberg.page/norsa/dist"
+BASE_URL="https://sadikahasan6.github.io/norsa/dist"
 INSTALL_DIR="$HOME/.$FOLDER_NAME/bin"
 
 # 1. Detect OS and Architecture

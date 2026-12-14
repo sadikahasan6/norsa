@@ -39,7 +39,7 @@ pub fn build(b: *std.Build) void {
     // the binary carries it without depending on a test/example tree.
     build_options.addOption([]const u8, "lib_archive", @embedFile("asset/lib.tar.gz"));
     // Welcome page written by `ns init`: a single-page feature tour that also
-    // links the Codeberg repository and credits the author.
+    // links the GitHub repository and credits the author.
     build_options.addOption([]const u8, "welcome_page", @embedFile("asset/welcome.nsn"));
     // Auth demo pages written by `ns init auth`. They are examples, not
     // framework routes; the auth endpoints themselves live in src/auth.zig.
@@ -79,7 +79,7 @@ pub fn build(b: *std.Build) void {
     if (is_windows_target and sign_cert != null) {
         const tool_name = sign_tool orelse "osslsigncode";
         const sign_cmd = b.addSystemCommand(&.{tool_name});
-        sign_cmd.addArgs(&.{ "sign", "-pkcs12", sign_cert.?, "-pass", sign_password orelse "", "-n", "Norsa", "-i", "https://codeberg.org/sadikahasan6/norsa", "-t", sign_timestamp orelse "http://timestamp.digicert.com", "-in" });
+        sign_cmd.addArgs(&.{ "sign", "-pkcs12", sign_cert.?, "-pass", sign_password orelse "", "-n", "Norsa", "-i", "https://github.com/sadikahasan6/norsa", "-t", sign_timestamp orelse "http://timestamp.digicert.com", "-in" });
         _ = sign_cmd.addFileArg(standalone.getEmittedBin());
         sign_cmd.addArg("-out");
         standalone_bin_lp = sign_cmd.addOutputFileArg("norsa-server-signed.exe");

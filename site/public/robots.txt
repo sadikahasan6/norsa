@@ -7,7 +7,7 @@
 #   sitemap.xml   every route on the site
 #
 # Note: this file only takes effect when the site is served from a domain
-# root; under a sub-path (like /norsa on Codeberg Pages) crawlers look for
+# root; under a sub-path (like /norsa on GitHub Pages) crawlers look for
 # robots.txt at the domain root instead. It is shipped anyway so root
 # deployments get the permissive policy below.
 
@@ -51,4 +51,4 @@ Allow: /
 User-agent: CCBot
 Allow: /
 
-Sitemap: https://sadikahasan6.codeberg.page/norsa/sitemap.xml
+Sitemap: https://sadikahasan6.github.io/norsa/sitemap.xml

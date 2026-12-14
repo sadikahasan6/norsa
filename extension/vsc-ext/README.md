@@ -1,6 +1,6 @@
 # Norsa
 
-Website: https://sadikahasan6.codeberg.page/norsa/
+Website: https://sadikahasan6.github.io/norsa/
 
 Language support for Norsa (`.nsn`) files in Visual Studio Code.
 
@@ -35,7 +35,7 @@ Tag names are protected: `<norsa:head>`, `<slot />`, and component casing (`<But
 Requires Node.js and npm. Clone the repository, install the locked dependencies, and package the extension:
 
 ```sh
-git clone https://codeberg.org/sadikahasan6/norsa.git
+git clone https://github.com/sadikahasan6/norsa.git
 cd norsa/extension/vsc-ext
 npm ci
 npm run build

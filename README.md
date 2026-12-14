@@ -5,9 +5,9 @@
 
 Norsa is a web framework for building web applications.
 
-Source: [codeberg.org/sadikahasan6/norsa](https://codeberg.org/sadikahasan6/norsa).
+Source: [github.com/sadikahasan6/norsa](https://github.com/sadikahasan6/norsa).
 
-Website: [sadikahasan6.codeberg.page/norsa](https://sadikahasan6.codeberg.page/norsa/).
+Website: [sadikahasan6.github.io/norsa](https://sadikahasan6.github.io/norsa/).
 
 ## Requirements
 
@@ -64,8 +64,8 @@ ns serve --static          # preview the generated site locally
 
 ### Serving from a sub-path
 
-A static host that serves the project under a sub-path — Codeberg Pages
-publishes a repository at `sadikahasan6.codeberg.org/norsa` — cannot use a
+A static host that serves the project under a sub-path — GitHub Pages
+publishes a repository at `sadikahasan6.github.io/norsa` — cannot use a
 build made for the domain root: `/_norsa.css` and `/docs` would resolve above
 the repository. Tell the build where the site lives and it restates every
 root-absolute URL under that base:

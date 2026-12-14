@@ -48,7 +48,7 @@ A page that calls `query(...)` from the browser needs `QUERY_ALLOW_ANONYMOUS=1`;
 
 If every route is pre-rendered, upload `dist/` to any static host. The filled `404.html` keeps error pages styled even when there is no Norsa server behind them.
 
-A host that serves the site from a sub-path — Codeberg Pages serves `user.codeberg.org/repo` — needs the build to know that path, or the stylesheet and every link point at the domain root. `ns build --static` asks for it on a terminal, and `--base /repo` answers it directly. Upload the contents of `dist-static/` into that path.
+A host that serves the site from a sub-path — GitHub Pages serves `user.github.io/repo` — needs the build to know that path, or the stylesheet and every link point at the domain root. `ns build --static` asks for it on a terminal, and `--base /repo` answers it directly. Upload the contents of `dist-static/` into that path.
 
 ```
 ns build --static --base /norsa

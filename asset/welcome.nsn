@@ -15,7 +15,7 @@
                 to make it yours.
             </p>
             <div class="mt-8 flex flex-wrap justify-center gap-3">
-                <a href="https://codeberg.org/sadikahasan6/Norsa" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300">Documentation</a>
+                <a href="https://sadikahasan6.github.io/norsa/" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300">Documentation</a>
                 <code class="rounded-lg border border-slate-200 px-4 py-2 text-sm text-slate-700 dark:border-slate-700 dark:text-slate-300">ns dev</code>
             </div>
         </header>

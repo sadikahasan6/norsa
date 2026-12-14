@@ -36,21 +36,21 @@ The installer above is a shell script. If you prefer a file, download the archiv
 
 - System — File
 
-- Linux x64 — [ns-linux-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz)
-- Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-arm64.tar.gz)
-- macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-x64.tar.gz)
-- macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-darwin-arm64.tar.gz)
-- FreeBSD x64 — [ns-freebsd-x64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-x64.tar.gz)
-- FreeBSD arm64 — [ns-freebsd-arm64.tar.gz](https://sadikahasan6.codeberg.page/norsa/dist/ns-freebsd-arm64.tar.gz)
-- Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip)
-- Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-arm64.zip)
+- Linux x64 — [ns-linux-x64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-linux-x64.tar.gz)
+- Linux arm64 — [ns-linux-arm64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-linux-arm64.tar.gz)
+- macOS Intel — [ns-darwin-x64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-darwin-x64.tar.gz)
+- macOS Apple silicon — [ns-darwin-arm64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-darwin-arm64.tar.gz)
+- FreeBSD x64 — [ns-freebsd-x64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-freebsd-x64.tar.gz)
+- FreeBSD arm64 — [ns-freebsd-arm64.tar.gz](https://sadikahasan6.github.io/norsa/dist/ns-freebsd-arm64.tar.gz)
+- Windows x64 — [ns-windows-x64.zip](https://sadikahasan6.github.io/norsa/dist/ns-windows-x64.zip)
+- Windows arm64 — [ns-windows-arm64.zip](https://sadikahasan6.github.io/norsa/dist/ns-windows-arm64.zip)
 
-All files are also listed at [/dist/](https://sadikahasan6.codeberg.page/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
+All files are also listed at [/dist/](https://sadikahasan6.github.io/norsa/dist/). The installer picks the archive for your machine: `windows-arm64` on ARM64 Windows, `windows-x64` otherwise.
 
 #### Linux, macOS, and FreeBSD
 
 ```
-curl -LO https://sadikahasan6.codeberg.page/norsa/dist/ns-linux-x64.tar.gz
+curl -LO https://sadikahasan6.github.io/norsa/dist/ns-linux-x64.tar.gz
 tar -xzf ns-linux-x64.tar.gz
 mkdir -p ~/.local/bin
 mv ns ~/.local/bin/
@@ -66,7 +66,7 @@ Change the file name for arm64, macOS, or FreeBSD. Add the `export` line to `~/.
 ```
 $bin = "$env:USERPROFILE\.norsa\bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-Invoke-WebRequest "https://sadikahasan6.codeberg.page/norsa/dist/ns-windows-x64.zip" -OutFile "$env:TEMP\ns.zip"
+Invoke-WebRequest "https://sadikahasan6.github.io/norsa/dist/ns-windows-x64.zip" -OutFile "$env:TEMP\ns.zip"
 Expand-Archive "$env:TEMP\ns.zip" -DestinationPath $bin -Force
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 [Environment]::SetEnvironmentVariable("Path", "$bin;$userPath", "User")
@@ -80,7 +80,7 @@ Keep the CLI up to date `ns upgrade` reads the newest release from the Norsa sit
 From the framework checkout:
 
 ```
-git clone https://codeberg.org/sadikahasan6/Norsa.git
+git clone https://github.com/sadikahasan6/norsa.git
 cd Norsa
 zig build
 export PATH="$PWD/zig-out/bin:$PATH"

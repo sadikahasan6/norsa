@@ -6,11 +6,11 @@
     <meta property="og:site_name" content="Norsa" />
     <meta property="og:title" content="Norsa — native-speed web framework for Zig" />
     <meta property="og:description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, norsa-components, and zero runtime dependencies." />
-    <meta property="og:image" content="https://sadikahasan6.codeberg.page/norsa/favicon.svg" />
+    <meta property="og:image" content="https://sadikahasan6.github.io/norsa/favicon.svg" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Norsa — native-speed web framework for Zig" />
     <meta name="twitter:description" content="Norsa — a lightweight, file-based web framework for Zig. Native speed, norsa-components, and zero runtime dependencies." />
-    <meta name="twitter:image" content="https://sadikahasan6.codeberg.page/norsa/favicon.svg" />
+    <meta name="twitter:image" content="https://sadikahasan6.github.io/norsa/favicon.svg" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate" type="text/plain" href="/llms.txt" title="Norsa docs for AI" />
 </norsa:head>
@@ -63,7 +63,7 @@
 
     // Site search over search-index.json (scripts/build-search-index.py):
     // fetched lazily on first open, then matched locally so it also works
-    // on the static Codeberg Pages build with no server endpoint.
+    // on the static GitHub Pages build with no server endpoint.
     let searchOpen = false;
     let searchQuery = "";
     let searchIndex = [];
@@ -188,7 +188,7 @@
                     {
                         "@type": "WebSite",
                         "name": "Norsa",
-                        "url": "https://sadikahasan6.codeberg.page/norsa/",
+                        "url": "https://sadikahasan6.github.io/norsa/",
                         "description": "Norsa — a lightweight, file-based web framework for Zig with native speed, norsa-components, and zero runtime dependencies."
                     },
                     {
@@ -197,9 +197,9 @@
                         "applicationCategory": "DeveloperApplication",
                         "operatingSystem": "Linux, macOS, Windows",
                         "softwareVersion": (typeof norsa !== "undefined" && norsa.version) || "unknown",
-                        "url": "https://sadikahasan6.codeberg.page/norsa/",
-                        "downloadUrl": "https://sadikahasan6.codeberg.page/norsa/dist/",
-                        "license": "https://codeberg.org/sadikahasan6/Norsa",
+                        "url": "https://sadikahasan6.github.io/norsa/",
+                        "downloadUrl": "https://sadikahasan6.github.io/norsa/dist/",
+                        "license": "https://github.com/sadikahasan6/norsa",
                         "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
                     }
                 ]
@@ -322,7 +322,7 @@
                 </button>
                 <button type="button" onclick={openSearch} aria-label="Search" class="inline-flex size-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 sm:hidden dark:border-slate-800 dark:text-slate-300">⌕</button>
                 <Button id="theme-toggle" variant="outline" size="icon" onclick={toggleTheme} aria-label="Switch to dark mode">☾</Button>
-                <a href="https://codeberg.org/sadikahasan6/Norsa" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 sm:inline-flex dark:border-slate-800 dark:hover:bg-slate-900">Source</a>
+                <a href="https://github.com/sadikahasan6/norsa" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 sm:inline-flex dark:border-slate-800 dark:hover:bg-slate-900">Source</a>
                 <Button href="/tutorials" class="whitespace-nowrap">Get started</Button>
             </div>
         </div>
@@ -393,7 +393,7 @@
                 <a href="/docs" class="hover:text-slate-900 dark:hover:text-white">Docs</a>
                 <a href="/components" class="hover:text-slate-900 dark:hover:text-white">Components</a>
                 <a href="/llms.txt" class="hover:text-slate-900 dark:hover:text-white">Docs for AI</a>
-                <a href="https://codeberg.org/sadikahasan6/Norsa" class="hover:text-slate-900 dark:hover:text-white">Codeberg</a>
+                <a href="https://github.com/sadikahasan6/norsa" class="hover:text-slate-900 dark:hover:text-white">GitHub</a>
             </div>
         </div>
     </footer>

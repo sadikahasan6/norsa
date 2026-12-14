@@ -34,7 +34,7 @@ const default_host: []const u8 = "127.0.0.1";
 
 /// Where `ns upgrade` finds the newest release version and the install script
 /// for this platform. The site publishes both next to the archives.
-const update_base_url: []const u8 = "https://sadikahasan6.codeberg.page/norsa";
+const update_base_url: []const u8 = "https://sadikahasan6.github.io/norsa";
 
 /// Whether `POST /_norsa/query` accepts requests without a session. Set once at
 /// startup from `QUERY_ALLOW_ANONYMOUS`; the dev server has no context struct to
@@ -251,7 +251,7 @@ fn readStaticBaseMarkerAlloc(io: std.Io, allocator: std.mem.Allocator, dist_dir:
 fn askStaticBasePath(io: std.Io, buf: []u8) ?[]const u8 {
     while (true) {
         std.debug.print(
-            "\x1b[2mCodeberg Pages serves a repo under /repo-name, so a static site deployed there needs its urls restated.\x1b[0m\n",
+            "\x1b[2mGitHub Pages serves a repo under /repo-name, so a static site deployed there needs its urls restated.\x1b[0m\n",
             .{},
         );
         const answer = prompt.input(io, "Base path the site will be served from (e.g. /norsa)", "/", buf) catch return null;
@@ -937,7 +937,7 @@ fn printBuildHelp() !void {
             "  --vercel      Write dist-vercel/: the bundle, a linux-musl server and\n" ++
             "                the Vercel files. The same folder on every machine.\n" ++
             "  --base <p>    Base path the static site is served from, like /norsa for\n" ++
-            "                codeberg.org/user/repo. Asked for when building --static on\n" ++
+            "                github.io/user/repo. Asked for when building --static on\n" ++
             "                a terminal; / means the site root.\n" ++
             "  --help, -h    Show help for the build command\n",
         .{},
@@ -1177,7 +1177,7 @@ pub fn run(init: std.process.Init) !void {
         }
 
         // The base a static build serves from: the flag wins, a terminal
-        // gets asked (Codeberg Pages hosts repos under /repo-name), and a
+        // gets asked (GitHub Pages hosts repos under /repo-name), and a
         // piped build keeps the root so scripts stay reload-free.
         var static_path: []const u8 = "/";
         if (static_site) {

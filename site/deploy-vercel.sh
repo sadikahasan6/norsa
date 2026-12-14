@@ -6,11 +6,11 @@
 # 2. Copies it into site/deploy-vercel/.
 #    site/deploy-vercel/ is its own git repository
 #    (github.com/sadikahasan6/norsa-web), independent of this repo:
-#    Codeberg stays the source of truth, GitHub is only the mirror Vercel
-#    watches.
+#    the GitHub repo (sadikahasan6/norsa) is the source of truth; this
+#    mirror exists only because Vercel watches it.
 # 3. Commits and pushes the change on that repo's main branch.
 #
-# The main (Codeberg) repo is never changed by this script. Local secrets
+# The main repo is never changed by this script. Local secrets
 # stay out: site/deploy-vercel/.gitignore excludes .env*.
 #
 # Run from any folder: the script finds the project root by itself.
@@ -62,7 +62,7 @@ if git diff --cached --quiet; then
     echo "No changes to deploy."
     exit 0
 fi
-git commit -q -m "Deploy site from Codeberg $(git -C "$ROOT" rev-parse --short HEAD)"
+git commit -q -m "Deploy site from $(git -C "$ROOT" rev-parse --short HEAD)"
 echo "Pushing to GitHub (Vercel will deploy on push)..."
 git push -q origin main
 echo "Done: https://github.com/sadikahasan6/norsa-web"

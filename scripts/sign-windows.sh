@@ -27,7 +27,7 @@ TOOL="${SIGN_TOOL:-${NORSA_SIGN_TOOL:-}}"
 CAFILE="${SIGN_CAFILE:-${NORSA_SIGN_CAFILE:-}}"
 TIMESTAMP="${SIGN_TIMESTAMP_URL:-${NORSA_TIMESTAMP_URL:-http://timestamp.digicert.com}}"
 NAME="${SIGN_NAME:-${NORSA_SIGN_NAME:-Norsa}}"
-URL="${SIGN_URL:-${NORSA_SIGN_URL:-https://codeberg.org/sadikahasan6/norsa}}"
+URL="${SIGN_URL:-${NORSA_SIGN_URL:-https://github.com/sadikahasan6/norsa}}"
 
 # Pick a signer: prefer an explicit tool, then osslsigncode, then signtool.
 if [ -z "$TOOL" ]; then

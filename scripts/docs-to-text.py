@@ -21,10 +21,10 @@ from html.parser import HTMLParser
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site/src/pages/docs"
 OUT = ROOT / "docs"
-# The site is deployed under /norsa on Codeberg Pages. The llm files use these
+# The site is deployed under /norsa on GitHub Pages. The llm files use these
 # absolute links because an AI client fetches them from outside the site.
 SITE = ROOT / "site/public"
-SITE_URL = "https://sadikahasan6.codeberg.page/norsa"
+SITE_URL = "https://sadikahasan6.github.io/norsa"
 LLM_DIR = SITE / "llms"
 # Reading order for the index: what a new user needs first.
 ORDER = [
@@ -264,7 +264,7 @@ def write_llm(written, texts):
         "",
         "## More",
         "",
-        "- [Source code](https://codeberg.org/sadikahasan6/Norsa)",
+        "- [Source code](https://github.com/sadikahasan6/norsa)",
         "- [Download the CLI](%s/dist/)" % SITE_URL,
         "- [Sitemap](%s/sitemap.xml)" % SITE_URL,
         "- [Norsa docs for agents](%s/llms/index.txt): the same index as a page" % SITE_URL,
