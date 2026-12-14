@@ -344,6 +344,8 @@ Clicks: {count}
 - goto(url) — Client-side navigation with active-link updates.
 - redirect(url) — Full navigation to another document.
 - query(sql, params) — Runs SQL against the configured database and returns rows.
+- ws(path, onMessage, onStatus?) — Joins the WebSocket room at /_norsa/ws/<room> and returns { send, close } . Everything a client sends is broadcast to the whole room. See WebSockets below.
+- flush() — Re-renders bindings now. Event handlers flush on their own; async callbacks (timers, WebSocket messages) call it explicitly after mutating state.
 - __norsaData — Rows the server seeded from <norsa:data> blocks, keyed by declaration name in the same { rows } shape as query() . See Database & auth.
 - formData() — Reads the current form in an action handler.
 - Actions — Registers named handlers for action= forms.
@@ -371,6 +373,46 @@ Clicks: {count}
 ```
 
 The form posts to `?/save`; the page that comes back reads the fields with `formData()` and runs `save()`. `query(sql, params)` is synchronous, so the insert completes before the `goto` that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
+
+## WebSockets
+
+`ws(path, onMessage, onStatus?)` connects the page to a room on the same server, at `/_norsa/ws/<room>` — the path after the prefix names the room, so `/_norsa/ws/chat/lobby` and `/_norsa/ws/room/42` are different rooms. Anything a client sends with `socket.send(data)`, every client in the room receives through its `onMessage` callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears `"open"`, `"close"` and `"error"`.
+
+```
+<norsa:script>
+  let messages = [];
+  let draft = "";
+  let connected = false;
+  let socket = null;
+
+  onMount(() => {
+    socket = ws("/_norsa/ws/chat/lobby", (msg) => {
+      messages = [...messages, msg.text];
+      flush();
+    }, (status) => {
+      connected = status === "open";
+      flush();
+    });
+  });
+
+  fn onDraft(event) { draft = event.target.value; }
+
+  fn send() {
+    if (!draft) return;
+    socket.send({ text: draft });
+    draft = "";
+  }
+</norsa:script>
+
+<p>{connected ? "Live" : "Connecting…"}</p>
+<ul>{#each messages as msg}<li>{msg}</li>{/each}</ul>
+<input value={draft} oninput={onDraft} placeholder="Message" />
+<Button onclick={send}>Send</Button>
+```
+
+Callbacks run outside event handlers, so they call `flush()` after mutating state, exactly as a timer callback would. One socket serves each path per document: calling `ws()` again with the same path replaces the callbacks rather than dialling twice — that is what a layout script re-evaluating after client-side navigation needs, since the newest callback belongs to the live scope. `socket.close()` hangs up for good, leaving the page closes every socket, and a dropped connection reconnects with backoff on its own.
+
+Rooms are a relay: the server forwards frames live and keeps nothing — no history, no database rows, and a message sent while you are away is gone. Messages are single frames of up to about 8 KiB. Only same-origin pages may join (the handshake's Origin is checked and the session cookie rides along, but rooms are not access-controlled: anyone who can reach the server and knows the path is in the room). Typing indicators and presence are conventions on top — send `{ type: "typing" }` and branch on `msg.type` in the callback. WebSockets need a running Norsa server (`ns dev`, `ns serve`, or the standalone binary); on a static host there is no endpoint to upgrade to and the helper simply keeps retrying in the background.
 
 ## Scope stays local
 
