@@ -103,8 +103,101 @@ echo "Dynamic output size: ${DYN_BYTES} bytes"
 echo "Dynamic HTML files: ${DYN_HTML}"
 echo
 
-# 6. SQLite micro-benchmark
-echo "--- SQLite micro-benchmark ---"
+# 5. Dev render + hot-reload poll + production serve throughput
+echo "--- Dev render, poll, and production serve ---"
+DEV_PORT=8199
+SERVE_PORT=8200
+DEV_PID=""
+SERVE_PID=""
+cleanup_servers() {
+    if [ -n "$DEV_PID" ]; then kill "$DEV_PID" 2>/dev/null || true; fi
+    if [ -n "$SERVE_PID" ]; then kill "$SERVE_PID" 2>/dev/null || true; fi
+}
+trap cleanup_servers EXIT
+
+wait_for_port() {
+    for _ in $(seq 1 60); do
+        if curl -fsS --max-time 2 -o /dev/null "http://127.0.0.1:$1/" 2>/dev/null; then return 0; fi
+        sleep 0.5
+    done
+    return 1
+}
+
+DEV_RENDER_MS=NA
+POLL_AVG_MS=NA
+(cd site && ../zig-out/bin/ns dev --port $DEV_PORT >/tmp/ns_bench_dev.log 2>&1 & echo $! >/tmp/ns_bench_dev.pid)
+DEV_PID=$(cat /tmp/ns_bench_dev.pid)
+if wait_for_port $DEV_PORT; then
+    DEV_RENDER_MS=$(python3 - "$DEV_PORT" <<'PY' || true
+import json, re, statistics, sys, urllib.request
+port = sys.argv[1]
+def fetch(path):
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=30) as r:
+        return r.read().decode("utf-8", "replace")
+fetch("/components/button")  # warm: component index + analysis cache
+fetch("/components/button")
+samples = []
+for _ in range(3):
+    doc = fetch("/components/button")
+    m = re.search(r"__norsaDebug\s*=\s*(\{.*?\});", doc, re.S)
+    if m:
+        samples.append(json.loads(m.group(1))["renderMs"])
+print(int(statistics.median(samples)) if samples else "NA")
+PY
+)
+    POLL_AVG_MS=$(python3 - "$DEV_PORT" <<'PY' || true
+import sys, time, urllib.request
+port = sys.argv[1]
+times = []
+for _ in range(20):
+    t0 = time.time()
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/?__norsa_reload=1", timeout=30) as r:
+        r.read()
+    times.append((time.time() - t0) * 1000)
+print(round(sum(times) / len(times), 1))
+PY
+)
+fi
+kill "$DEV_PID" 2>/dev/null || true
+DEV_PID=""
+echo "dev_render_ms=${DEV_RENDER_MS}"
+echo "poll_avg_ms=${POLL_AVG_MS}"
+
+SERVE_REQ_S=NA
+(cd site && ../zig-out/bin/ns serve --port $SERVE_PORT >/tmp/ns_bench_serve.log 2>&1 & echo $! >/tmp/ns_bench_serve.pid)
+SERVE_PID=$(cat /tmp/ns_bench_serve.pid)
+if wait_for_port $SERVE_PORT; then
+    SERVE_REQ_S=$(python3 - "$SERVE_PORT" <<'PY' || true
+import sys, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+port = sys.argv[1]
+url = f"http://127.0.0.1:{port}/components/button"
+def one(_):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            r.read()
+        return True
+    except Exception:
+        return False
+start = time.time()
+with ThreadPoolExecutor(max_workers=20) as ex:
+    results = list(ex.map(one, range(400)))
+elapsed = time.time() - start
+ok = sum(results)
+print(round(ok / elapsed) if elapsed > 0 and ok == len(results) else "NA")
+PY
+)
+fi
+kill "$SERVE_PID" 2>/dev/null || true
+SERVE_PID=""
+trap - EXIT
+echo "serve_req_s=${SERVE_REQ_S}"
+echo
+
+# 6. SQLite micro-benchmark (CPython's sqlite3 in memory — a reference
+# number for the storage format, NOT the vendored Norsa engine; engine
+# write latency is dominated by whole-image persists, see CHANGELOG).
+echo "--- SQLite micro-benchmark (CPython sqlite3 reference) ---"
 SQLITE_OUT=$(python3 "$ROOT/benchmarks/sqlite_bench.py")
 echo "$SQLITE_OUT"
 SQLITE_INSERT_S=$(echo "$SQLITE_OUT" | sed -n 's/^sqlite_insert_s=//p')
@@ -130,6 +223,9 @@ echo "dyn_build_s=${DYN_BUILD_S}"
 echo "dyn_peak_rss_kb=${DYN_RSS}"
 echo "dyn_size_bytes=${DYN_BYTES}"
 echo "dyn_html_files=${DYN_HTML}"
+echo "dev_render_ms=${DEV_RENDER_MS}"
+echo "poll_avg_ms=${POLL_AVG_MS}"
+echo "serve_req_s=${SERVE_REQ_S}"
 echo "sqlite_insert_s=${SQLITE_INSERT_S}"
 echo "sqlite_query_s=${SQLITE_QUERY_S}"
 echo "Done."

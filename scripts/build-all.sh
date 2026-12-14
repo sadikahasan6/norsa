@@ -33,6 +33,14 @@ for t in linux-x64:x86_64-linux-musl linux-arm64:aarch64-linux-musl darwin-x64:x
     esac
 done
 
+echo "=== Writing checksums.txt ==="
+if command -v sha256sum >/dev/null 2>&1; then
+    (cd site/public/dist && sha256sum ns-*.tar.gz ns-*.zip > checksums.txt)
+else
+    (cd site/public/dist && shasum -a 256 ns-*.tar.gz ns-*.zip > checksums.txt)
+fi
+cat site/public/dist/checksums.txt
+
 echo ""
 echo "=== Cross-platform builds complete ==="
 echo "Output in site/public/dist/:"
