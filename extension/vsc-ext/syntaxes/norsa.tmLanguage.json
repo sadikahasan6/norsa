@@ -13,6 +13,9 @@
       "include": "#norsa-script"
     },
     {
+      "include": "#norsa-data"
+    },
+    {
       "include": "#tag-with-expression-attr"
     },
     {
@@ -137,6 +140,11 @@
           "name": "support.class.norsa"
         },
         {
+          "comment": "Server-seeded rows from <norsa:data> blocks: __norsaData.posts.rows. An object, not a call, so it keeps its own scope beside the runtime functions.",
+          "match": "(?<![.\\w$])(__norsaData)(?![\\w$])",
+          "name": "support.variable.norsa"
+        },
+        {
           "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), onMount(fn).",
           "match": "(?<![.\\w$])(query|formData|goto|redirect|onMount)(?![\\w$])",
           "name": "support.function.norsa"
@@ -155,6 +163,57 @@
         },
         {
           "include": "source.js"
+        }
+      ]
+    },
+    "norsa-data": {
+      "comment": "<norsa:data> block: server-executed SELECT declarations, one `name: SQL` per line. The router runs them at render time and seeds window.__norsaData; page scripts and bindings read the rows from there.",
+      "name": "meta.block.norsa-data.html",
+      "begin": "(?i)(<)(norsa:data)(?=[\\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "end": "(?i)(</)(norsa:data)(\\s*>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "contentName": "source.sql",
+      "patterns": [
+        {
+          "comment": "A declaration name before its colon: posts: SELECT ...",
+          "match": "^[ \\t]*([A-Za-z_][\\w]*)[ \\t]*(:)",
+          "captures": {
+            "1": {
+              "name": "variable.other.object.property.norsa"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.css"
+            }
+          }
+        },
+        {
+          "comment": "Server-bound tokens: $slug and $user.username become protocol parameters at render time.",
+          "match": "\\$(slug|user\\.username)\\b",
+          "name": "variable.parameter.norsa"
+        },
+        {
+          "include": "source.sql"
         }
       ]
     },

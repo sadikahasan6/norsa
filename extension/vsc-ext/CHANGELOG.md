@@ -6,6 +6,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- `<norsa:data>` server data blocks: named `SELECT` declarations run by the server at render time and seeded as `window.__norsaData` (same `{ rows }` shape as `query()`), with `$slug` / `$user.username` bound server-side — highlighted as SQL with declaration names and parameters, completed as a tag snippet, documented on hover, masked in diagnostics and Prettier formatting, and `__norsaData` completed/hovered in scripts. Zed grammar setup learns the same SQL injection.
 - Component tags report an error when no matching `.nsn` file exists, with a "Did you mean" suggestion and a quick fix to replace the tag name
 - Component attribute completions read the component's `type … default(…)` props and `{#if …}` props, and complete variant values from the named `variants.default(…)` map
 

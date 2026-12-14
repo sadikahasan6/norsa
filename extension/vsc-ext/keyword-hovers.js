@@ -122,6 +122,24 @@ const KEYWORDS = {
       "- Throws when the statement fails, with the database's own error message.",
     ].join("\n"),
   },
+  __norsaData: {
+    insert: "__norsaData.${1:name}.rows$0",
+    doc: [
+      "**`__norsaData`** — rows seeded by `<norsa:data>` blocks (inside `<norsa:script>` and bindings)",
+      "",
+      "```nsn",
+      "<norsa:data>",
+      "    posts: SELECT id, title FROM posts",
+      "</norsa:data>",
+      "",
+      "const posts = __norsaData.posts.rows;",
+      "```",
+      "",
+      "- Keyed by declaration name; each entry has the same `{ rows }` shape `query()` returns, already fetched by the server for this render.",
+      "- `$slug` and `$user.username` tokens in the SQL are bound by the server; the browser makes no `/_norsa/query` request for seeded data.",
+      "- With no `DB_*` settings every entry seeds `{ rows: [] }`.",
+    ].join("\n"),
+  },
   formData: {
     insert: "formData()$0",
     doc: [

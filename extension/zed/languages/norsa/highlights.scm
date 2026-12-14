@@ -24,6 +24,13 @@
  (#eq? @_tag "norsa:script")
  (#set! injection.language "javascript"))
 
+; Server data blocks hold `name: SQL` declarations; inject SQL into their text.
+((element
+  (start_tag (tag_name) @_tag)
+  (text) @injection.content)
+ (#eq? @_tag "norsa:data")
+ (#set! injection.language "sql"))
+
 ; Control-flow directives in template text: {#if}, {#each}, {:else}, {/if}.
 ((text) @keyword.control
   (#match? @keyword.control "\\{[#:/][^}]*\\}"))

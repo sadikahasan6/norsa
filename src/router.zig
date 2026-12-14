@@ -11,6 +11,7 @@ const script = @import("script.zig");
 const template = @import("template.zig");
 const styles = @import("styles.zig");
 const auth = @import("auth.zig");
+const server_data = @import("data.zig");
 
 /// Root directory holding project sources. Defaults to `src`; `ns serve` /
 /// `ns dev` switch it to `dist/_src` when a self-contained bundle is present,
@@ -557,6 +558,9 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     // True only when the page was really read from `src/pages` (including
     // dynamic routes): form-action state is embedded only for those.
     var real_page = false;
+    // The dynamic segment, kept for server-data `$slug` binding below; it
+    // slices the request target, which outlives this call.
+    var route_slug: []const u8 = "";
     if (usage) |u| try u.mark(io, allocator, "Read page", "Timer");
     if (page_path) |path| {
         if (!(is_protected and current_user == null)) {
@@ -577,6 +581,7 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
                     };
                     if (dynamic_page) |source| {
                         defer allocator.free(source);
+                        route_slug = dynamic_route.slug;
                         const page_with_outlet = try replaceSlugOutletAlloc(allocator, source, dynamic_route.slug);
                         defer allocator.free(page_with_outlet);
                         page = try std.fmt.allocPrint(
@@ -724,6 +729,30 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         else => return err,
     } orelse return null;
     defer allocator.free(index);
+
+    // Server data: declarations from the layouts (outermost first) and the
+    // page execute here, where the route slug and the signed-in user are
+    // known, and ride into the document as `__norsaData` (see data.zig).
+    // The blocks themselves were stripped during extraction, so they never
+    // reach the markup.
+    const data_refs = try allocator.alloc(server_data.Source, layouts.len + 1);
+    defer allocator.free(data_refs);
+    for (layouts, 0..) |layout, layout_index| {
+        data_refs[layout_index] = .{ .path = layout.path, .contents = layout.contents };
+    }
+    data_refs[layouts.len] = .{ .path = page_source_path orelse "", .contents = with_norsa_state };
+    if (usage) |u| {
+        for (data_refs) |reference| {
+            if (std.mem.indexOf(u8, reference.contents, script.data_opening_tag) != null) {
+                try u.mark(io, allocator, "Server data", "Router");
+                break;
+            }
+        }
+    }
+    const data_seed = try server_data.seedAlloc(io, allocator, data_refs, route_slug, if (current_user) |u| u.username else "");
+    defer if (data_seed) |seed| allocator.free(seed);
+    template.data_seed_json = data_seed;
+    defer template.data_seed_json = null;
 
     const body = try template.composeDocumentWithLayoutsUsageAlloc(io, allocator, index, layouts, with_norsa_state, usage);
     // Ownership of the source path moves to the caller, which frees it after

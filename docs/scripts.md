@@ -27,6 +27,7 @@ Clicks: {count}
 - goto(url) — Client-side navigation with active-link updates.
 - redirect(url) — Full navigation to another document.
 - query(sql, params) — Runs SQL against the configured database and returns rows.
+- __norsaData — Rows the server seeded from <norsa:data> blocks, keyed by declaration name in the same { rows } shape as query() . See Database & auth.
 - formData() — Reads the current form in an action handler.
 - Actions — Registers named handlers for action= forms.
 

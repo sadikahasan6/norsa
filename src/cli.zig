@@ -2315,6 +2315,15 @@ fn createTemplateFile(io: Io, path: []const u8, contents: []const u8) !bool {
 /// serves from and is recorded beside the output.
 fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool, static_path: []const u8) !void {
     const output_dir = if (static_site) "dist-static" else "dist";
+    // Server data blocks bake their rows at build time, so a configured
+    // database must be applied before any route renders; a project with no
+    // `DB_*` settings builds with empty seeds, like `query()` on a static host.
+    if (try resolveDbSettings(init, init.io, std.heap.page_allocator)) |settings| {
+        applyDbSettings(init.io, settings) catch |err| {
+            std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
+            return err;
+        };
+    }
     const report = production.build(init.io, std.heap.page_allocator, .{
         .minify_output = minify_output,
         .static_site = static_site,
@@ -2589,6 +2598,14 @@ fn buildVercel(init: std.process.Init, minify_output: bool) !void {
     const allocator = std.heap.page_allocator;
     const cwd = std.Io.Dir.cwd();
 
+    // As in `ns build`: configured databases seed data blocks at build time.
+    if (try resolveDbSettings(init, io, allocator)) |settings| {
+        applyDbSettings(io, settings) catch |err| {
+            std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
+            return err;
+        };
+    }
+
     const report = production.build(io, allocator, .{
         .minify_output = minify_output,
         .static_site = false,
@@ -2715,6 +2732,9 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
         std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ settings.database, err });
         return err;
     };
+    // The defaults above keep `query()` working, but data blocks only seed
+    // rows when the project actually configured a database.
+    db.configured = configured_db != null;
     // Only a project that configured a database gets its auth tables ensured,
     // so serving a static site never requires a running Postgres.
     if (configured_db != null) {
@@ -2802,6 +2822,9 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ db_settings.database, err });
         return err;
     };
+    // As in `ns serve`: defaults keep `query()` working, but data blocks
+    // only seed rows when the project actually configured a database.
+    db.configured = configured != null;
     if (configured != null) {
         db_notice = try dbNoticeAlloc(io, allocator, db_settings);
         if (db_settings.engine == .sqlite) db_notice_path = db_settings.database;

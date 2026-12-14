@@ -41,6 +41,7 @@
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">goto(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Client-side navigation with active-link updates.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">redirect(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Full navigation to another document.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">query(sql, params)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs SQL against the configured database and returns rows.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">__norsaData</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Rows the server seeded from <code class="font-mono">&lt;norsa:data&gt;</code> blocks, keyed by declaration name in the same <code class="font-mono">&#123; rows &#125;</code> shape as <code class="font-mono">query()</code>. See Database &amp; auth.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">formData()</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Reads the current form in an action handler.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">Actions</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Registers named handlers for <code class="font-mono">action=</code> forms.</td></tr>
         </tbody>

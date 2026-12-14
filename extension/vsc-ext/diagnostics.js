@@ -54,6 +54,10 @@ function isScriptClose(text, i) {
   return /^<\/norsa:script\b/i.test(text.slice(i, i + 20));
 }
 
+function isDataClose(text, i) {
+  return /^<\/norsa:data\b/i.test(text.slice(i, i + 20));
+}
+
 // Pure scanner: returns an array of { message, start, end, severity } where
 // start/end are flat character offsets into `text`. No vscode dependency.
 //
@@ -75,6 +79,7 @@ function scan(text, options) {
   const tagStack = []; // { name, offset }
   const bracketStack = []; // { char, offset }
   let inScript = false;
+  let inData = false;
 
   let i = 0;
   const n = text.length;
@@ -99,13 +104,23 @@ function scan(text, options) {
       }
     }
 
+    if (inData && c === "<" && !isDataClose(text, i)) {
+      // SQL comparison operators and '<' inside literals are text, not tags.
+      i++;
+      continue;
+    }
+    if (inData && c === "{") {
+      i++;
+      continue;
+    }
+
     if (c === "<" && !inScript && bracketStack.length === 0 && text.startsWith("<!--", i)) {
       const end = text.indexOf("-->", i + 4);
       i = end === -1 ? n : end + 3;
       continue;
     }
 
-    if (c === "<" && bracketStack.length === 0 && (!inScript || isScriptClose(text, i))) {
+    if (c === "<" && bracketStack.length === 0 && (!inScript || isScriptClose(text, i) || (inData && isDataClose(text, i)))) {
       // Closing tag.
       if (text[i + 1] === "/") {
         const m = /^<\/([A-Za-z0-9_:-]+)/.exec(text.slice(i));
@@ -140,6 +155,7 @@ function scan(text, options) {
             });
           }
           if (name.toLowerCase() === "norsa:script") inScript = false;
+          if (name.toLowerCase() === "norsa:data") inData = false;
           continue;
         }
       }
@@ -168,6 +184,7 @@ function scan(text, options) {
         if (!selfClosing && !VOID_TAGS.has(lower)) {
           tagStack.push({ name, offset: startOffset + 1 });
           if (lower === "norsa:script") inScript = true;
+          if (lower === "norsa:data") inData = true;
         }
         continue;
       }

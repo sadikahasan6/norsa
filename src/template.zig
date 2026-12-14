@@ -128,6 +128,12 @@ fn pageStatePrefix(page: []const u8) PagePrefix {
     return .{ .lines = lines, .blocks = blocks };
 }
 
+/// Seed JSON for `window.__norsaData`, produced by the router from
+/// `<norsa:data>` declarations (see data.zig) for the render in flight.
+/// Thread-local like the diagnostic file: set before composing, cleared
+/// after, so concurrent renders never share a seed.
+pub threadlocal var data_seed_json: ?[]const u8 = null;
+
 pub fn composeDocumentAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8, layout: ?[]const u8, page: []const u8) ![]u8 {
     if (layout) |single| {
         const layouts = [_]Source{.{ .path = "", .contents = single }};
@@ -442,7 +448,8 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         page_extracted.blocks.len > page_prefix.blocks or
         component_scripts.items.len > 0 or
         bindings_js.items.len > 0 or
-        markup_uses_runtime;
+        markup_uses_runtime or
+        data_seed_json != null;
     const document_with_script = if (needs_script) blk: {
         const parts = [_]ScriptPart{
             .{ .text = layout_scripts.items, .segs = layout_segments.items },
@@ -451,7 +458,15 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         };
         const block = try buildScriptBlockAlloc(allocator, &parts, bindings_js.items);
         defer allocator.free(block);
-        break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", block);
+        // The seed rides in its own script element immediately before the
+        // runtime block, so layout scripts (which run first inside it) and
+        // every binding after them can already read `__norsaData`.
+        const payload = if (data_seed_json) |seed|
+            try std.fmt.allocPrint(allocator, "<script>globalThis.__norsaData = {s};</script>\n{s}", .{ seed, block })
+        else
+            try allocator.dupe(u8, block);
+        defer allocator.free(payload);
+        break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", payload);
     } else try allocator.dupe(u8, document_with_head);
     defer allocator.free(document_with_script);
 
@@ -1927,6 +1942,23 @@ test "page and layout head data compose with slot and Norsa placeholders" {
         "<html><head><title>Default</title><meta name=\"theme-color\" content=\"black\"><title>Home</title><link rel=\"stylesheet\" href=\"/_norsa.css\">" ++ navigation.script_tag ++ "</head><body><main><h1>Home</h1></main></body></html>",
         document,
     );
+}
+
+test "a data seed rides before the runtime script and data blocks never reach the markup" {
+    const allocator = std.testing.allocator;
+    const index = "<html><head></head><body><Norsa /></body></html>";
+    const page = "<norsa:data>\nposts: SELECT id FROM posts\n</norsa:data><h1>Home</h1>";
+
+    data_seed_json = "{\"posts\":{\"rows\":[{\"id\":1}]}}";
+    defer data_seed_json = null;
+    const document = try composeDocumentAlloc(std.testing.io, allocator, index, null, page);
+    defer allocator.free(document);
+
+    const seed_at = std.mem.indexOf(u8, document, "<script>globalThis.__norsaData = {\"posts\":{\"rows\":[{\"id\":1}]}};</script>") orelse return error.TestUnexpectedResult;
+    const runtime_at = std.mem.indexOf(u8, document, "<script>(function () {") orelse return error.TestUnexpectedResult;
+    try std.testing.expect(seed_at < runtime_at);
+    try std.testing.expect(std.mem.indexOf(u8, document, "<norsa:data>") == null);
+    try std.testing.expect(std.mem.indexOf(u8, document, "<h1>Home</h1>") != null);
 }
 
 test "page title overrides layout title while keeping layout metadata" {

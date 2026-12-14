@@ -52,6 +52,12 @@ pub const PgResult = struct {
 pub const Engine = enum { postgres, sqlite };
 pub var engine: Engine = .postgres;
 
+/// Whether any `DB_*` setting pointed this process at a database (set by
+/// `initSqlite`/`initAddress`). Server data blocks check it so a project
+/// with no database configured seeds empty rows instead of dialing the
+/// Postgres default address on every render.
+pub var configured: bool = false;
+
 /// The SQLite file in use, for the studio's info panel.
 pub fn sqlitePath() []const u8 {
     return sqlite_db.databasePath();
@@ -66,6 +72,7 @@ pub fn initSqlite(io: std.Io, path: []const u8, backups: bool) !void {
     sqlite_db.setBackupsEnabled(backups);
     try sqlite_db.configure(path, io);
     engine = .sqlite;
+    configured = true;
 }
 
 /// How the client protects the connection to Postgres. `DB_SSLMODE` selects
@@ -145,6 +152,7 @@ pub fn initAddress(
     pg_password = password;
     pg_ssl_mode = ssl_mode;
     pg_ssl_root = ssl_root;
+    configured = true;
 }
 
 /// A maximum-size TLS record is a 16 KiB payload plus its overhead, so the
@@ -1011,6 +1019,50 @@ pub fn respondSignInRequired(request: *std.http.Server.Request) !void {
     });
 }
 
+/// Serializes one result as `{"rows":[...]}` with typed cells: booleans and
+/// numbers become JSON-native values, everything else a string (blobs as hex
+/// on SQLite). Shared by the query endpoint and server-side data blocks so a
+/// seeded row and a queried row are indistinguishable to page scripts.
+pub fn appendResultJson(allocator: std.mem.Allocator, out: *std.ArrayList(u8), result: PgResult) !void {
+    try out.appendSlice(allocator, "{\"rows\":[");
+    for (result.rows, 0..) |row, row_index| {
+        if (row_index > 0) try out.append(allocator, ',');
+        try out.append(allocator, '{');
+        for (row, 0..) |cell, cell_index| {
+            if (cell_index > 0) try out.append(allocator, ',');
+            try appendJsonString(allocator, out, result.cols[cell_index].name);
+            try out.append(allocator, ':');
+            switch (cell) {
+                .null => try out.appendSlice(allocator, "null"),
+                .boolean => try out.appendSlice(allocator, if (cell.boolean) "true" else "false"),
+                .integer => {
+                    var number_buf: [24]u8 = undefined;
+                    try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{}", .{cell.integer}));
+                },
+                .text => try appendJsonString(allocator, out, cell.text),
+                .real => {
+                    if (!std.math.isFinite(cell.real)) {
+                        try out.appendSlice(allocator, "null");
+                    } else {
+                        var number_buf: [40]u8 = undefined;
+                        try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{cell.real}));
+                    }
+                },
+            }
+        }
+        try out.append(allocator, '}');
+    }
+    try out.appendSlice(allocator, "]}");
+}
+
+/// `appendResultJson` into an owned slice.
+pub fn resultJsonAlloc(allocator: std.mem.Allocator, result: PgResult) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try appendResultJson(allocator, &out, result);
+    return out.toOwnedSlice(allocator);
+}
+
 /// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
 /// `{"rows":[...]}`. Shared by the development and production servers so both
 /// use the same database settings and the same JSON shape.
@@ -1060,35 +1112,7 @@ pub fn respondQueryRequest(
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
-    try out.appendSlice(allocator, "{\"rows\":[");
-    for (result.rows, 0..) |row, row_index| {
-        if (row_index > 0) try out.append(allocator, ',');
-        try out.append(allocator, '{');
-        for (row, 0..) |cell, cell_index| {
-            if (cell_index > 0) try out.append(allocator, ',');
-            try appendJsonString(allocator, &out, result.cols[cell_index].name);
-            try out.append(allocator, ':');
-            switch (cell) {
-                .null => try out.appendSlice(allocator, "null"),
-                .boolean => try out.appendSlice(allocator, if (cell.boolean) "true" else "false"),
-                .integer => {
-                    var number_buf: [24]u8 = undefined;
-                    try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{}", .{cell.integer}));
-                },
-                .text => try appendJsonString(allocator, &out, cell.text),
-                .real => {
-                    if (!std.math.isFinite(cell.real)) {
-                        try out.appendSlice(allocator, "null");
-                    } else {
-                        var number_buf: [40]u8 = undefined;
-                        try out.appendSlice(allocator, try std.fmt.bufPrint(&number_buf, "{d}", .{cell.real}));
-                    }
-                },
-            }
-        }
-        try out.append(allocator, '}');
-    }
-    try out.appendSlice(allocator, "]}");
+    try appendResultJson(allocator, &out, result);
 
     try request.respond(out.items, .{
         .extra_headers = &.{

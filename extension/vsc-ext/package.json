@@ -1,6 +1,6 @@
 {
   "name": "norsa",
-  "version": "0.0.7",
+  "version": "0.0.9",
   "description": "Norsa language support for VS Code.",
   "publisher": "sadikahasan6",
   "main": "./extension.js",
@@ -13,8 +13,8 @@
   "type": "commonjs",
   "scripts": {
     "build": "vsce package --allow-missing-repository",
-    "install:code": "code --install-extension norsa-0.0.7.vsix --force",
-    "install:codium": "codium --install-extension norsa-0.0.7.vsix --force",
+    "install:code": "code --install-extension norsa-0.0.9.vsix --force",
+    "install:codium": "codium --install-extension norsa-0.0.9.vsix --force",
     "deploy": "npm run build && npm run install:code"
   },
   "dependencies": {

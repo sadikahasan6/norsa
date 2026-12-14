@@ -140,6 +140,11 @@ function maskSource(text) {
         // e.g. Norsa's `fn` declarations) instead of reflowing it as markup.
         if (name.toLowerCase() === "norsa:script" && !present.has("script") && !reverse.has("script")) {
           mask = "script";
+        } else if (name.toLowerCase() === "norsa:data" && !present.has("textarea") && !reverse.has("textarea")) {
+          // <norsa:data> masks to <textarea> (raw text) when free, so the
+          // parser keeps the `name: SQL` declarations byte-for-byte instead
+          // of reflowing them as markup text and altering string literals.
+          mask = "textarea";
         } else {
           mask = makeMask(name.length);
         }

@@ -17,6 +17,12 @@ const std = @import("std");
 const opening_tag = "<norsa:script>";
 const closing_tag = "</norsa:script>";
 
+/// The server-data block tags. Their declarations are executed by the router
+/// (see data.zig) and seeded into the document, so extraction removes them
+/// from the markup exactly like script blocks.
+pub const data_opening_tag = "<norsa:data>";
+pub const data_closing_tag = "</norsa:data>";
+
 pub const Extracted = struct {
     /// Template with every `<norsa:script>` block removed.
     source: []u8,
@@ -84,11 +90,34 @@ pub fn extractAlloc(allocator: std.mem.Allocator, source: []const u8) !Extracted
         body = next;
     }
 
+    // Data blocks are neither markup nor script: stripped after the scripts
+    // so a `<norsa:data>` written inside a script string is already gone with
+    // its block, and block origins above keep their real source lines.
+    const stripped = try stripDataBlocksAlloc(allocator, body);
+    allocator.free(body);
+    body = stripped;
+
     return .{
         .source = body,
         .script = try script.toOwnedSlice(allocator),
         .blocks = try blocks.toOwnedSlice(allocator),
     };
+}
+
+/// Removes every `<norsa:data>` block from `source`, returning the remainder
+/// as an owned slice.
+pub fn stripDataBlocksAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
+    var body = try allocator.dupe(u8, source);
+    errdefer allocator.free(body);
+    while (std.mem.indexOf(u8, body, data_opening_tag)) |start| {
+        const content_start = start + data_opening_tag.len;
+        const close_relative = std.mem.indexOf(u8, body[content_start..], data_closing_tag) orelse return error.UnclosedNorsaData;
+        const close_end = content_start + close_relative + data_closing_tag.len;
+        const next = try std.fmt.allocPrint(allocator, "{s}{s}", .{ body[0..start], body[close_end..] });
+        allocator.free(body);
+        body = next;
+    }
+    return body;
 }
 
 /// Rewrites Norsa declarations into their JavaScript form.
@@ -661,6 +690,29 @@ test "extraction records the origin of every script block" {
         "\nlet two = 1;\n",
         extracted.script[second.offset .. second.offset + second.len],
     );
+}
+
+test "extraction removes data blocks without touching scripts" {
+    const allocator = std.testing.allocator;
+    const source =
+        \\<norsa:data>
+        \\posts: SELECT id, title FROM posts
+        \\</norsa:data>
+        \\<norsa:script>
+        \\const x = "<norsa:data>not a block</norsa:data>";
+        \\</norsa:script>
+        \\<p>{x}</p>
+    ;
+    const extracted = try extractAlloc(allocator, source);
+    defer allocator.free(extracted.source);
+    defer allocator.free(extracted.script);
+    defer allocator.free(extracted.blocks);
+
+    try std.testing.expect(std.mem.indexOf(u8, extracted.source, "norsa:data") == null);
+    try std.testing.expect(std.mem.indexOf(u8, extracted.source, "<p>{x}</p>") != null);
+    try std.testing.expect(std.mem.indexOf(u8, extracted.script, "not a block") != null);
+
+    try std.testing.expectError(error.UnclosedNorsaData, extractAlloc(allocator, "<norsa:data>\nposts: SELECT 1"));
 }
 
 test "onMount registrations and inline arrows pass through transpilation" {

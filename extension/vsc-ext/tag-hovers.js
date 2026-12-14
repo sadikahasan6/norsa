@@ -23,6 +23,27 @@ const norsaTags = {
     "",
     "Both tags must be written exactly as `<norsa:script>` and `</norsa:script>`.",
   ].join("\n"),
+  "norsa:data": [
+    "**`<norsa:data>`** — Norsa server data",
+    "",
+    "Declares read queries the server runs while the page renders; the rows seed `window.__norsaData` in the same `{ rows }` shape `query()` returns:",
+    "",
+    "```nsn",
+    "<norsa:data>",
+    "    posts: SELECT id, title FROM posts WHERE active = 1",
+    "    post: SELECT id, title FROM posts WHERE slug = $slug",
+    "</norsa:data>",
+    "",
+    "const posts = __norsaData.posts.rows;",
+    "```",
+    "",
+    "- One `name: SQL` declaration per line; `SELECT` only, one statement each. Writes stay with form actions and `query()`.",
+    "- `$slug` (the dynamic route segment) and `$user.username` (the signed-in user) are bound by the server as parameters.",
+    "- Rows ride with the document — per request under `ns serve`, baked in by `ns build` — so no `/_norsa/query` round trip, including on static hosts.",
+    "- With no `DB_*` settings the rows are empty; with a database configured, a broken declaration fails the render.",
+    "",
+    "Both tags must be written exactly as `<norsa:data>` and `</norsa:data>`.",
+  ].join("\n"),
   /**
    * Hover documentation for the `<slug />` outlet in Norsa templates.
    * The same route parameter is available through the `{slug}` binding.
@@ -228,6 +249,7 @@ function getTagDocumentation(name, templatePath) {
 const NORSA_TAG_SNIPPETS = [
   { prefix: "norsa:head", label: "<norsa:head>", body: "<norsa:head>\n    $0\n</norsa:head>" },
   { prefix: "norsa:script", label: "<norsa:script>", body: "<norsa:script>\n    $0\n</norsa:script>" },
+  { prefix: "norsa:data", label: "<norsa:data>", body: "<norsa:data>\n    ${1:posts}: SELECT $0\n</norsa:data>" },
   { prefix: "slot", label: "<slot />", body: "<slot />" },
   { prefix: "slug", label: "<slug />", body: "<slug />" },
 ];
