@@ -1017,7 +1017,47 @@ pub fn encodeWithPageSize(allocator: std.mem.Allocator, schema: *const Schema, d
         schemaCells[schema.tables.items.len + schema.indexes.items.len + schema.views.items.len + position] = item;
     }
 
-    try addLeafPage(pageBuilder.getPage(1), 0, headerSize, 0x0d, schemaCells, databasePageSize);
+    // Page 1 roots the sqlite_master b-tree. It stays a single leaf while
+    // the schema fits beside the 100-byte database header; past that it
+    // splits exactly like buildTableBtree — chunked leaves under an
+    // interior page 1 (separator keys are the last rowid of each left
+    // leaf; schema rowids are positional 1..N in the order built above).
+    // Formatting page 1 as one leaf unconditionally fails every write
+    // once the schema outgrows it.
+    const schemaLeafFits = blk: {
+        var total: usize = headerSize + 8 + schemaCells.len * 2;
+        for (schemaCells) |cell| total += cell.len;
+        break :blk total <= databasePageSize;
+    };
+    if (schemaLeafFits) {
+        try addLeafPage(pageBuilder.getPage(1), 0, headerSize, 0x0d, schemaCells, databasePageSize);
+    } else {
+        var leafPages = std.ArrayList(u32).empty;
+        defer leafPages.deinit(allocator);
+        var leafMaxKeys = std.ArrayList(u64).empty;
+        defer leafMaxKeys.deinit(allocator);
+
+        var startIdx: usize = 0;
+        while (startIdx < schemaCells.len) {
+            var chunkBytes: usize = 0;
+            var endIdx = startIdx;
+            while (endIdx < schemaCells.len) : (endIdx += 1) {
+                const itemSize = schemaCells[endIdx].len + 2;
+                if (chunkBytes + itemSize > databasePageSize - 8 and endIdx > startIdx) break;
+                chunkBytes += itemSize;
+            }
+            const leafPageNum = try pageBuilder.newPage();
+            try addLeafPage(pageBuilder.getPage(leafPageNum), 0, 0, 0x0d, schemaCells[startIdx..endIdx], databasePageSize);
+            try leafPages.append(allocator, leafPageNum);
+            try leafMaxKeys.append(allocator, @intCast(endIdx));
+            startIdx = endIdx;
+        }
+
+        const leftKids = leafPages.items[0 .. leafPages.items.len - 1];
+        const keys = leafMaxKeys.items[0 .. leafPages.items.len - 1];
+        const rightKid = leafPages.items[leafPages.items.len - 1];
+        try addInteriorTablePage(allocator, pageBuilder.getPage(1), 0, headerSize, leftKids, keys, rightKid, databasePageSize);
+    }
 
     var header = Header{
         .pageSize = @intCast(databasePageSize),

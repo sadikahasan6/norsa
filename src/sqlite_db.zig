@@ -482,3 +482,37 @@ test "deleting a middle row and the last row keeps all other rows after a rewrit
     const table = decoded.findConst("t") orelse return error.TestUnexpectedResult;
     try std.testing.expectEqual(@as(usize, 58), table.rows.items.len);
 }
+
+test "creating enough tables to overflow the schema page still works" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-schema-overflow-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // Each CREATE writes a wide schema row. Enough of them outgrow page
+    // 1's single leaf (4096 bytes beside the 100-byte database header):
+    // the schema root must split into leaves under an interior page
+    // instead of failing every later write with PageOverflow.
+    var i: usize = 0;
+    while (i < 40) : (i += 1) {
+        const sql = try std.fmt.allocPrint(a, "CREATE TABLE wide_table_number_{d} (id INTEGER PRIMARY KEY AUTOINCREMENT, alpha TEXT NOT NULL DEFAULT '', beta TEXT NOT NULL DEFAULT '', gamma INTEGER NOT NULL DEFAULT 0, delta TEXT NOT NULL DEFAULT '', epsilon TEXT NOT NULL DEFAULT '')", .{i});
+        _ = try query(a, sql, &.{});
+    }
+
+    // Data still writes and reads back on the last table created.
+    _ = try query(a, "INSERT INTO wide_table_number_39 (alpha) VALUES ($1)", &[_]std.json.Value{.{ .string = "still alive" }});
+    const rows = try query(a, "SELECT alpha FROM wide_table_number_39", &.{});
+    try std.testing.expectEqual(@as(usize, 1), rows.rows.len);
+    try std.testing.expectEqualStrings("still alive", rows.rows[0][0].text);
+
+    // And the first table is still reachable after the split.
+    const first = try query(a, "SELECT count(*) FROM wide_table_number_0", &.{});
+    try std.testing.expectEqual(@as(usize, 1), first.rows.len);
+    try std.testing.expectEqual(@as(i64, 0), first.rows[0][0].integer);
+}
