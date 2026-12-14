@@ -57,11 +57,13 @@ pub fn sqlitePath() []const u8 {
     return sqlite_db.databasePath();
 }
 
-/// Switches the process to a SQLite database file.
-pub fn initSqlite(io: std.Io, path: []const u8) !void {
+/// Switches the process to a SQLite database file, with automatic safe
+/// copies on (`backups=true`, the default) or off.
+pub fn initSqlite(io: std.Io, path: []const u8, backups: bool) !void {
     if (std.fs.path.dirname(path)) |parent| {
         if (parent.len > 0) std.Io.Dir.cwd().createDirPath(io, parent) catch {};
     }
+    sqlite_db.setBackupsEnabled(backups);
     try sqlite_db.configure(path, io);
     engine = .sqlite;
 }

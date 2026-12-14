@@ -105,6 +105,17 @@ pub const Connection = struct {
     /// The returned handle owns the file and all schema state; call `close`
     /// exactly once. Reopens persisted images (native payload or SQLite file
     /// bytes); invalid images fail with `InvalidHeader`/decode errors.
+    /// Opens a database with automatic safe copies on or off.
+    ///
+    /// The flag lives on the file handle: every later write copies its image
+    /// to `<db-dir>/backups/` when it is on. `open` is the on-path: callers
+    /// that never mention copies keep the safe default.
+    pub fn openBackups(allocator: std.mem.Allocator, path: []const u8, backups: bool) !*Connection {
+        const conn = try open(allocator, path);
+        conn.file.backupsEnabled = backups;
+        return conn;
+    }
+
     pub fn open(allocator: std.mem.Allocator, path: []const u8) !*Connection {
         const connection = try allocator.create(Connection);
         const file = DatabaseFile.open(allocator, path) catch |err| {

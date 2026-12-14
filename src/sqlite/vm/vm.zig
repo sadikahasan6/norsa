@@ -675,7 +675,11 @@ pub const VirtualMachine = struct {
                                         for (0..count) |i| {
                                             r[i] = try registers[recReg + i].clone(self.allocator);
                                         }
-                                        try mutTable.rows.append(self.allocator, .{ .values = r });
+                                        var bestRowid: u64 = 0;
+                                        for (mutTable.rows.items) |existing| {
+                                            if (existing.rowid > bestRowid) bestRowid = existing.rowid;
+                                        }
+                                        try mutTable.rows.append(self.allocator, .{ .values = r, .rowid = bestRowid + 1 });
                                         self.changes += 1;
                                     }
                                 }

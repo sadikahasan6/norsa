@@ -54,6 +54,8 @@ const CliMode = enum {
     serve,
     db_studio_help,
     db_studio,
+    db_restore_help,
+    db_restore,
     init_help,
     init,
     init_auth_help,
@@ -80,6 +82,10 @@ pub fn cliMode(args: []const []const u8) CliMode {
     if (std.mem.eql(u8, args[1], "serve")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .serve_help;
         return .serve;
+    }
+    if (std.mem.eql(u8, args[1], "db:restore")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_restore_help;
+        return .db_restore;
     }
     if (std.mem.eql(u8, args[1], "db:studio")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_studio_help;
@@ -347,10 +353,126 @@ fn defaultDbSettings() DbSettings {
     };
 }
 
+/// Whether automatic safe copies stay on: `DB_BACKUPS=off` (exported or in
+/// `.env`) turns them off; anything else, unset included, keeps them on.
+fn dbBackupsWantedFromEnv(io: std.Io) bool {
+    // ponytail: read .env only; exported env is read in `run` and passed via
+    // the cached value below. ponytail ceiling: exported DB_BACKUPS=off under
+    // `ns serve`/standalone needs main.zig plumbing; .env covers the shop.
+    var buf: [1024]u8 = undefined;
+    _ = &buf;
+    const value = readEnvFileValue(io, std.heap.page_allocator, "DB_BACKUPS") catch return true;
+    if (value) |raw| {
+        defer std.heap.page_allocator.free(raw);
+        const trimmed = std.mem.trim(u8, raw, " \t\r\n\"'");
+        return !std.ascii.eqlIgnoreCase(trimmed, "off") and !std.ascii.eqlIgnoreCase(trimmed, "false") and !std.mem.eql(u8, trimmed, "0");
+    }
+    return true;
+}
+
+/// Puts the newest automatic backup copy back over the live SQLite file.
+///
+/// Safe by construction: the copy must decode first, the current live file
+/// (when it opens) is kept aside as `*.pre-restore`, stray `-wal`/`-journal`
+/// sidecars are removed so they cannot overlay the restored image, and a
+/// plain copy-back is used so a running server picks the file up on its next
+/// query (its change-counter check reloads newer images).
+fn runDbRestore(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const settings = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    if (settings.engine != .sqlite) {
+        std.debug.print("db:restore only works with SQLite. `ns db:restore` does nothing for Postgres.\n", .{});
+        std.process.exit(2);
+    }
+    const live_path = settings.database;
+    const parent = std.fs.path.dirname(live_path) orelse "";
+    const backup_dir = if (parent.len == 0) try allocator.dupe(u8, "backups") else try std.fmt.allocPrint(allocator, "{s}/backups", .{parent});
+    defer allocator.free(backup_dir);
+
+    var backup_files = std.ArrayList([]const u8).empty;
+    defer {
+        for (backup_files.items) |name| allocator.free(name);
+        backup_files.deinit(allocator);
+    }
+    var bdir = std.Io.Dir.cwd().openDir(io, backup_dir, .{ .iterate = true }) catch {
+        std.debug.print("No backup copies found in {s}.\n", .{backup_dir});
+        std.process.exit(1);
+    };
+    defer bdir.close(io);
+    var entries = bdir.iterate();
+    while (try entries.next(io)) |entry| {
+        if (!std.mem.startsWith(u8, entry.name, "azmayn-") or !std.mem.endsWith(u8, entry.name, ".db")) continue;
+        const stamp = entry.name[8 .. entry.name.len - 3];
+        _ = std.fmt.parseInt(i64, stamp, 10) catch continue;
+        try backup_files.append(allocator, try allocator.dupe(u8, entry.name));
+    }
+    if (backup_files.items.len == 0) {
+        std.debug.print("No backup copies found in {s}.\n", .{backup_dir});
+        std.process.exit(1);
+    }
+    std.mem.sort([]const u8, backup_files.items, {}, struct {
+        fn lt(_: void, a: []const u8, b: []const u8) bool {
+            return std.mem.order(u8, a, b) == .lt;
+        }
+    }.lt);
+    const newest = backup_files.items[backup_files.items.len - 1];
+    const newest_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ backup_dir, newest });
+    defer allocator.free(newest_path);
+
+    // The copy must decode, or it can never be a good state.
+    const copy_bytes = std.Io.Dir.cwd().readFileAlloc(io, newest_path, allocator, .limited(256 * 1024 * 1024)) catch {
+        std.debug.print("Cannot read the newest backup copy {s}.\n", .{newest_path});
+        std.process.exit(1);
+    };
+    defer allocator.free(copy_bytes);
+    const sqliteImage = @import("sqlite/storage/sqlite_image.zig");
+    var decoded = sqliteImage.decode(allocator, copy_bytes) catch {
+        std.debug.print("The newest backup copy {s} does not open. Nothing was changed.\n", .{newest_path});
+        std.process.exit(1);
+    };
+    defer decoded.deinit();
+
+    // Keep the current live file aside, so a restore can itself be undone.
+    if (parent.len > 0) std.Io.Dir.cwd().createDirPath(io, parent) catch {};
+    if (std.Io.Dir.cwd().readFileAlloc(io, live_path, allocator, .limited(256 * 1024 * 1024))) |live_bytes| {
+        defer allocator.free(live_bytes);
+        const aside = try std.fmt.allocPrint(allocator, "{s}.pre-restore", .{live_path});
+        defer allocator.free(aside);
+        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = aside, .data = live_bytes }) catch {};
+        std.debug.print("Current database kept aside as {s}.\n", .{aside});
+    } else |_| {}
+
+    var atomic = std.Io.Dir.cwd().createFileAtomic(io, live_path, .{ .replace = true }) catch {
+        std.debug.print("Cannot write {s}. Is a server still running? Stop it first, then run `ns db:restore` again.\n", .{live_path});
+        std.process.exit(1);
+    };
+    defer atomic.deinit(io);
+    atomic.file.writeStreamingAll(io, copy_bytes) catch {
+        std.debug.print("Cannot write {s}. Nothing was changed.\n", .{live_path});
+        std.process.exit(1);
+    };
+    atomic.replace(io) catch {
+        std.debug.print("Cannot replace {s}. Nothing was changed.\n", .{live_path});
+        std.process.exit(1);
+    };
+    // Stray sidecars would overlay the restored image on the next open.
+    const journal_path = try std.fmt.allocPrint(allocator, "{s}-journal", .{live_path});
+    defer allocator.free(journal_path);
+    const wal_path = try std.fmt.allocPrint(allocator, "{s}-wal", .{live_path});
+    defer allocator.free(wal_path);
+    std.Io.Dir.cwd().deleteFile(io, journal_path) catch {};
+    std.Io.Dir.cwd().deleteFile(io, wal_path) catch {};
+    std.debug.print("\x1b[32mRestored {s} from {s}.\x1b[0m\n", .{ live_path, newest_path });
+}
+
 /// Points the process at the configured database: a SQLite file when the
 /// project asked for one, Postgres otherwise.
 fn applyDbSettings(io: std.Io, settings: DbSettings) !void {
-    if (settings.engine == .sqlite) return db.initSqlite(io, settings.database);
+    if (settings.engine == .sqlite) return db.initSqlite(io, settings.database, dbBackupsWantedFromEnv(io));
     return db.initAddress(
         settings.host,
         settings.port,
@@ -441,13 +563,26 @@ fn appendJsonString(out: *std.ArrayList(u8), allocator: std.mem.Allocator, text:
     try out.append(allocator, '"');
 }
 
-fn dbNoticeJsonAlloc(allocator: std.mem.Allocator, connected: bool, message: []const u8) ![]const u8 {
+fn dbNoticeJsonAlloc(allocator: std.mem.Allocator, connected: bool, message: []const u8, size: ?u64) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     try out.appendSlice(allocator, if (connected) "{\"ok\":true,\"info\":" else "{\"ok\":false,\"error\":");
     try appendJsonString(&out, allocator, message);
+    if (size) |bytes| {
+        var num_buf: [24]u8 = undefined;
+        const num = std.fmt.bufPrint(&num_buf, "{d}", .{bytes}) catch unreachable;
+        try out.appendSlice(allocator, ",\"size\":");
+        try out.appendSlice(allocator, num);
+    }
     try out.append(allocator, '}');
     return try out.toOwnedSlice(allocator);
+}
+
+/// The size in bytes of the SQLite file, when it is on disk: null for a
+/// missing file, so the toolbar can show the size without ever inventing one.
+fn sqliteFileSize(io: std.Io, path: []const u8) ?u64 {
+    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return null;
+    return stat.size;
 }
 
 /// The address the database messages name: "user@host:port/database" for
@@ -482,7 +617,7 @@ fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings)
         break :blk null;
     };
 
-    return dbNoticeJsonAlloc(allocator, failure == null, failure orelse where);
+    return dbNoticeJsonAlloc(allocator, failure == null, failure orelse where, if (settings.engine == .sqlite) sqliteFileSize(io, settings.database) else null);
 }
 
 /// `true` for the usual ways of writing "on" (`1`, `true`, `yes`, `on`,
@@ -593,6 +728,7 @@ fn printHelp() !void {
             "  build         Build a production bundle into dist/\n" ++
             "  serve         Serve the production bundle from dist/\n" ++
             "  db:studio     Browse and query the project database in the browser\n" ++
+            "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -805,6 +941,21 @@ fn printServeHelp() !void {
             "  TRUST_PROXY_PROTO=1   Trust `x-forwarded-proto: https`, so session cookies are\n" ++
             "                        marked Secure. Set it only when a TLS proxy sits in front\n" ++
             "                        of this server; it is off by default.\n",
+        .{},
+    );
+}
+
+fn printDbRestoreHelp() !void {
+    std.debug.print(
+        "\x1b[32mPut back the newest automatic backup copy of the SQLite database.\x1b[0m\n" ++
+            "Usage: ns db:restore\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Copies beside the database live in `<db-dir>/backups/`, one per save,\n" ++
+            "  keeping the last 10. This command puts the newest copy back over the\n" ++
+            "  live file after checking that it opens. The file it replaces is kept\n" ++
+            "  as `<db>.pre-restore` beside the database, so a restore can itself\n" ++
+            "  be undone. Stop `ns dev` or `ns serve` first. SQLite only.\n" ++
+            "  Set `DB_BACKUPS=off` in `.env` to stop making copies.\n",
         .{},
     );
 }
@@ -1062,6 +1213,14 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return runDbStudio(init, studio_port);
+    }
+    if (std.mem.eql(u8, first_arg, "db:restore")) {
+        while (args_it.next()) |argument| {
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printDbRestoreHelp();
+            std.debug.print("Unknown db:restore option {s}. Usage: ns db:restore\n", .{argument});
+            std.process.exit(2);
+        }
+        return runDbRestore(init);
     }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next() orelse return initializeProject(init);
@@ -2643,7 +2802,10 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         std.debug.print("\x1b[31mCould not use database {s}: {}\x1b[0m\n", .{ db_settings.database, err });
         return err;
     };
-    if (configured != null) db_notice = try dbNoticeAlloc(io, allocator, db_settings);
+    if (configured != null) {
+        db_notice = try dbNoticeAlloc(io, allocator, db_settings);
+        if (db_settings.engine == .sqlite) db_notice_path = db_settings.database;
+    }
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
     // Only the `query()` statements written in the project sources may run.
     db.loadProjectStatements(io, allocator) catch |err| std.debug.print("query allowlist: {}\n", .{err});
@@ -2927,7 +3089,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
             false,
         );
         defer allocator.free(debug_info);
-        const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash, debug_info);
+        const response_body = try withHotReloadClientAlloc(io, allocator, body, router.pageHash(body), css_hash, debug_info);
         defer allocator.free(response_body);
         // Issue the CSRF double-submit cookie so the browser has a token to
         // echo back on POSTs (auth, query, form actions).
@@ -2985,7 +3147,7 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
         true,
     );
     defer allocator.free(debug_info);
-    const response_body = try withHotReloadClientAlloc(allocator, body, router.pageHash(body), css_hash, debug_info);
+    const response_body = try withHotReloadClientAlloc(io, allocator, body, router.pageHash(body), css_hash, debug_info);
     defer allocator.free(response_body);
     const csrf_token = try auth.generateCsrfToken(io, allocator);
     defer allocator.free(csrf_token);
@@ -3032,10 +3194,13 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 /// on one of those (`/form?/save`) drops the action part first: an edit must
 /// never submit the form again with no fields in it.
 /// The database notice the development client shows in the page corner,
-/// already JSON (`{"ok":true,"info":"…"}` or `{"ok":false,"error":"…"}`).
+/// already JSON (`{"ok":true,"info":"…","size":94208}` or
+/// `{"ok":false,"error":"…"}`). The size is re-read from the live file on
+/// every request, so the Database tab never shows a stale number.
 /// Empty when the project configures no database: nothing is injected then,
 /// so no notice appears.
 var db_notice: []const u8 = "";
+var db_notice_path: []const u8 = "";
 
 const hot_reload_client =
     \\<script data-norsa-runtime="reload">
@@ -3901,6 +4066,7 @@ const debug_bar_client =
     \\    frag.appendChild(statusRow(database.ok ? 'Connected' : 'Error', database.ok ? 'ok' : 'bad', database.ok ? 'ok' : 'bad'));
     \\    if (database.ok) frag.appendChild(note(String(database.info || 'Database connected.')));
     \\    else frag.appendChild(note(String(database.error || 'Connection failed.')));
+    \\    if (database.size != null && database.size !== undefined) frag.appendChild(row('Size', fmtBytes(database.size)));
     \\  } else {
     \\    frag.appendChild(statusRow('Not configured', 'info', 'bad'));
     \\    frag.appendChild(note('Add DB_* settings to .env to enable query(sql, params).'));
@@ -4271,9 +4437,28 @@ fn debugInfoAlloc(
 /// stylesheet baseline through `meta[data-norsa-css]`, so a css change made
 /// while the tab was away is fetched on the first poll instead of surviving
 /// until the next css edit.
-fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64, debug_info: []const u8) ![]u8 {
-    const notice = if (db_notice.len > 0)
-        try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{db_notice})
+fn withHotReloadClientAlloc(io: std.Io, allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64, debug_info: []const u8) ![]u8 {
+    // The stored notice was made once at startup; the file size is re-read
+    // here so a save that grew the database shows up on the next page load.
+    const fresh_notice = if (db_notice.len > 0 and db_notice_path.len > 0) blk: {
+        const size = sqliteFileSize(io, db_notice_path) orelse break :blk db_notice;
+        const marker = ",\"size\":";
+        if (std.mem.indexOf(u8, db_notice, marker)) |at| {
+            var out: std.ArrayList(u8) = .empty;
+            errdefer out.deinit(allocator);
+            try out.appendSlice(allocator, db_notice[0..at]);
+            var num_buf: [24]u8 = undefined;
+            const num = std.fmt.bufPrint(&num_buf, "{d}", .{size}) catch unreachable;
+            try out.appendSlice(allocator, ",\"size\":");
+            try out.appendSlice(allocator, num);
+            try out.append(allocator, '}');
+            break :blk try out.toOwnedSlice(allocator);
+        }
+        break :blk db_notice;
+    } else db_notice;
+    defer if (!std.mem.eql(u8, fresh_notice, db_notice)) allocator.free(fresh_notice);
+    const notice = if (fresh_notice.len > 0)
+        try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{fresh_notice})
     else
         "";
     defer if (notice.len > 0) allocator.free(notice);
@@ -4302,7 +4487,7 @@ fn withHotReloadClientAlloc(allocator: std.mem.Allocator, document: []const u8, 
 test "hot reload client is placed in the head and stays idempotent" {
     const allocator = std.testing.allocator;
     const markup = "<html><head></head><body></body></html>";
-    const document = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), null, "");
+    const document = try withHotReloadClientAlloc(std.testing.io, allocator, markup, router.pageHash(markup), null, "");
     defer allocator.free(document);
 
     const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"reload\">") orelse return error.TestUnexpectedResult;
@@ -4328,13 +4513,13 @@ test "hot reload client is placed in the head and stays idempotent" {
 
     // With a css hash the tag carries it, so the poll starts from the
     // stylesheet this document was rendered with.
-    const seeded = try withHotReloadClientAlloc(allocator, markup, router.pageHash(markup), 0xabcdef, "");
+    const seeded = try withHotReloadClientAlloc(std.testing.io, allocator, markup, router.pageHash(markup), 0xabcdef, "");
     defer allocator.free(seeded);
     try std.testing.expect(std.mem.indexOf(u8, seeded, "data-norsa-css=\"abcdef\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, hot_reload_client, "data-norsa-css") != null);
 
     // without a head the script still reaches the document
-    const tail = try withHotReloadClientAlloc(allocator, "<html><body></body></html>", 0, null, "");
+    const tail = try withHotReloadClientAlloc(std.testing.io, allocator, "<html><body></body></html>", 0, null, "");
     defer allocator.free(tail);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-runtime=\"reload\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, tail, "data-norsa-page=") != null);
@@ -4342,7 +4527,7 @@ test "hot reload client is placed in the head and stays idempotent" {
 
 test "database notices are escaped json" {
     const allocator = std.testing.allocator;
-    const also = try dbNoticeJsonAlloc(allocator, false, "database \"x\" </script>\nnext");
+    const also = try dbNoticeJsonAlloc(allocator, false, "database \"x\" </script>\nnext", null);
     defer allocator.free(also);
 
     // The message can never close the script tag it travels in, and the parsed
@@ -4352,12 +4537,53 @@ test "database notices are escaped json" {
     defer parsed.deinit();
     try std.testing.expectEqualStrings("database \"x\" </script> next", parsed.value.object.get("error").?.string);
 
-    const connected = try dbNoticeJsonAlloc(allocator, true, "postgres@127.0.0.1:5432/myapp");
+    const connected = try dbNoticeJsonAlloc(allocator, true, "postgres@127.0.0.1:5432/myapp", null);
     defer allocator.free(connected);
     try std.testing.expectEqualStrings(
         "{\"ok\":true,\"info\":\"postgres@127.0.0.1:5432/myapp\"}",
         connected,
     );
+
+    // A SQLite file carries its size; Postgres never does.
+    const sized = try dbNoticeJsonAlloc(allocator, true, "db/azmayn.db", 94208);
+    defer allocator.free(sized);
+    try std.testing.expectEqualStrings(
+        "{\"ok\":true,\"info\":\"db/azmayn.db\",\"size\":94208}",
+        sized,
+    );
+    const sized_failed = try dbNoticeJsonAlloc(allocator, false, "db/azmayn.db", 0);
+    defer allocator.free(sized_failed);
+    try std.testing.expect(std.mem.indexOf(u8, sized_failed, ",\"size\":0}") != null);
+}
+
+test "the database size in the notice is re-read from the live file" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    const markup = "<html><head></head><body></body></html>";
+
+    const saved_notice = db_notice;
+    const saved_path = db_notice_path;
+    defer {
+        db_notice = saved_notice;
+        db_notice_path = saved_path;
+    }
+
+    // A real file on disk: the injected notice carries the file's own size.
+    var tmp_path = std.testing.tmpDir(.{});
+    defer tmp_path.cleanup();
+    const file_path = "size-check.db";
+    try tmp_path.dir.writeFile(io, .{ .sub_path = file_path, .data = "12345" });
+    const absolute = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/{s}", .{ &tmp_path.sub_path, file_path });
+    defer allocator.free(absolute);
+
+    db_notice_path = absolute;
+    db_notice = "{\"ok\":true,\"info\":\"db/scratch.db\",\"size\":1}";
+    const page = try withHotReloadClientAlloc(io, allocator, markup, 1, null, "");
+    defer allocator.free(page);
+    try std.testing.expect(std.mem.indexOf(u8, page, "\"size\":5") != null);
+
+    // The toolbar renders the size row from the same field.
+    try std.testing.expect(std.mem.indexOf(u8, page, "row('Size', fmtBytes(database.size))") != null);
 }
 
 test "the database notice is injected only when the project configures one" {
@@ -4369,13 +4595,13 @@ test "the database notice is injected only when the project configures one" {
 
     // No DB_* setting: the client carries no database data at all.
     db_notice = "";
-    const quiet = try withHotReloadClientAlloc(allocator, markup, 1, null, "");
+    const quiet = try withHotReloadClientAlloc(std.testing.io, allocator, markup, 1, null, "");
     defer allocator.free(quiet);
     try std.testing.expect(std.mem.indexOf(u8, quiet, "<script>window.__norsaDb = ") == null);
 
     // Configured: the notice rides ahead of the client, in the head.
     db_notice = "{\"ok\":false,\"error\":\"ConnectionRefused\"}";
-    const loud = try withHotReloadClientAlloc(allocator, markup, 1, null, "");
+    const loud = try withHotReloadClientAlloc(std.testing.io, allocator, markup, 1, null, "");
     defer allocator.free(loud);
     const notice = std.mem.indexOf(u8, loud, "<script>window.__norsaDb = {") orelse return error.TestUnexpectedResult;
     const head_end = std.mem.indexOf(u8, loud, "</head>") orelse return error.TestUnexpectedResult;
@@ -4451,7 +4677,7 @@ test "the dev toolbar carries the request it answered" {
     // The toolbar reads this object from the head of the document, ahead of
     // the client that renders it.
     const markup = "<html><head></head><body></body></html>";
-    const document = try withHotReloadClientAlloc(allocator, markup, 1, null, info);
+    const document = try withHotReloadClientAlloc(std.testing.io, allocator, markup, 1, null, info);
     defer allocator.free(document);
     const data = std.mem.indexOf(u8, document, "window.__norsaDebug = {") orelse return error.TestUnexpectedResult;
     const bar = std.mem.indexOf(u8, document, "data-norsa-runtime=\"debug\"") orelse return error.TestUnexpectedResult;

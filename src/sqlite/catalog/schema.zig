@@ -23,7 +23,13 @@ const statsMod = @import("stats.zig");
 pub const Column = struct { name: []u8, typeName: []u8, primaryKey: bool, notNull: bool, unique: bool = false, autoincrement: bool = false, defaultValue: ?Value = null, defaultExpr: ?ast.Expr = null, collate: ?[]u8 = null, conflict: ast.ConflictPolicy = .none, foreignTable: ?[]u8 = null, foreignColumn: ?[]u8 = null, onDelete: ast.ReferentialAction = .restrict, onUpdate: ast.ReferentialAction = .restrict, fkDeferrable: bool = false, fkInitiallyDeferred: bool = false, checkExpr: ?ast.Expr = null, generatedExpr: ?ast.Expr = null, generatedStored: bool = false };
 /// Owned row: `values` has one entry per column and owns text/blob payloads.
 /// Freed by schema lifecycle ops; never retain after drop/truncate/deinit.
-pub const Row = struct { values: []Value };
+pub const Row = struct {
+    values: []Value,
+    /// Stable SQLite rowid. Zero means unassigned (assigned by `appendRow`).
+    /// A delete removes only its own row; neighbours keep their rowids, so
+    /// a middle-row delete never renumbers later rows.
+    rowid: u64 = 0,
+};
 /// Owned table-level constraint. Name lists and FK strings are schema-owned
 /// dupes; `checkExpr` is a schema-owned cloned AST.
 pub const Constraint = struct { kind: enum { primaryKey, unique, foreignKey, check }, columns: [][]u8, foreignTable: ?[]u8 = null, referencedColumns: [][]u8 = &.{}, onDelete: ast.ReferentialAction = .restrict, onUpdate: ast.ReferentialAction = .restrict, deferrable: bool = false, initiallyDeferred: bool = false, checkExpr: ?ast.Expr = null, conflict: ast.ConflictPolicy = .none };
@@ -1516,6 +1522,39 @@ pub const Schema = struct {
     /// aliases, evaluates GENERATED columns to fixpoint, enforces STRICT and
     /// NOT NULL, then validates constraints. Fails `ColumnCountMismatch`/
     /// `ConstraintViolation`.
+    /// Appends a row carrying an explicit rowid (the decode path). The
+    /// rowid wins over positional numbering so a later rewrite keeps it.
+    pub fn appendRowWithRowid(self: *Schema, table: *Table, values: []const Value, rowid: u64) !void {
+        const before = table.rows.items.len;
+        try self.appendRow(table, values);
+        if (rowid != 0 and table.rows.items.len == before + 1) {
+            table.rows.items[before].rowid = rowid;
+            // Keep the rowid-alias column in step with the stored rowid.
+            if (rowidAliasColumn(table)) |alias| {
+                if (table.rows.items[before].values[alias] != .integer) {
+                    table.rows.items[before].values[alias] = .{ .integer = @intCast(rowid) };
+                }
+            }
+        }
+    }
+
+    /// Next free rowid for a fresh row: one past the largest stored rowid
+    /// (or the largest rowid-alias value), never a removed row's number
+    /// while a larger rowid survives.
+    fn nextRowid(table: *const Table, values: []const Value) u64 {
+        var best: u64 = 0;
+        for (table.rows.items) |existing| {
+            if (existing.rowid > best) best = existing.rowid;
+        }
+        if (rowidAliasColumn(table)) |alias| {
+            if (values[alias] == .integer) {
+                const v = values[alias].integer;
+                if (v > 0 and @as(u64, @intCast(v)) > best) best = @intCast(v);
+            }
+        }
+        return best + 1;
+    }
+
     pub fn appendRow(self: *Schema, table: *Table, values: []const Value) !void {
         if (values.len != table.columns.len) return error.ColumnCountMismatch;
         self.lastConstraintConflict = .none;
@@ -1581,7 +1620,8 @@ pub const Schema = struct {
             if (err == error.ConstraintViolation) self.lastConstraintConflict = policy;
             return err;
         };
-        try table.rows.append(self.allocator, .{ .values = owned });
+        const newRowid = nextRowid(table, owned);
+        try table.rows.append(self.allocator, .{ .values = owned, .rowid = newRowid });
     }
 
     /// Validate a proposed in-place row update (AUTOINCREMENT/rowid/STRICT/

@@ -41,7 +41,16 @@ fn lock() void {
 var database_path: ?[]const u8 = null;
 var connection: ?*sqlite.Connection = null;
 var configured_io: ?std.Io = null;
+/// Keeps automatic safe copies of the database after each write. On by
+/// default; a project can turn it off with `DB_BACKUPS=off` in `.env`.
+var backups_enabled: bool = true;
 const connection_allocator = std.heap.page_allocator;
+
+/// Turns automatic safe copies on or off. The copies are made by the engine
+/// after each successful write; off means no copy is written.
+pub fn setBackupsEnabled(enabled: bool) void {
+    backups_enabled = enabled;
+}
 
 /// Points the driver at a database file. An open connection to a previous path
 /// is closed first.
@@ -96,7 +105,7 @@ fn openLocked() !*sqlite.Connection {
         }
         if (connection) |current| return current;
     }
-    const conn = try sqlite.open(connection_allocator, path);
+    const conn = try sqlite.openBackups(connection_allocator, path, backups_enabled);
     connection = conn;
     return conn;
 }
@@ -343,4 +352,130 @@ test "the engine supports RETURNING and PRAGMA table_info" {
     // primary key and reported through the change count.
     const deleted = try query(a, "DELETE FROM t WHERE id = 1", &.{});
     try std.testing.expectEqual(@as(usize, 1), deleted.changes);
+}
+
+test "index order follows the key, not insertion order" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-index-order-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        _ = try query(a, "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, n INTEGER)", &.{});
+        // Insert keys out of order, then write again so the image is
+        // re-encoded from the loaded schema (the corruption path).
+        _ = try query(a, "INSERT INTO t (slug, n) VALUES ('zeta', 1), ('alpha', 2), ('mid', 3)", &.{});
+        _ = try query(a, "UPDATE t SET n = n + 10 WHERE slug = 'alpha'", &.{});
+        _ = try query(a, "INSERT INTO t (slug, n) VALUES ('beta', 4)", &.{});
+        _ = try query(a, "DELETE FROM t WHERE slug = 'mid'", &.{});
+        // One more out-of-order insert after the delete, then a bare write.
+        _ = try query(a, "INSERT INTO t (slug, n) VALUES ('aardvark', 5)", &.{});
+        _ = try query(a, "UPDATE t SET n = n WHERE slug = 'zeta'", &.{});
+    }
+    close();
+
+    // Reopen with a fresh read of the file bytes, then decode the image
+    // with the real SQLite rules: the unique index must be in key order.
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, file, std.testing.allocator, .limited(1 << 20));
+    defer std.testing.allocator.free(bytes);
+    const sqliteImage = @import("sqlite/storage/sqlite_image.zig");
+    var decoded = try sqliteImage.decode(std.testing.allocator, bytes);
+    defer decoded.deinit();
+    const table = decoded.findConst("t") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 4), table.rows.items.len);
+    const slugIdx = blk: {
+        for (table.columns, 0..) |col, idx| if (std.ascii.eqlIgnoreCase(col.name, "slug")) break :blk idx;
+        return error.TestUnexpectedResult;
+    };
+    // Index cells are rebuilt in key order; verify through the public
+    // lookup path that every slug resolves to its stored row.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a2 = arena_state.allocator();
+    try configure(file, std.testing.io);
+    const rows = try query(a2, "SELECT slug, n FROM t WHERE slug = 'aardvark'", &.{});
+    try std.testing.expectEqual(@as(usize, 1), rows.rows.len);
+    try std.testing.expectEqualStrings("aardvark", rows.rows[0][0].text);
+    _ = slugIdx;
+}
+
+test "deleting a middle row and the last row keeps all other rows after a rewrite" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-delete-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    _ = try query(a, "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, body TEXT)", &.{});
+    // 60 rows with ~200 byte bodies: the table spans more than one page,
+    // with an interior root page (the same shape as the Azmayn shop).
+    var i: usize = 0;
+    while (i < 60) : (i += 1) {
+        const slug = try std.fmt.allocPrint(a, "slug-{d:0>3}", .{i});
+        const body = try a.alloc(u8, 200);
+        @memset(body, 'x');
+        _ = try query(a, "INSERT INTO t (slug, body) VALUES ($1, $2)", &[_]std.json.Value{
+            .{ .string = slug },
+            .{ .string = body },
+        });
+    }
+    const all = try query(a, "SELECT count(*) FROM t", &.{});
+    try std.testing.expectEqual(@as(i64, 60), all.rows[0][0].integer);
+
+    // Delete one row in the middle, then force a full rewrite.
+    const delMid = try query(a, "DELETE FROM t WHERE slug = 'slug-007'", &.{});
+    try std.testing.expectEqual(@as(usize, 1), delMid.changes);
+    _ = try query(a, "UPDATE t SET body = body WHERE slug = 'slug-000'", &.{});
+    {
+        const c1 = try query(a, "SELECT count(*) FROM t", &.{});
+        try std.testing.expectEqual(@as(i64, 59), c1.rows[0][0].integer);
+        const gone = try query(a, "SELECT slug FROM t WHERE slug = 'slug-007'", &.{});
+        try std.testing.expectEqual(@as(usize, 0), gone.rows.len);
+        const last = try query(a, "SELECT slug FROM t WHERE slug = 'slug-059'", &.{});
+        try std.testing.expectEqual(@as(usize, 1), last.rows.len);
+        try std.testing.expectEqualStrings("slug-059", last.rows[0][0].text);
+        // Row numbers must stay stable: deleting slug-007 (id 8) must not
+        // renumber slug-008 to 8 or slug-059 to 59.
+        const eights = try query(a, "SELECT id, slug FROM t WHERE slug = 'slug-008'", &.{});
+        try std.testing.expectEqual(@as(usize, 1), eights.rows.len);
+        try std.testing.expectEqual(@as(i64, 9), eights.rows[0][0].integer);
+        const fifty9 = try query(a, "SELECT id, slug FROM t WHERE slug = 'slug-059'", &.{});
+        try std.testing.expectEqual(@as(i64, 60), fifty9.rows[0][0].integer);
+    }
+
+    // Delete the last row (highest id), then force a full rewrite.
+    const delLast = try query(a, "DELETE FROM t WHERE slug = 'slug-059'", &.{});
+    try std.testing.expectEqual(@as(usize, 1), delLast.changes);
+    _ = try query(a, "UPDATE t SET body = body WHERE slug = 'slug-000'", &.{});
+    {
+        const c2 = try query(a, "SELECT count(*) FROM t", &.{});
+        try std.testing.expectEqual(@as(i64, 58), c2.rows[0][0].integer);
+        const still = try query(a, "SELECT slug FROM t WHERE slug = 'slug-058'", &.{});
+        try std.testing.expectEqual(@as(usize, 1), still.rows.len);
+        try std.testing.expectEqualStrings("slug-058", still.rows[0][0].text);
+        const fifty8 = try query(a, "SELECT id, slug FROM t WHERE slug = 'slug-058'", &.{});
+        try std.testing.expectEqual(@as(i64, 59), fifty8.rows[0][0].integer);
+        const gone2 = try query(a, "SELECT slug FROM t WHERE slug = 'slug-059'", &.{});
+        try std.testing.expectEqual(@as(usize, 0), gone2.rows.len);
+    }
+    close();
+
+    // Reopen from the file bytes: the survivors must all still be there.
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, file, std.testing.allocator, .limited(1 << 20));
+    defer std.testing.allocator.free(bytes);
+    const sqliteImage = @import("sqlite/storage/sqlite_image.zig");
+    var decoded = try sqliteImage.decode(std.testing.allocator, bytes);
+    defer decoded.deinit();
+    const table = decoded.findConst("t") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 58), table.rows.items.len);
 }

@@ -106,7 +106,7 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
         false;
 
     if (sqlite) {
-        try db.initSqlite(io, database orelse "db/app.db");
+        try db.initSqlite(io, database orelse "db/app.db", true);
         return;
     }
 

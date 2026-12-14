@@ -13,6 +13,7 @@ const Value = @import("../vm/value.zig").Value;
 const ast = @import("../sql/ast.zig");
 const Parser = @import("../sql/parser.zig").Parser;
 const exprEvaluator = @import("../sql/expr.zig");
+const Collation = @import("../vm/value.zig").Collation;
 
 /// Decoded table-leaf cell: rowid plus owned values (text/blob duped).
 const Cell = struct { rowid: u64, values: []Value };
@@ -327,7 +328,7 @@ fn addInteriorIndexPage(allocator: std.mem.Allocator, page: []u8, pageStart: usi
 /// Builds a one- or two-level table b-tree, returning its root page.
 ///
 /// Single leaf while the cells fit; otherwise chunks cells across leaves
-/// under one interior page. Rowids are positional (`rowIndex + 1`).
+/// under one interior page. Rowids are each row's stable rowid.
 fn buildTableBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, table: anytype, databasePageSize: usize) !u32 {
     var cellsList = std.ArrayList([]u8).empty;
     defer {
@@ -354,7 +355,9 @@ fn buildTableBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, tabl
     defer if (storedValues) |sv| allocator.free(sv);
 
     for (table.rows.items, 0..) |row, rowIndex| {
-        const rowid: u64 = @intCast(rowIndex + 1);
+        // Stable rowid: a deleted row leaves a gap; survivors keep their
+        // numbers. Positional numbering would renumber every later row.
+        const rowid: u64 = if (row.rowid != 0) row.rowid else @intCast(rowIndex + 1);
         const valuesToStore = if (storedValues) |sv| blk: {
             var destIdx: usize = 0;
             for (table.columns, 0..) |col, colIdx| {
@@ -410,12 +413,25 @@ fn buildTableBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, tabl
 
 /// Builds an index b-tree over a table's rows, returning its root page.
 /// Bad tables or columns fail instead of writing garbage.
+///
+/// Cells are sorted by the indexed key (SQLite key order), then by rowid.
+/// Leaf and divider ranges are cut in that sorted order. Rows stay in
+/// insertion order in the table b-tree; only this index order changes.
 fn buildIndexBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, schema: *const Schema, index: anytype, databasePageSize: usize) !u32 {
     const table = schema.findConst(index.table) orelse return error.UnknownTable;
-    var indexCells = std.ArrayList([]u8).empty;
+    // One sorted entry per row that passes a partial-index predicate.
+    // Key values borrow row storage; only expression keys own payloads.
+    const Entry = struct { values: []Value, cell: []u8 };
+    var entries = std.ArrayList(Entry).empty;
     defer {
-        for (indexCells.items) |item| allocator.free(item);
-        indexCells.deinit(allocator);
+        for (entries.items) |entry| {
+            for (index.columns, 0..) |_, position| {
+                if (index.keyExpr(position) != null) exprEvaluator.freeValue(allocator, entry.values[position]);
+            }
+            allocator.free(entry.values);
+            allocator.free(entry.cell);
+        }
+        entries.deinit(allocator);
     }
 
     var colNames = try allocator.alloc([]const u8, table.columns.len);
@@ -427,7 +443,7 @@ fn buildIndexBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, sche
             if (!holds) continue;
         }
         var values = try allocator.alloc(Value, index.columns.len + 1);
-        defer allocator.free(values);
+        errdefer allocator.free(values);
         for (index.columns, 0..) |column, position| {
             if (index.keyExpr(position)) |key| {
                 values[position] = try exprEvaluator.eval(allocator, colNames, row.values, key);
@@ -435,20 +451,45 @@ fn buildIndexBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, sche
             }
             values[position] = row.values[columnIndex(table, column) orelse return error.UnknownColumn];
         }
-        values[index.columns.len] = .{ .integer = @intCast(rowPosition + 1) };
+        values[index.columns.len] = .{ .integer = @intCast(if (row.rowid != 0) row.rowid else rowPosition + 1) };
         const item = try buildIndexCell(pageBuilder, values, databasePageSize);
-        try indexCells.append(allocator, item);
-        for (index.columns, 0..) |_, position| {
-            if (index.keyExpr(position) != null) exprEvaluator.freeValue(allocator, values[position]);
-        }
+        errdefer allocator.free(item);
+        try entries.append(allocator, .{ .values = values, .cell = item });
     }
 
+    // Sort by every key value, then by the trailing rowid value. A
+    // column-level COLLATE on any indexed column chooses that key's order;
+    // a missing name falls back to binary order like the query path.
+    const collations = try allocator.alloc(Collation, index.columns.len);
+    defer allocator.free(collations);
+    for (index.columns, 0..) |column, position| {
+        const columnIdx = columnIndex(table, column) orelse return error.UnknownColumn;
+        collations[position] = Collation.fromName(table.columns[columnIdx].collate);
+    }
+    const EntryCtx = struct {
+        collations: []Collation,
+        keyCount: usize,
+        fn lessThan(ctx: @This(), a: Entry, b: Entry) bool {
+            for (0..ctx.keyCount) |position| {
+                const ord = a.values[position].order(b.values[position], ctx.collations[position]);
+                if (ord == .lt) return true;
+                if (ord == .gt) return false;
+            }
+            return a.values[ctx.keyCount].order(b.values[ctx.keyCount], .binary) == .lt;
+        }
+    };
+    std.mem.sort(Entry, entries.items, EntryCtx{ .collations = collations, .keyCount = index.columns.len }, EntryCtx.lessThan);
+
+    var indexCells = try allocator.alloc([]const u8, entries.items.len);
+    defer allocator.free(indexCells);
+    for (entries.items, 0..) |entry, position| indexCells[position] = entry.cell;
+
     var totalBytes: usize = 0;
-    for (indexCells.items) |c| totalBytes += c.len + 2;
+    for (indexCells) |c| totalBytes += c.len + 2;
 
     if (totalBytes <= databasePageSize - 8) {
         const rootPage = try pageBuilder.newPage();
-        try addLeafPage(pageBuilder.getPage(rootPage), 0, 0, 0x0a, indexCells.items, databasePageSize);
+        try addLeafPage(pageBuilder.getPage(rootPage), 0, 0, 0x0a, indexCells, databasePageSize);
         return rootPage;
     }
 
@@ -458,18 +499,18 @@ fn buildIndexBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, sche
     defer dividerPayloads.deinit(allocator);
 
     var startIdx: usize = 0;
-    while (startIdx < indexCells.items.len) {
+    while (startIdx < indexCells.len) {
         var chunkBytes: usize = 0;
         var endIdx = startIdx;
-        while (endIdx < indexCells.items.len) : (endIdx += 1) {
-            const itemSize = indexCells.items[endIdx].len + 2;
+        while (endIdx < indexCells.len) : (endIdx += 1) {
+            const itemSize = indexCells[endIdx].len + 2;
             if (chunkBytes + itemSize > databasePageSize - 8 and endIdx > startIdx) break;
             chunkBytes += itemSize;
         }
         const leafPageNum = try pageBuilder.newPage();
-        try addLeafPage(pageBuilder.getPage(leafPageNum), 0, 0, 0x0a, indexCells.items[startIdx..endIdx], databasePageSize);
+        try addLeafPage(pageBuilder.getPage(leafPageNum), 0, 0, 0x0a, indexCells[startIdx..endIdx], databasePageSize);
         try leafPages.append(allocator, leafPageNum);
-        try dividerPayloads.append(allocator, indexCells.items[endIdx - 1]);
+        try dividerPayloads.append(allocator, indexCells[endIdx - 1]);
         startIdx = endIdx;
     }
 
@@ -1237,9 +1278,9 @@ pub fn decode(allocator: std.mem.Allocator, bytes: []const u8) !Schema {
                         srcIdx += 1;
                     }
                 }
-                try schema.appendRow(table, expanded);
+                try schema.appendRowWithRowid(table, expanded, row.rowid);
             } else {
-                try schema.appendRow(table, row.values);
+                try schema.appendRowWithRowid(table, row.values, row.rowid);
             }
         }
     }

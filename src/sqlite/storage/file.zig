@@ -11,6 +11,7 @@ const headerSize = @import("../format/header.zig").size;
 const limits = @import("../sql/limits.zig");
 const wal = @import("wal.zig");
 const journal = @import("journal.zig");
+const sqliteImage = @import("sqlite_image.zig");
 /// Page size used when creating a brand-new database file.
 const pageSizeDefault: usize = limits.default_page_size;
 /// Upper bound for any single image/WAL/payload allocation.
@@ -19,6 +20,15 @@ const pageSizeDefault: usize = limits.default_page_size;
 /// `alloc(stat.size)` would let a corrupt length force a multi-GB allocation.
 /// 256 MiB matches `wal.maxRecoveryBytes` and far exceeds test workloads.
 pub const maxImageBytes: usize = 256 * 1024 * 1024;
+
+/// Number of timestamped backup copies kept beside the database.
+///
+/// Why bounded: every successful write makes a fresh copy. Without a cap
+/// the folder grows without limit. 10 keeps the last 10 good states, far
+/// enough back to undo a bad save a few operations ago, without wasting
+/// much disk space (10 x a small database file).
+pub const maxBackups: usize = 10;
+/// Prefix for every backup file name. Kept short because pruning matches it.
 
 /// Owned handle to one database file plus its cached geometry.
 ///
@@ -44,9 +54,20 @@ pub const DatabaseFile = struct {
     schemaVersion: u32 = 1,
     /// When true, `writeImage` appends frames to `-wal` instead of the base.
     walEnabled: bool = false,
+    /// Saves a safe copy of each committed image under `<db-dir>/backups/`.
+    ///
+    /// Why a flag on the file: `writeImage`/`syncImage` are the single write
+    /// point for every path (exec, DSL, transactions), so one switch covers
+    /// all writes. Off means the copy hook below does nothing.
+    backupsEnabled: bool = true,
     /// Monotonic file change counter (header offset 24); incremented on
     /// every non-WAL `writeImage` and stamped into the outgoing image.
     changeCounter: u32 = 0,
+    /// Unix seconds of the last backup copy. 0 means no copy yet.
+    ///
+    /// Why: only the latest state per second is kept. Two writes in the
+    /// same second would make two identical-name copies; the second wins.
+    backupSecond: i64 = 0,
 
     /// Opens (creating when missing) the database at `path`.
     ///
@@ -333,11 +354,15 @@ pub const DatabaseFile = struct {
                 self.changeCounter +%= 1;
                 std.mem.writeInt(u32, bytes[24..28], self.changeCounter, .big);
             }
-            return self.writeWal(bytes);
+            try self.writeWal(bytes);
+        } else {
+            // Journal + commit-point delete for crash safety (no sync: the
+            // connection's `synchronousLevel` drives `syncImage` when needed).
+            try self.commitJournaledImage(bytes, false);
         }
-        // Journal + commit-point delete for crash safety (no sync: the
-        // connection's `synchronousLevel` drives `syncImage` when needed).
-        try self.commitJournaledImage(bytes, false);
+        // The write is durable now, so its exact image bytes are a safe
+        // copy. Failures here never fail the write (see `backupLatest`).
+        if (self.backupsEnabled) self.backupLatest(bytes) catch {};
     }
 
     /// Re-writes `bytes` and forces an fsync (PRAGMA synchronous FULL).
@@ -353,9 +378,12 @@ pub const DatabaseFile = struct {
                 std.mem.writeInt(u32, bytes[24..28], self.changeCounter, .big);
             }
             try self.writeWal(bytes);
-            return;
+        } else {
+            try self.commitJournaledImage(bytes, true);
         }
-        try self.commitJournaledImage(bytes, true);
+        // The write is durable now, so its exact image bytes are a safe
+        // copy. Failures here never fail the write (see `backupLatest`).
+        if (self.backupsEnabled) self.backupLatest(bytes) catch {};
     }
 
     /// Cached PRAGMA user_version accessor (staged until `writeImage`).
@@ -508,5 +536,79 @@ pub const DatabaseFile = struct {
         const path = try self.walPath();
         defer self.allocator.free(path);
         try Io.Dir.cwd().deleteFile(self.threaded.io(), path);
+    }
+
+    /// Saves a safe copy of the just-committed image under `<db-dir>/backups/`.
+    ///
+    /// Why copy the in-memory bytes, not the file: `bytes` is exactly what
+    /// was committed (WAL or not), so the copy never misses a frame. Why
+    /// decode first: a copy that does not decode can never be restored, so
+    /// it is dropped and the previous good copy stays newest. Why swallow
+    /// errors in the callers: a failed copy must never break a good write.
+    /// One copy per second: stamps inside one second would collide.
+    fn backupLatest(self: *DatabaseFile, bytes: []const u8) !void {
+        if (bytes.len < headerSize) return;
+        // Skip the empty first-write state; there is nothing to restore to.
+        if (std.mem.eql(u8, bytes[0..16], "SQLite format 3\x00")) {
+            var decoded = sqliteImage.decode(self.allocator, bytes) catch return;
+            defer decoded.deinit();
+            if (decoded.tables.items.len == 0) return;
+        } else return;
+        const io = self.threaded.io();
+        const now: i64 = @intCast(@divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s));
+        // One copy per second: a second write inside the same second
+        // overwrites this second's copy with the newer state.
+        self.backupSecond = now;
+        const dir = try self.backupDirPath();
+        defer self.allocator.free(dir);
+        try Io.Dir.cwd().createDirPath(io, dir);
+        const dest = try std.fmt.allocPrint(self.allocator, "{s}/azmayn-{d}.db", .{ dir, now });
+        defer self.allocator.free(dest);
+        var atomic = try Io.Dir.cwd().createFileAtomic(io, dest, .{ .replace = true });
+        defer atomic.deinit(io);
+        try atomic.file.writeStreamingAll(io, bytes);
+        try atomic.replace(io);
+        try self.pruneBackups(dir);
+    }
+
+    /// Builds the owned backup folder path: `<db-dir>/backups`.
+    fn backupDirPath(self: *DatabaseFile) ![]u8 {
+        const parent = std.fs.path.dirname(self.path) orelse return error.InvalidDatabasePath;
+        if (parent.len == 0) return self.allocator.dupe(u8, "backups");
+        return std.fmt.allocPrint(self.allocator, "{s}/backups", .{parent});
+    }
+
+    /// Deletes backup copies older than the newest `maxBackups`.
+    ///
+    /// Names sort by time because each ends in the Unix second. Best effort:
+    /// a copy that cannot be read or deleted is left alone.
+    fn pruneBackups(self: *DatabaseFile, dir: []const u8) !void {
+        const io = self.threaded.io();
+        var backup_dir = Io.Dir.cwd().openDir(io, dir, .{ .iterate = true }) catch return;
+        defer backup_dir.close(io);
+        var names = std.ArrayList([]const u8).empty;
+        defer {
+            for (names.items) |name| self.allocator.free(name);
+            names.deinit(self.allocator);
+        }
+        var entries = backup_dir.iterate();
+        while (entries.next(io) catch null) |entry| {
+            if (!std.mem.startsWith(u8, entry.name, "azmayn-") or !std.mem.endsWith(u8, entry.name, ".db")) continue;
+            const stamp = entry.name[8 .. entry.name.len - 3];
+            _ = std.fmt.parseInt(i64, stamp, 10) catch continue;
+            try names.append(self.allocator, try self.allocator.dupe(u8, entry.name));
+        }
+        std.mem.sort([]const u8, names.items, {}, struct {
+            fn lt(_: void, a: []const u8, b: []const u8) bool {
+                return std.mem.order(u8, a, b) == .lt;
+            }
+        }.lt);
+        while (names.items.len > maxBackups) {
+            const victim = names.orderedRemove(0);
+            defer self.allocator.free(victim);
+            const victim_path = std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ dir, victim }) catch continue;
+            defer self.allocator.free(victim_path);
+            Io.Dir.cwd().deleteFile(io, victim_path) catch {};
+        }
     }
 };
