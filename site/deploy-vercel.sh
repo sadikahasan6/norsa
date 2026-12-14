@@ -49,6 +49,8 @@ echo "========================================="
 echo ""
 
 echo "Building the Vercel bundle..."
+# Refresh the client-side search index first (same step as deploy.sh).
+(cd "$ROOT" && python3 scripts/build-search-index.py)
 (cd "$SITE" && "$NS" build --vercel)
 
 echo "Syncing into site/deploy-vercel/..."

@@ -41,6 +41,10 @@ echo ""
 # --- Step 1: build the static site -----------------------------------------
 echo "--- Step 1/3: Building the static site ---"
 
+# Refresh the client-side search index from the page sources first, so the
+# bundle never ships a stale search-index.json.
+(cd "$ROOT" && python3 scripts/build-search-index.py)
+
 cd "$SITE"
 "$NS" build --static --base "$BASE"
 echo "  ✓ Built site/dist-static/"

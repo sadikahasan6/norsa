@@ -61,6 +61,114 @@
         setTimeout(() => { button.textContent = old; }, 1200);
     }
 
+    // Site search over search-index.json (scripts/build-search-index.py):
+    // fetched lazily on first open, then matched locally so it also works
+    // on the static Codeberg Pages build with no server endpoint.
+    let searchOpen = false;
+    let searchQuery = "";
+    let searchIndex = [];
+    let searchHits = [];
+    let searchBase = "";
+    let searchSelected = 0;
+    let searchLoaded = false;
+
+    fn searchIndexUrl() {
+        const path = window.location.pathname;
+        const markers = ["/docs", "/components", "/tutorials", "/playground"];
+        let at = -1;
+        for (const marker of markers) {
+            const i = path.indexOf(marker);
+            if (i >= 0 && (at < 0 || i < at)) at = i;
+        }
+        if (at >= 0) {
+            searchBase = path.slice(0, at);
+            return searchBase + "/search-index.json";
+        }
+        searchBase = path.replace(/\/+$/, "");
+        return searchBase + "/search-index.json";
+    }
+
+    fn refreshSearch() {
+        const q = searchQuery.trim().toLowerCase();
+        searchSelected = 0;
+        if (!q) {
+            searchHits = [];
+            return;
+        }
+        const hits = [];
+        for (const entry of searchIndex) {
+            const title = entry.t.toLowerCase();
+            const text = entry.x.toLowerCase();
+            let score = 0;
+            if (title.includes(q)) score += 100;
+            if (entry.s.toLowerCase() === q) score += 40;
+            const at = text.indexOf(q);
+            let snippet = entry.d;
+            if (at >= 0) {
+                score += 10;
+                const start = Math.max(0, at - 60);
+                snippet = (start > 0 ? "…" : "") + entry.x.slice(start, start + 180) + "…";
+            }
+            if (score > 0) hits.push({ t: entry.t, u: entry.u, s: entry.s, d: snippet, score });
+        }
+        hits.sort((a, b) => b.score - a.score);
+        searchHits = hits.slice(0, 8);
+    }
+
+    fn openSearch() {
+        searchOpen = true;
+        searchSelected = 0;
+        if (!searchLoaded) {
+            fetch(searchIndexUrl())
+                .then((reply) => reply.json())
+                .then((data) => {
+                    searchIndex = data;
+                    searchLoaded = true;
+                    refreshSearch();
+                })
+                .catch(() => {});
+        }
+        setTimeout(() => {
+            const el = document.getElementById("site-search-input");
+            if (el) el.focus();
+        }, 30);
+    }
+
+    fn closeSearch() {
+        searchOpen = false;
+    }
+
+    // The overlay is always in the DOM with its visibility in the class:
+    // this layout stays mounted across client-side navigation while its
+    // script re-evaluates with fresh state, and a class binding re-syncs on
+    // mount where a conditional block from the old scope would linger.
+    fn overlayClass() {
+        return searchOpen ? "fixed inset-0 z-[90] bg-slate-950/50 backdrop-blur-sm" : "hidden";
+    }
+
+    fn onSearchInput(event) {
+        searchQuery = event.target.value;
+        refreshSearch();
+    }
+
+    fn moveSearch(delta) {
+        if (searchHits.length === 0) return;
+        searchSelected = Math.max(0, Math.min(searchHits.length - 1, searchSelected + delta));
+    }
+
+    fn pickSearch() {
+        closeSearch();
+    }
+
+    fn stopSearchPanel(event) {
+        event.stopPropagation();
+    }
+
+    fn hitClass(result) {
+        const base = "block rounded-xl px-3 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-900";
+        return result === searchHits[searchSelected] ? base + " bg-slate-100 dark:bg-slate-900" : base;
+    }
+
     fn hidePageLoader() {
         const loader = document.getElementById("page-loader");
         if (loader) loader.classList.add("hidden");
@@ -113,6 +221,53 @@
         }
         setTimeout(hidePageLoader, 4000);
 
+        // Search keyboard handling, installed per document evaluation: the
+        // previous handler is removed first so client-side navigation (which
+        // re-evaluates this layout script with fresh state) never stacks
+        // listeners bound to stale search variables.
+        if (window.__norsaSearchKeyHandler) {
+            document.removeEventListener("keydown", window.__norsaSearchKeyHandler);
+        }
+        const searchKeyHandler = (event) => {
+            // Raw listeners run outside the compiled handlers, so state
+            // changes here need an explicit flush to reach the DOM.
+            const flush = () => {
+                try {
+                    if (window.Norsa && window.Norsa.flush) window.Norsa.flush();
+                } catch (error) {}
+            };
+            const mod = event.metaKey || event.ctrlKey;
+            if (mod && event.key.toLowerCase() === "k") {
+                event.preventDefault();
+                if (searchOpen) closeSearch();
+                else openSearch();
+                flush();
+                return;
+            }
+            if (!searchOpen) return;
+            if (event.key === "Escape") {
+                closeSearch();
+                flush();
+            } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                moveSearch(1);
+                flush();
+            } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                moveSearch(-1);
+                flush();
+            } else if (event.key === "Enter") {
+                const hit = searchHits[searchSelected];
+                if (hit) {
+                    closeSearch();
+                    flush();
+                    goto(searchBase + hit.u);
+                }
+            }
+        };
+        window.__norsaSearchKeyHandler = searchKeyHandler;
+        document.addEventListener("keydown", searchKeyHandler);
+
         document.addEventListener("click", (event) => {
             const link = event.target.closest("a[href]");
             if (link) {
@@ -160,6 +315,12 @@
             </nav>
 
             <div class="ml-auto flex items-center gap-2 md:ml-0">
+                <button type="button" onclick={openSearch} aria-label="Search" class="hidden items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 sm:inline-flex dark:border-slate-800 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-white">
+                    <span aria-hidden="true">⌕</span>
+                    <span class="hidden lg:inline">Search</span>
+                    <kbd class="hidden rounded border border-slate-300 px-1 text-[10px] font-medium lg:inline dark:border-slate-700">Ctrl K</kbd>
+                </button>
+                <button type="button" onclick={openSearch} aria-label="Search" class="inline-flex size-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 sm:hidden dark:border-slate-800 dark:text-slate-300">⌕</button>
                 <Button id="theme-toggle" variant="outline" size="icon" onclick={toggleTheme} aria-label="Switch to dark mode">☾</Button>
                 <a href="https://codeberg.org/sadikahasan6/Norsa" class="hidden rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium transition-colors hover:bg-slate-100 sm:inline-flex dark:border-slate-800 dark:hover:bg-slate-900">Source</a>
                 <Button href="/tutorials" class="whitespace-nowrap">Get started</Button>
@@ -175,6 +336,44 @@
             </nav>
         </div>
     </header>
+
+    <div id="site-search-overlay" class={overlayClass()} onclick={closeSearch}>
+        <div role="dialog" aria-modal="true" aria-label="Site search" class="mx-auto mt-20 w-[min(92vw,36rem)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950" onclick={stopSearchPanel}>
+            <div class="flex items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
+                <span aria-hidden="true" class="text-slate-400">⌕</span>
+                <input id="site-search-input" type="text" value={searchQuery} oninput={onSearchInput} placeholder="Search docs, components, tutorials…" autocomplete="off" class="w-full bg-transparent py-3.5 text-sm outline-none placeholder:text-slate-400" />
+                <kbd class="rounded border border-slate-300 px-1 text-[10px] font-medium text-slate-400 dark:border-slate-700">esc</kbd>
+            </div>
+            <div class="max-h-[50vh] overflow-y-auto p-2">
+                {#if searchQuery}
+                    {#if searchHits.length === 0}
+                    <p class="px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400">No results for “{searchQuery}”.</p>
+                    {:else}
+                    <ul>
+                        {#each searchHits as result}
+                        <li>
+                            <a href="{searchBase + result.u}" onclick={pickSearch} class={hitClass(result)}>
+                                <span class="flex items-center justify-between gap-3">
+                                    <span class="truncate text-sm font-medium">{result.t}</span>
+                                    <span class="shrink-0 text-[11px] font-medium tracking-wide text-emerald-700 uppercase dark:text-emerald-400">{result.s}</span>
+                                </span>
+                                <span class="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">{result.d}</span>
+                            </a>
+                        </li>
+                        {/each}
+                    </ul>
+                    {/if}
+                {:else}
+                    <p class="px-3 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Search the docs, components and tutorials.</p>
+                {/if}
+            </div>
+            <div class="flex gap-4 border-t border-slate-200 px-4 py-2.5 text-[11px] text-slate-400 dark:border-slate-800">
+                <span>↑↓ navigate</span>
+                <span>↵ open</span>
+                <span>esc close</span>
+            </div>
+        </div>
+    </div>
 
     <div id="page-loader" class="pointer-events-none fixed right-4 top-4 z-[100] hidden">
         <div class="size-5 animate-spin rounded-full border-2 border-slate-300 border-t-emerald-500 dark:border-slate-700 dark:border-t-emerald-400"></div>
