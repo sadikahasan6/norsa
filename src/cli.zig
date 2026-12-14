@@ -3288,11 +3288,11 @@ const hot_reload_client =
     \\});
     \\// Database notice: one card in the bottom-right corner per document load,
     \\// injected by the server only when `.env` (or the environment) configures a
-    \\// database. Green names the connection that answered; red carries the
-    \\// reason it did not. No configuration, no card.
+    \\// database that failed to answer: the card carries the reason. A working
+    \\// connection is already shown by the toolbar's status dot, so it stays quiet.
     \\const dbNotice = window.__norsaDb;
-    \\if (dbNotice) {
-    \\const accent = dbNotice.ok ? '#22c55e' : '#ef4444';
+    \\if (dbNotice && !dbNotice.ok) {
+    \\const accent = '#ef4444';
     \\const box = document.createElement('div');
     \\box.id = 'norsa-db-notice';
     \\box.setAttribute('role', 'status');
@@ -3300,7 +3300,7 @@ const hot_reload_client =
     \\const head = document.createElement('div');
     \\head.setAttribute('style', 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;background:#12151b;border-bottom:1px solid #232833');
     \\const label = document.createElement('strong');
-    \\label.textContent = dbNotice.ok ? 'DATABASE CONNECTED' : 'DATABASE ERROR';
+    \\label.textContent = 'DATABASE ERROR';
     \\label.setAttribute('style', 'color:' + accent + ';font:600 11px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em');
     \\const dismiss = document.createElement('button');
     \\dismiss.textContent = '×';
@@ -3310,14 +3310,13 @@ const hot_reload_client =
     \\head.appendChild(label);
     \\head.appendChild(dismiss);
     \\const body = document.createElement('div');
-    \\body.setAttribute('style', 'padding:10px 12px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,monospace;color:' + (dbNotice.ok ? '#cfe9d8' : '#ffd9d9'));
+    \\body.setAttribute('style', 'padding:10px 12px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,monospace;color:#ffd9d9');
     \\const line = (text) => {
     \\const row = document.createElement('div');
     \\row.textContent = text;
     \\body.appendChild(row);
     \\};
-    \\if (dbNotice.ok) { line('Database connected successfully'); line(dbNotice.info); }
-    \\else line(String(dbNotice.error));
+    \\line(String(dbNotice.error));
     \\box.appendChild(head);
     \\box.appendChild(body);
     \\const place = () => {
@@ -3437,7 +3436,7 @@ const debug_bar_client =
     \\  '#norsa-devbar{--nd-fg:#e6e8ee;--nd-fg2:#dbe1ea;--nd-bg:#161a21;--nd-bg2:#12151b;--nd-line:#232833;--nd-line2:#2a2f3a;--nd-dim:#8b93a3;--nd-faint:#6b7280;--nd-chip:#1e2430;--nd-chipfg:#9aa3b2;--nd-icon:#7d8494;--nd-hoverline:#2f3644;--nd-soft:#1b2130;--nd-note:#a8b1c2;--nd-codebg:#0e1117;--nd-trig1:#223026;--nd-ok:#86efac;--nd-info:#7dd3fc;--nd-warn:#fcd34d;--nd-bad:#fca5a5;--nd-track:rgba(255,255,255,.03);--nd-grid:rgba(255,255,255,.07);--nd-rowline:rgba(255,255,255,.035);--nd-hoverbg:rgba(255,255,255,.04);position:fixed;right:0;bottom:0;z-index:2147483646;font:13px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;color:var(--nd-fg);text-align:left}' +
     \\  '#norsa-devbar.nd-light{--nd-fg:#1c2430;--nd-fg2:#2b3546;--nd-bg:#ffffff;--nd-bg2:#eef2f7;--nd-line:#dbe2ec;--nd-line2:#c3cedd;--nd-dim:#64748b;--nd-faint:#64748b;--nd-chip:#e8eef5;--nd-chipfg:#475569;--nd-icon:#64748b;--nd-hoverline:#c3cedd;--nd-soft:#f1f5f9;--nd-note:#475569;--nd-codebg:#e2e8f0;--nd-trig1:#d9ecdf;--nd-ok:#15803d;--nd-info:#0369a1;--nd-warn:#b45309;--nd-bad:#dc2626;--nd-track:rgba(15,23,42,.06);--nd-grid:rgba(15,23,42,.09);--nd-rowline:rgba(15,23,42,.08);--nd-hoverbg:rgba(15,23,42,.05)}' +
     \\  '#norsa-devbar *{box-sizing:border-box}' +
-    \\  '#nd-btn{position:fixed;right:0;bottom:0;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:8px 0 0 0;border:1px solid var(--nd-line2);border-right:0;border-bottom:0;background:radial-gradient(circle at 35% 30%,var(--nd-trig1),var(--nd-bg) 70%);cursor:pointer;box-shadow:-6px -6px 18px rgba(0,0,0,.45)}' +
+    \\  '#nd-btn{position:fixed;right:0;bottom:0;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border-radius:8px 0 0 0;border:1px solid var(--nd-line2);border-right:0;border-bottom:0;background:radial-gradient(circle at 35% 30%,var(--nd-trig1),var(--nd-bg) 70%);cursor:pointer}' +
     \\  '#norsa-devbar.nd-open #nd-btn{display:none}' +
     \\  '#nd-btn img{width:19px;height:19px;display:block;pointer-events:none}' +
     \\  '.nd-fallback{display:none;font-size:15px;line-height:1}' +
