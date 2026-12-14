@@ -146,10 +146,13 @@ pub fn query(arena: std.mem.Allocator, sql: []const u8, params: []const std.json
 }
 
 /// Checks that the database file opens and answers, for the startup notice.
+/// Reads the schema instead of `SELECT 1`: SQLite opens lazily, so a bare
+/// `SELECT 1` answers even when the path is a directory or otherwise
+/// unreadable — the probe must force a real file read to mean anything.
 pub fn probe() !void {
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    _ = try query(arena_state.allocator(), "SELECT 1", &.{});
+    _ = try query(arena_state.allocator(), "SELECT count(*) FROM sqlite_master", &.{});
 }
 
 // ───────────────────────────── parameters ─────────────────────────────

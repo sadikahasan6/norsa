@@ -621,6 +621,32 @@ fn dbNoticeAlloc(io: std.Io, allocator: std.mem.Allocator, settings: DbSettings)
     return dbNoticeJsonAlloc(allocator, failure == null, failure orelse where, if (settings.engine == .sqlite) sqliteFileSize(io, settings.database) else null);
 }
 
+var db_probe_mutex: std.Io.Mutex = .init;
+var db_probe_ready = false;
+var db_probe_ok = false;
+var db_probe_at_ms: i64 = 0;
+const db_probe_ttl_ms: i64 = 2000;
+
+/// Whether the database answers right now, for the reload poll's third
+/// field. A probe is a full Postgres round trip (or a SQLite open), far too
+/// dear every 300 ms, so the result is cached for two seconds: the toolbar
+/// still flips within a couple of seconds of the database stopping or
+/// returning, which is the freshness the Database tab promises. Callers
+/// only ask when a database is configured (`db_notice_settings` non-null).
+fn dbStatusOk(io: std.Io, allocator: std.mem.Allocator) bool {
+    const settings = db_notice_settings orelse return true;
+    db_probe_mutex.lockUncancelable(io);
+    defer db_probe_mutex.unlock(io);
+    const now_ms: i64 = @intCast(@divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_ms));
+    if (db_probe_ready and now_ms - db_probe_at_ms < db_probe_ttl_ms) return db_probe_ok;
+    const notice = dbNoticeAlloc(io, allocator, settings) catch return db_probe_ready and db_probe_ok;
+    defer allocator.free(notice);
+    db_probe_ok = std.mem.startsWith(u8, notice, "{\"ok\":true");
+    db_probe_ready = true;
+    db_probe_at_ms = now_ms;
+    return db_probe_ok;
+}
+
 /// `true` for the usual ways of writing "on" (`1`, `true`, `yes`, `on`,
 /// case-insensitively); everything else, an unset variable included, is `false`.
 fn truthySetting(value: []const u8) bool {
@@ -2861,6 +2887,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     db.configured = configured != null;
     if (configured != null) {
         db_notice = try dbNoticeAlloc(io, allocator, db_settings);
+        db_notice_settings = db_settings;
         if (db_settings.engine == .sqlite) db_notice_path = db_settings.database;
     }
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
@@ -2969,8 +2996,14 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         const reload_token = auth.readCookie(request, auth.cookie_name, &token_buf);
         if (try router.fingerprint(io, allocator, request.head.target, reload_token)) |fingerprint| {
             // `page:stylesheet` lets the client tell a markup/script edit
-            // (re-render) apart from a css-only edit (refresh the link).
-            const hash_text = try std.fmt.allocPrint(allocator, "{x}:{x}", .{ fingerprint.page, fingerprint.stylesheet });
+            // (re-render) apart from a css-only edit (refresh the link). A
+            // third field carries the database verdict (1/0, cached probe)
+            // when one is configured, so an open tab learns within seconds
+            // that the database stopped answering — or started again.
+            const hash_text = if (db_notice_settings != null)
+                try std.fmt.allocPrint(allocator, "{x}:{x}:{d}", .{ fingerprint.page, fingerprint.stylesheet, @intFromBool(dbStatusOk(io, allocator)) })
+            else
+                try std.fmt.allocPrint(allocator, "{x}:{x}", .{ fingerprint.page, fingerprint.stylesheet });
             defer allocator.free(hash_text);
             try request.respond(hash_text, .{
                 .extra_headers = &.{
@@ -3264,12 +3297,17 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 /// never submit the form again with no fields in it.
 /// The database notice the development client shows in the page corner,
 /// already JSON (`{"ok":true,"info":"…","size":94208}` or
-/// `{"ok":false,"error":"…"}`). The size is re-read from the live file on
-/// every request, so the Database tab never shows a stale number.
+/// `{"ok":false,"error":"…"}`). The startup copy seeds the first paint, but
+/// every rendered document re-probes through `db_notice_settings` (and
+/// re-reads the SQLite file size), so a database that stops or starts after
+/// `ns dev` shows its real state on the next load instead of the startup
+/// answer forever. The reload poll carries a cached probe verdict as its
+/// third field (`dbStatusOk`), which keeps an already-open tab honest too.
 /// Empty when the project configures no database: nothing is injected then,
 /// so no notice appears.
 var db_notice: []const u8 = "";
 var db_notice_path: []const u8 = "";
+var db_notice_settings: ?DbSettings = null;
 
 const hot_reload_client =
     \\<script data-norsa-runtime="reload">
@@ -3277,6 +3315,33 @@ const hot_reload_client =
     \\window.__norsaReload = true;
     \\let cssHash;
     \\let actedOn;
+    \\// Server and database liveness, tracked from this poll: the first
+    \\// answer logs the connection, a lost answer logs the stop (once, not
+    \\// per retry), and the next answer logs the return — in the DevTools
+    \\// console and as `norsa:server` / `norsa:db` events the toolbar's Log
+    \\// tab records. `dbUp` starts from the notice this document was
+    \\// rendered with and follows the poll's third field (`1`/`0`, a cached
+    \\// server-side probe) from there.
+    \\let serverUp = null;
+    \\let dbUp = window.__norsaDb ? !!window.__norsaDb.ok : null;
+    \\const announceServer = (text, up) => {
+    \\try { window.dispatchEvent(new CustomEvent('norsa:server', { detail: { text: text, up: up } })); } catch (e) {}
+    \\};
+    \\const markServer = (up) => {
+    \\if (serverUp === up) return;
+    \\const first = serverUp === null;
+    \\serverUp = up;
+    \\if (!up) {
+    \\console.warn('[Norsa] dev server stopped — hot-reload poll failing, retrying every 300 ms');
+    \\announceServer('[Norsa] dev server stopped — hot-reload poll failing, retrying every 300 ms', false);
+    \\} else if (first) {
+    \\console.info('[Norsa] dev server connected — ' + location.origin + ' (hot-reload poll active)');
+    \\announceServer('[Norsa] dev server connected — hot-reload poll active', true);
+    \\} else {
+    \\console.info('[Norsa] dev server back — hot-reload poll resumed');
+    \\announceServer('[Norsa] dev server back — hot-reload poll resumed', true);
+    \\}
+    \\};
     \\// The poll starts from the hash the document was rendered with: a
     \\// stylesheet change made while the tab was closed or in the background
     \\// is picked up on the first poll instead of needing a reload.
@@ -3579,10 +3644,30 @@ const hot_reload_client =
     \\try {
     \\const path = location.pathname + location.search;
     \\const response = await fetch(path + (path.indexOf('?') >= 0 ? '&' : '?') + '__norsa_reload=1', { cache: 'no-store' });
+    \\markServer(true);
     \\if (response.ok) {
     \\const parts = (await response.text()).split(':');
     \\const nextPage = parts[0] || '';
     \\const nextCss = parts[1] || '';
+    \\if (parts[2] === '0' || parts[2] === '1') {
+    \\const okNow = parts[2] === '1';
+    \\if (dbUp === null) dbUp = okNow;
+    \\else if (okNow !== dbUp) {
+    \\dbUp = okNow;
+    \\if (window.__norsaDb) {
+    \\window.__norsaDb.ok = okNow;
+    \\if (!okNow) window.__norsaDb.error = 'Database stopped answering — the dev server probe just failed.';
+    \\else delete window.__norsaDb.error;
+    \\}
+    \\if (!okNow) {
+    \\console.warn('[Norsa] database connection lost');
+    \\try { window.dispatchEvent(new CustomEvent('norsa:db', { detail: { ok: false } })); } catch (e) {}
+    \\} else {
+    \\console.info('[Norsa] database connection restored');
+    \\try { window.dispatchEvent(new CustomEvent('norsa:db', { detail: { ok: true } })); } catch (e) {}
+    \\}
+    \\}
+    \\}
     \\// Stylesheet hashes are the same on every path, so only the page hash
     \\// has to be read back from the document that is currently showing.
     \\if (cssHash !== undefined && nextCss !== cssHash) {
@@ -3598,7 +3683,7 @@ const hot_reload_client =
     \\refresh();
     \\}
     \\}
-    \\} catch (err) {}
+    \\} catch (err) { markServer(false); }
     \\setTimeout(check, 300);
     \\}
     \\check();
@@ -3730,7 +3815,7 @@ const debug_bar_client =
     \\  '.nd-log{grid-column:1/-1;display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--nd-rowline);font-size:12px;align-items:flex-start}' +
     \\  '.nd-log-time{flex:0 0 84px;color:var(--nd-faint);font-family:ui-monospace,Menlo,monospace;font-size:11px;white-space:nowrap}' +
     \\  '.nd-log-text{flex:1;white-space:pre-wrap;word-break:break-word}' +
-    \\  '.nd-log.nd-warn .nd-log-text{color:var(--nd-warn)}.nd-log.nd-bad .nd-log-text{color:var(--nd-bad)}' +
+    \\  '.nd-log.nd-warn .nd-log-text{color:var(--nd-warn)}.nd-log.nd-bad .nd-log-text{color:var(--nd-bad)}.nd-log.nd-info .nd-log-text{color:var(--nd-info)}' +
     \\  '.nd-tab:focus-visible{outline:1px solid #34d399;outline-offset:-2px;border-radius:4px}' +
     \\  '#nd-reset:focus-visible,#nd-theme:focus-visible,#nd-close:focus-visible{outline:1px solid #34d399;outline-offset:0}' +
     \\  '.nd-files{grid-column:1/-1;margin:2px 0 4px}' +
@@ -4187,7 +4272,7 @@ const debug_bar_client =
     \\  if (!state.logs.length) frag.appendChild(note('No warnings or errors captured in this tab.'));
     \\  for (let index = state.logs.length - 1; index >= 0; index -= 1) {
     \\    const entry = state.logs[index] || {};
-    \\    const line = el('div', 'nd-log nd-' + (entry.level === 'warn' ? 'warn' : 'bad'));
+    \\    const line = el('div', 'nd-log nd-' + (entry.level === 'warn' ? 'warn' : entry.level === 'info' ? 'info' : 'bad'));
     \\    line.appendChild(el('span', 'nd-log-time', timeOf(entry.at)));
     \\    line.appendChild(el('span', 'nd-log-text', entry.text || ''));
     \\    frag.appendChild(line);
@@ -4316,6 +4401,18 @@ const debug_bar_client =
     \\    if (state.open && state.tab === 'logs') renderBody();
     \\  } catch (e) {}
     \\};
+    \\// The hot-reload poll reports server and database transitions here so
+    \\// the Log tab (and, for the database, the Database tab) tracks reality
+    \\// instead of the state at page load.
+    \\window.addEventListener('norsa:server', (event) => {
+    \\  const detail = (event && event.detail) || {};
+    \\  pushLog(detail.up ? 'info' : 'warn', detail.text || 'Dev server state changed.');
+    \\});
+    \\window.addEventListener('norsa:db', (event) => {
+    \\  const ok = !!(event && event.detail && event.detail.ok);
+    \\  pushLog(ok ? 'info' : 'warn', ok ? 'Database connection restored.' : 'Database connection lost — the dev server probe is failing.');
+    \\  if (state.open && state.tab === 'database') renderBody();
+    \\});
     \\window.addEventListener('error', (event) => {
     \\  pushLog('error', (event && event.message) || 'Uncaught error');
     \\});
@@ -4329,7 +4426,12 @@ const debug_bar_client =
     \\    const original = console[level];
     \\    if (typeof original !== 'function') continue;
     \\    console[level] = function () {
-    \\      try { pushLog(level, Array.from(arguments).map((part) => part && part.message ? part.message : String(part)).join(' ')); } catch (e) {}
+    \\      try {
+    \\        const text = Array.from(arguments).map((part) => part && part.message ? part.message : String(part)).join(' ');
+    \\        // `[Norsa]` lines are the hot-reload client's own announcements;
+    \\        // they reach this log structured, via `norsa:server`/`norsa:db`.
+    \\        if (text.indexOf('[Norsa]') !== 0) pushLog(level, text);
+    \\      } catch (e) {}
     \\      return original.apply(console, arguments);
     \\    };
     \\  }
@@ -4507,25 +4609,37 @@ fn debugInfoAlloc(
 /// while the tab was away is fetched on the first poll instead of surviving
 /// until the next css edit.
 fn withHotReloadClientAlloc(io: std.Io, allocator: std.mem.Allocator, document: []const u8, page_hash: u64, css_hash: ?u64, debug_info: []const u8) ![]u8 {
-    // The stored notice was made once at startup; the file size is re-read
-    // here so a save that grew the database shows up on the next page load.
-    const fresh_notice = if (db_notice.len > 0 and db_notice_path.len > 0) blk: {
-        const size = sqliteFileSize(io, db_notice_path) orelse break :blk db_notice;
-        const marker = ",\"size\":";
-        if (std.mem.indexOf(u8, db_notice, marker)) |at| {
-            var out: std.ArrayList(u8) = .empty;
-            errdefer out.deinit(allocator);
-            try out.appendSlice(allocator, db_notice[0..at]);
-            var num_buf: [24]u8 = undefined;
-            const num = std.fmt.bufPrint(&num_buf, "{d}", .{size}) catch unreachable;
-            try out.appendSlice(allocator, ",\"size\":");
-            try out.appendSlice(allocator, num);
-            try out.append(allocator, '}');
-            break :blk try out.toOwnedSlice(allocator);
+    // The notice is re-probed for every document rather than served from the
+    // startup copy: a database that stops (or starts) after `ns dev` must
+    // show its real state on the next load, and the corner card keys off it.
+    // Without stored settings — the tests hand-set the notice — the stored
+    // string stands, with the SQLite file size re-read as before so a save
+    // that grew the database shows up on the next page load.
+    var fresh_notice: []const u8 = db_notice;
+    var fresh_owned = false;
+    if (db_notice_settings) |settings| {
+        if (dbNoticeAlloc(io, allocator, settings)) |fresh| {
+            fresh_notice = fresh;
+            fresh_owned = true;
+        } else |_| {}
+    } else if (db_notice.len > 0 and db_notice_path.len > 0) {
+        if (sqliteFileSize(io, db_notice_path)) |size| {
+            const marker = ",\"size\":";
+            if (std.mem.indexOf(u8, db_notice, marker)) |at| {
+                var out: std.ArrayList(u8) = .empty;
+                errdefer out.deinit(allocator);
+                try out.appendSlice(allocator, db_notice[0..at]);
+                var num_buf: [24]u8 = undefined;
+                const num = std.fmt.bufPrint(&num_buf, "{d}", .{size}) catch unreachable;
+                try out.appendSlice(allocator, ",\"size\":");
+                try out.appendSlice(allocator, num);
+                try out.append(allocator, '}');
+                fresh_notice = try out.toOwnedSlice(allocator);
+                fresh_owned = true;
+            }
         }
-        break :blk db_notice;
-    } else db_notice;
-    defer if (!std.mem.eql(u8, fresh_notice, db_notice)) allocator.free(fresh_notice);
+    }
+    defer if (fresh_owned) allocator.free(fresh_notice);
     const notice = if (fresh_notice.len > 0)
         try std.fmt.allocPrint(allocator, "<script>window.__norsaDb = {s};</script>", .{fresh_notice})
     else
