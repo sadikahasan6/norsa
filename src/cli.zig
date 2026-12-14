@@ -4064,9 +4064,9 @@ const debug_bar_client =
     \\  frag.appendChild(section('Connection'));
     \\  if (database) {
     \\    frag.appendChild(statusRow(database.ok ? 'Connected' : 'Error', database.ok ? 'ok' : 'bad', database.ok ? 'ok' : 'bad'));
-    \\    if (database.ok) frag.appendChild(note(String(database.info || 'Database connected.')));
+    \\    if (database.ok) frag.appendChild(row('Database', String(database.info || 'Database connected.'), null, true));
     \\    else frag.appendChild(note(String(database.error || 'Connection failed.')));
-    \\    if (database.size != null && database.size !== undefined) frag.appendChild(row('Size', fmtBytes(database.size)));
+    \\    if (database.size != null && database.size !== undefined) frag.appendChild(row('File size', fmtBytes(database.size)));
     \\  } else {
     \\    frag.appendChild(statusRow('Not configured', 'info', 'bad'));
     \\    frag.appendChild(note('Add DB_* settings to .env to enable query(sql, params).'));
@@ -4582,8 +4582,10 @@ test "the database size in the notice is re-read from the live file" {
     defer allocator.free(page);
     try std.testing.expect(std.mem.indexOf(u8, page, "\"size\":5") != null);
 
-    // The toolbar renders the size row from the same field.
-    try std.testing.expect(std.mem.indexOf(u8, page, "row('Size', fmtBytes(database.size))") != null);
+    // The toolbar renders the size row from the same field, under a
+    // Database row naming the file / server.
+    try std.testing.expect(std.mem.indexOf(u8, page, "row('Database', String(database.info") != null);
+    try std.testing.expect(std.mem.indexOf(u8, page, "row('File size', fmtBytes(database.size))") != null);
 }
 
 test "the database notice is injected only when the project configures one" {
