@@ -39,7 +39,7 @@ ns build --binary
 
 ### Build a static site
 
-On a terminal the build asks for the base path the site will be served from, because hosts such as Codeberg Pages put a repository under `/repo-name`. Answer with that path, or pass it as `--base`; press enter for `/` when the site lives at the domain root.
+On a terminal the build asks for the base path the site will be served from, because hosts such as GitHub Pages put a repository under `/repo-name`. Answer with that path, or pass it as `--base`; press enter for `/` when the site lives at the domain root.
 
 ```
 ns build --static --base /norsa

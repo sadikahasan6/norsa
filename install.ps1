@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $AppName = "ns"
 $InstallDir = "$env:USERPROFILE\.norsa\bin"
-$BaseUrl = "https://sadikahasan6.codeberg.page/norsa/dist"
+$BaseUrl = "https://sadikahasan6.github.io/norsa/dist"
 
 # Architecture
 if (-not [Environment]::Is64BitOperatingSystem) {
