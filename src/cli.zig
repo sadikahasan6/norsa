@@ -2989,6 +2989,26 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     }
 
     if (router.isReloadRequest(request.head.target)) {
+        // Cheap path: when this path was rendered before, its dependency
+        // files' identity answers the poll without rendering again — the
+        // client compares it against the identity embedded in the document
+        // head, so a change still triggers the same refresh (through a
+        // document load, which re-records dependencies). Unknown paths
+        // (error pages) fall through to the full fingerprint below.
+        if (currentDepIdentity(io, pollPathname(request.head.target))) |dep_ids| {
+            const hash_text = if (db_notice_settings != null)
+                try std.fmt.allocPrint(allocator, "{x}:{x}:{d}", .{ dep_ids.page, dep_ids.css, @intFromBool(dbStatusOk(io, allocator)) })
+            else
+                try std.fmt.allocPrint(allocator, "{x}:{x}", .{ dep_ids.page, dep_ids.css });
+            defer allocator.free(hash_text);
+            try request.respond(hash_text, .{
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+            return;
+        }
         // Render the polled page as the tab did: a protected (`+folder`) page
         // only exists for its session, so the cookie has to come along or the
         // poll would fingerprint the 401 view and never see the page change.
@@ -3171,9 +3191,16 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
             return;
         }
         const body = resolved_page.body.?;
-        // The same hash `fingerprint` reports for this path, so the tag in the
-        // head and the endpoint agree about what is being displayed.
-        const css_hash: ?u64 = styles.currentHash(io, allocator) catch null;
+        // Record this render's dependency files for the cheap poll path
+        // (see dep_map above); the identity doubles as the page hash in
+        // the head tag, so the tag and the endpoint agree about what is
+        // being displayed without either side rendering. Renders without a
+        // page file (error pages) keep the render hash.
+        const dep_ids: ?DepIds = if (resolved_page.page_path) |pp|
+            storeDeps(io, pollPathname(target), pp, resolved_page.layouts, resolved_page.components) catch null
+        else
+            null;
+        const css_hash: ?u64 = if (dep_ids) |ids| ids.css else styles.currentHash(io, allocator) catch null;
         const routes = collectRoutesAlloc(io, allocator) catch &.{};
         defer freeRoutesAlloc(allocator, routes);
         const debug_info = try debugInfoAlloc(
@@ -3191,7 +3218,7 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
             false,
         );
         defer allocator.free(debug_info);
-        const response_body = try withHotReloadClientAlloc(io, allocator, body, router.pageHash(body), css_hash, debug_info);
+        const response_body = try withHotReloadClientAlloc(io, allocator, body, if (dep_ids) |ids| ids.page else router.pageHash(body), css_hash, debug_info);
         defer allocator.free(response_body);
         // Issue the CSRF double-submit cookie so the browser has a token to
         // echo back on POSTs (auth, query, form actions).
@@ -3308,6 +3335,109 @@ fn respondRenderFailure(io: std.Io, request: *std.http.Server.Request, err: anye
 var db_notice: []const u8 = "";
 var db_notice_path: []const u8 = "";
 var db_notice_settings: ?DbSettings = null;
+
+// ── hot-reload poll dependencies ──────────────────────────────────────────
+// The reload poll used to re-render the page (full resolve) every 300 ms to
+// learn whether anything changed — by far the dev server's main idle cost.
+// Instead, each document render records the files it depended on (page,
+// layout chain, expanded components, src/index.html, and the SQLite file
+// when configured: database writes then still refresh the tab, Postgres
+// ones do not). The poll answers from a stat-only identity over those files
+// plus the stylesheet hash; when the identity moves, the client reloads the
+// document as before, which re-records the dependencies. Paths never
+// rendered through the document path (error pages) keep the old
+// render-hash fingerprint.
+const DepSet = struct {
+    files: [][]u8,
+};
+
+var dep_mutex: std.Io.Mutex = .init;
+var dep_map: std.StringHashMapUnmanaged(DepSet) = .empty;
+const dep_allocator = std.heap.page_allocator;
+
+fn pollPathname(target: []const u8) []const u8 {
+    return std.mem.sliceTo(target, '?');
+}
+
+fn depFoldOne(io: std.Io, path: []const u8) u64 {
+    var hasher = std.hash.Wyhash.init(0);
+    const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch {
+        hasher.update("missing:");
+        hasher.update(path);
+        return hasher.final();
+    };
+    hasher.update("present:");
+    hasher.update(path);
+    hasher.update(std.mem.asBytes(&stat.size));
+    hasher.update(std.mem.asBytes(&stat.mtime.nanoseconds));
+    return hasher.final();
+}
+
+fn depIdentity(io: std.Io, files: []const []const u8) u64 {
+    var folded: u64 = 0;
+    for (files) |path| folded ^= depFoldOne(io, path);
+    return folded;
+}
+
+/// The two identities the poll reports: the page's (dependency files) and
+/// the stylesheet's (the same files plus `src/layout.css` — a css-only edit
+/// moves only the second, so the client swaps the link instead of
+/// reloading, exactly as the render-hash protocol did).
+const DepIds = struct {
+    page: u64,
+    css: u64,
+};
+
+fn depIdsOf(io: std.Io, files: []const []const u8) DepIds {
+    const page = depIdentity(io, files);
+    return .{ .page = page, .css = page ^ depFoldOne(io, "src/layout.css") };
+}
+
+/// Replaces the dependency set for `pathname` and returns the files'
+/// current identities (also embedded in the document head, so the poll
+/// and the tab agree without rendering).
+fn storeDeps(io: std.Io, pathname: []const u8, page_path: []const u8, layouts: []const []u8, components: []const template.ComponentUse) !DepIds {
+    var files: std.ArrayList([]u8) = .empty;
+    errdefer {
+        for (files.items) |f| dep_allocator.free(f);
+        files.deinit(dep_allocator);
+    }
+    try files.append(dep_allocator, try dep_allocator.dupe(u8, page_path));
+    for (layouts) |layout| try files.append(dep_allocator, try dep_allocator.dupe(u8, layout));
+    for (components) |component| try files.append(dep_allocator, try dep_allocator.dupe(u8, component.path));
+    try files.append(dep_allocator, try dep_allocator.dupe(u8, "src/index.html"));
+    if (db_notice_settings) |settings| {
+        if (settings.engine == .sqlite) try files.append(dep_allocator, try dep_allocator.dupe(u8, settings.database));
+    }
+    const ids = depIdsOf(io, files.items);
+    const owned = try files.toOwnedSlice(dep_allocator);
+
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    const key = dep_allocator.dupe(u8, pathname) catch {
+        for (owned) |f| dep_allocator.free(f);
+        dep_allocator.free(owned);
+        return error.OutOfMemory;
+    };
+    errdefer dep_allocator.free(key);
+    const gop = try dep_map.getOrPut(dep_allocator, key);
+    if (gop.found_existing) {
+        dep_allocator.free(key);
+        for (gop.value_ptr.files) |f| dep_allocator.free(f);
+        dep_allocator.free(gop.value_ptr.files);
+    }
+    gop.value_ptr.* = .{ .files = owned };
+    return ids;
+}
+
+/// The current identities of `pathname`'s recorded dependencies, or null
+/// when no render has recorded any (error pages, first-ever poll).
+fn currentDepIdentity(io: std.Io, pathname: []const u8) ?DepIds {
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    const deps = dep_map.get(pathname) orelse return null;
+    return depIdsOf(io, deps.files);
+}
 
 const hot_reload_client =
     \\<script data-norsa-runtime="reload">
@@ -4737,6 +4867,35 @@ test "database notices are escaped json" {
     const sized_failed = try dbNoticeJsonAlloc(allocator, false, "db/azmayn.db", 0);
     defer allocator.free(sized_failed);
     try std.testing.expect(std.mem.indexOf(u8, sized_failed, ",\"size\":0}") != null);
+}
+
+test "dependency identity tracks file size, content edits and disappearance" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/dep.txt", .{tmp.sub_path});
+    defer allocator.free(path);
+
+    try tmp.dir.writeFile(io, .{ .sub_path = "dep.txt", .data = "hello" });
+    const files = [_][]const u8{path};
+    const first = depIdentity(io, &files);
+    try std.testing.expectEqual(first, depIdentity(io, &files));
+
+    // A size-changing edit always moves the identity.
+    try tmp.dir.writeFile(io, .{ .sub_path = "dep.txt", .data = "hello, longer" });
+    try std.testing.expect(first != depIdentity(io, &files));
+
+    // A missing file folds to its marker, distinct from both states.
+    const present = depIdentity(io, &files);
+    try tmp.dir.deleteFile(io, "dep.txt");
+    const missing = depIdentity(io, &files);
+    try std.testing.expect(present != missing);
+    try std.testing.expectEqual(missing, depIdentity(io, &files));
+
+    // Restoring the file (size + a fresh mtime) moves it again.
+    try tmp.dir.writeFile(io, .{ .sub_path = "dep.txt", .data = "hello, longer" });
+    try std.testing.expect(missing != depIdentity(io, &files));
 }
 
 test "the database size in the notice is re-read from the live file" {
