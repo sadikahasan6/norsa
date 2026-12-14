@@ -314,6 +314,8 @@ pub const runtime_js =
     \\// is what a layout script re-evaluating after client-side navigation
     \\// needs — the newest callback belongs to the live scope, the old one
     \\// would mutate a dead one. A full document unload closes every socket.
+    \\// `send()` before the socket opens is queued (bounded) and flushed on
+    \\// open, so dialling and sending in the same breath still delivers.
     \\const __n_ws_sockets = {};
     \\const __n_ws = (path, onMessage, onStatus) => {
     \\let url;
@@ -322,14 +324,20 @@ pub const runtime_js =
     \\const key = url.href;
     \\let entry = __n_ws_sockets[key];
     \\if (!entry) {
-    \\entry = { socket: null, retry: 0, closed: false, onMessage: null, onStatus: null };
+    \\entry = { socket: null, retry: 0, closed: false, onMessage: null, onStatus: null, queue: [] };
     \\__n_ws_sockets[key] = entry;
     \\const connect = () => {
     \\if (entry.closed) return;
     \\let socket;
     \\try { socket = new WebSocket(key); } catch (err) { return; }
     \\entry.socket = socket;
-    \\socket.onopen = () => { entry.retry = 0; if (entry.onStatus) entry.onStatus("open"); };
+    \\socket.onopen = () => {
+    \\entry.retry = 0;
+    \\if (entry.onStatus) entry.onStatus("open");
+    \\const pending = entry.queue;
+    \\entry.queue = [];
+    \\for (const payload of pending) { try { socket.send(payload); } catch (err) {} }
+    \\};
     \\socket.onmessage = (event) => {
     \\let data = event.data;
     \\try { data = JSON.parse(event.data); } catch (err) {}
@@ -353,8 +361,13 @@ pub const runtime_js =
     \\if (entry.socket && entry.socket.readyState === 1 && entry.onStatus) entry.onStatus("open");
     \\return {
     \\send: (data) => {
-    \\if (entry.closed || !entry.socket || entry.socket.readyState !== 1) return;
-    \\entry.socket.send(typeof data === "string" ? data : JSON.stringify(data));
+    \\if (entry.closed) return;
+    \\const payload = typeof data === "string" ? data : JSON.stringify(data);
+    \\if (entry.socket && entry.socket.readyState === 1) entry.socket.send(payload);
+    \\else {
+    \\if (entry.queue.length > 100) entry.queue.shift();
+    \\entry.queue.push(payload);
+    \\}
     \\},
     \\close: () => {
     \\entry.closed = true;
