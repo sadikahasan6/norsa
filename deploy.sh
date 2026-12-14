@@ -90,11 +90,12 @@ else
     echo "  ✓ Committed site/deploy/"
     git push origin "$BRANCH"
     echo "  ✓ Pushed to origin/$BRANCH"
-    # Mirror the same pages branch to GitHub Pages (canonical since the
-    # GitHub move); Codeberg Pages stays live as an archive. Pushed by URL
-    # so the shared worktree config needs no extra remote.
-    git push https://github.com/sadikahasan6/norsa.git "$BRANCH"
-    echo "  ✓ Pushed to github/$BRANCH"
+    # Mirror the same pages branch to Codeberg Pages (archive since the
+    # GitHub move). Pushed by URL: worktrees share this repo's remote
+    # config, so a named remote here could silently retarget to GitHub
+    # (origin) and skip Codeberg entirely.
+    git push git@codeberg.org:sadikahasan6/Norsa.git "$BRANCH"
+    echo "  ✓ Pushed to codeberg/$BRANCH"
 fi
 
 echo ""
