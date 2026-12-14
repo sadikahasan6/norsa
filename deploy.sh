@@ -91,11 +91,9 @@ else
     git push origin "$BRANCH"
     echo "  ✓ Pushed to origin/$BRANCH"
     # Mirror the same pages branch to GitHub Pages (canonical since the
-    # GitHub move); Codeberg Pages stays live as an archive.
-    if ! git remote get-url github >/dev/null 2>&1; then
-        git remote add github https://github.com/sadikahasan6/norsa.git
-    fi
-    git push github "$BRANCH"
+    # GitHub move); Codeberg Pages stays live as an archive. Pushed by URL
+    # so the shared worktree config needs no extra remote.
+    git push https://github.com/sadikahasan6/norsa.git "$BRANCH"
     echo "  ✓ Pushed to github/$BRANCH"
 fi
 
