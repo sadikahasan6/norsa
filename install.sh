@@ -45,8 +45,43 @@ mkdir -p "$INSTALL_DIR"
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+verify_checksum() {
+  # $1 = downloaded file, $2 = archive basename. Fails closed: any missing
+  # piece (checksums file, hash tool, mismatch) aborts the install.
+  sums_file="$TMP_DIR/checksums.txt"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$BASE_URL/checksums.txt" -o "$sums_file"
+  elif command -v fetch >/dev/null 2>&1; then
+    fetch -o "$sums_file" "$BASE_URL/checksums.txt"
+  else
+    echo "error: cannot verify download (need curl or fetch)" >&2
+    exit 1
+  fi
+  expected=$(awk -v n="$2" '$2 == n {print $1; exit}' "$sums_file")
+  if [ -z "$expected" ]; then
+    echo "error: no checksum published for $2; refusing to install" >&2
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual=$(sha256sum "$1" | awk '{print $1}')
+  elif command -v shasum >/dev/null 2>&1; then
+    actual=$(shasum -a 256 "$1" | awk '{print $1}')
+  elif command -v openssl >/dev/null 2>&1; then
+    actual=$(openssl dgst -sha256 "$1" | awk '{print $NF}')
+  else
+    echo "error: no sha256 tool (sha256sum, shasum, or openssl) to verify download" >&2
+    exit 1
+  fi
+  if [ "$actual" != "$expected" ]; then
+    echo "error: checksum mismatch for $2 (expected $expected, got $actual); refusing to install" >&2
+    exit 1
+  fi
+  echo "Checksum verified."
+}
+
 echo "Downloading Norsa ($OS-$ARCH)..."
 download "$TMP_DIR/$TARGET.tar.gz"
+verify_checksum "$TMP_DIR/$TARGET.tar.gz" "$TARGET.tar.gz"
 tar -xzf "$TMP_DIR/$TARGET.tar.gz" -C "$INSTALL_DIR"
 chmod +x "$INSTALL_DIR/$APP_NAME"
 

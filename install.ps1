@@ -46,6 +46,28 @@ if (-not $Archive) {
     exit 1
 }
 
+# Verify the download against the published checksums.txt (fail closed).
+$ArchiveName = Split-Path $Archive -Leaf
+$Sums = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/checksums.txt").Content
+if ($Sums -is [byte[]]) { $Sums = [System.Text.Encoding]::UTF8.GetString($Sums) }
+$Expected = $null
+foreach ($line in ($Sums -split "`n")) {
+    if ($line -match '^\s*([0-9a-fA-F]{64})\s+(\S+)\s*$' -and $Matches[2] -eq $ArchiveName) {
+        $Expected = $Matches[1].ToLower()
+        break
+    }
+}
+if (-not $Expected) {
+    Write-Error "No checksum published for $ArchiveName; refusing to install."
+    exit 1
+}
+$Actual = (Get-FileHash -Path $TmpZip -Algorithm SHA256).Hash.ToLower()
+if ($Actual -ne $Expected) {
+    Write-Error "Checksum mismatch for $ArchiveName (expected $Expected, got $Actual); refusing to install."
+    exit 1
+}
+Write-Host "Checksum verified."
+
 # Extract
 Expand-Archive -Path $TmpZip -DestinationPath $InstallDir -Force
 Remove-Item $TmpZip -Force
