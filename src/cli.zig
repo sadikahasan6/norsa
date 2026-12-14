@@ -3366,6 +3366,20 @@ fn depFoldOne(io: std.Io, path: []const u8) u64 {
         hasher.update(path);
         return hasher.final();
     };
+    // The SQLite file is rewritten by the app's own writes on ordinary page
+    // loads (schema guards in layout scripts, query() writes), so its mtime
+    // AND its header change counter move after every reload — folding
+    // either would make the poll see a change forever and refresh in a
+    // loop. Size alone is stable across same-content rewrites and still
+    // moves on most external writes (new pages allocated).
+    if (db_notice_settings) |settings| {
+        if (settings.engine == .sqlite and std.mem.eql(u8, path, settings.database)) {
+            hasher.update("db:");
+            hasher.update(path);
+            hasher.update(std.mem.asBytes(&stat.size));
+            return hasher.final();
+        }
+    }
     hasher.update("present:");
     hasher.update(path);
     hasher.update(std.mem.asBytes(&stat.size));
