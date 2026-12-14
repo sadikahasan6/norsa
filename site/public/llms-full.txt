@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.0.9. Site: https://sadikahasan6.codeberg.page/norsa
+Version 0.1.0. Site: https://sadikahasan6.codeberg.page/norsa
 
 
 ---
