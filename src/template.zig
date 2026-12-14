@@ -539,17 +539,28 @@ fn failsWith(allocator: std.mem.Allocator, want: anyerror, source: []const u8) b
 
 /// Looks for `want` in the component and section templates under src/, which
 /// a page failure can also come from. Only runs once a render has failed.
+/// The candidate list comes from the component index (snapshot under lock);
+/// the `.nsn` suffix filter stays case-sensitive, as the walk did.
 fn scanComponentsForFailure(io: std.Io, allocator: std.mem.Allocator, want: anyerror) bool {
-    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch return false;
-    defer src_dir.close(io);
-    var walker = src_dir.walk(allocator) catch return false;
-    defer walker.deinit();
-    while (walker.next(io) catch return false) |entry| {
-        if (entry.kind != .file) continue;
-        if (std.mem.startsWith(u8, entry.path, "pages/")) continue;
-        if (!std.mem.endsWith(u8, entry.basename, ".nsn")) continue;
-        const path = std.fmt.allocPrint(allocator, "src/{s}", .{entry.path}) catch continue;
-        defer allocator.free(path);
+    ensureComponentIndex(io);
+    var paths: std.ArrayList([]u8) = .empty;
+    defer {
+        for (paths.items) |p| allocator.free(p);
+        paths.deinit(allocator);
+    }
+    {
+        component_index_mutex.lockUncancelable(io);
+        defer component_index_mutex.unlock(io);
+        for (component_index.all.items) |rel| {
+            if (!std.mem.endsWith(u8, std.fs.path.basename(rel), ".nsn")) continue;
+            const path = std.fmt.allocPrint(allocator, "src/{s}", .{rel}) catch continue;
+            paths.append(allocator, path) catch {
+                allocator.free(path);
+                continue;
+            };
+        }
+    }
+    for (paths.items) |path| {
         const source = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1024 * 1024)) catch continue;
         defer allocator.free(source);
         if (failsWith(allocator, want, source)) {
@@ -965,6 +976,165 @@ fn skipRawText(source: []const u8, from: usize, name: []const u8) ?usize {
 /// which one it means: guessing would make a page depend on directory walk
 /// order, so `error.DuplicateComponent` is reported with both candidates in the
 /// hint, and `nsnsrc` on the tag picks one.
+/// Candidates for one component name under `src/`: lowercased basename to
+/// src-relative paths in walk order, plus every candidate path for scans.
+/// Strings are owned by `allocator`; bucket slices borrow the `all` copies.
+const ComponentIndex = struct {
+    allocator: std.mem.Allocator,
+    byName: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    all: std.ArrayList([]const u8) = .empty,
+
+    fn deinit(self: *ComponentIndex) void {
+        for (self.all.items) |path| self.allocator.free(path);
+        self.all.deinit(self.allocator);
+        var it = self.byName.iterator();
+        while (it.next()) |entry| {
+            self.allocator.free(entry.key_ptr.*);
+            entry.value_ptr.deinit(self.allocator);
+        }
+        self.byName.deinit(self.allocator);
+    }
+};
+
+/// The first candidate for a name, the second (named in duplicate reports),
+/// and a count of the rest so the hint stays short on a large project.
+const ComponentMatch = struct {
+    chosen: ?[]const u8 = null,
+    other: ?[]const u8 = null,
+    extra: usize = 0,
+};
+
+fn lowerDuplicated(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    const out = try allocator.dupe(u8, text);
+    for (out) |*c| c.* = std.ascii.toLower(c.*);
+    return out;
+}
+
+fn lowerEndsWithNsn(basename: []const u8) bool {
+    if (basename.len < 4) return false;
+    return std.ascii.eqlIgnoreCase(basename[basename.len - 4 ..], ".nsn");
+}
+
+/// One walk of `root` collecting every non-`pages/` `.nsn` file by lowercased
+/// basename. A missing root yields an empty index, like a missing component.
+fn buildComponentIndex(io: std.Io, allocator: std.mem.Allocator, root: []const u8) !ComponentIndex {
+    var index = ComponentIndex{ .allocator = allocator };
+    errdefer index.deinit();
+
+    var root_dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return index,
+        else => return err,
+    };
+    defer root_dir.close(io);
+
+    var walker = try root_dir.walk(allocator);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or std.mem.startsWith(u8, entry.path, "pages/")) continue;
+        if (!lowerEndsWithNsn(entry.basename)) continue;
+        const stored = try allocator.dupe(u8, entry.path);
+        index.all.append(allocator, stored) catch {
+            allocator.free(stored);
+            return error.OutOfMemory;
+        };
+        const key = try lowerDuplicated(allocator, entry.basename);
+        const gop = try index.byName.getOrPut(allocator, key);
+        if (gop.found_existing) {
+            allocator.free(key);
+        } else {
+            gop.value_ptr.* = .empty;
+        }
+        try gop.value_ptr.append(allocator, stored);
+    }
+    return index;
+}
+
+fn indexMatch(index: *const ComponentIndex, lowerFilename: []const u8, location: ?[]const u8) ComponentMatch {
+    var match: ComponentMatch = .{};
+    const bucket = index.byName.get(lowerFilename) orelse return match;
+    for (bucket.items) |rel| {
+        if (location) |wanted| {
+            if (!pathMatchesLocation(rel, wanted)) continue;
+        }
+        if (match.chosen == null) {
+            match.chosen = rel;
+        } else if (match.other == null) {
+            match.other = rel;
+        } else {
+            match.extra += 1;
+        }
+    }
+    return match;
+}
+
+// The live index and its freshness state, process-wide like the stylesheet
+// cache: renders on every server thread share one walk of `src/` instead of
+// re-walking per component instance. Freshness is a directory-mtime
+// fingerprint: adding, removing or renaming a component bumps its parent
+// directory, while content edits never change name→path (contents are read
+// fresh per instance regardless). Rechecked at most every 100 ms — inside
+// the hot-reload poll's own 300 ms cycle — and always rebuilt when the
+// fingerprint moves (or the working directory does, which it folds in).
+var component_index_mutex: std.Io.Mutex = .init;
+var component_index: ComponentIndex = .{ .allocator = std.heap.page_allocator };
+var component_index_ready = false;
+var component_index_fingerprint: u64 = 0;
+var component_index_checked_ms: i64 = 0;
+const component_index_check_ttl_ms: i64 = 100;
+
+fn componentIndexFingerprint(io: std.Io, allocator: std.mem.Allocator) ?u64 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var folded: u64 = 0;
+    const fold = struct {
+        fn f(acc: *u64, tag: []const u8, path: []const u8, mtime_ns: i128, size: u64) void {
+            var hasher = std.hash.Wyhash.init(0);
+            hasher.update(tag);
+            hasher.update(path);
+            hasher.update(std.mem.asBytes(&mtime_ns));
+            hasher.update(std.mem.asBytes(&size));
+            acc.* ^= hasher.final();
+        }
+    };
+
+    const cwd = std.process.currentPathAlloc(io, arena) catch "";
+    fold.f(&folded, "cwd:", cwd, 0, 0);
+
+    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch return null;
+    defer src_dir.close(io);
+    if (std.Io.Dir.cwd().statFile(io, "src", .{})) |st| {
+        fold.f(&folded, "dir:", "src", st.mtime.nanoseconds, st.size);
+    } else |_| {}
+
+    var walker = src_dir.walk(arena) catch return null;
+    defer walker.deinit();
+    while (walker.next(io) catch return null) |entry| {
+        if (entry.kind != .directory) continue;
+        const full = std.fmt.allocPrint(arena, "src/{s}", .{entry.path}) catch continue;
+        const st = std.Io.Dir.cwd().statFile(io, full, .{}) catch continue;
+        fold.f(&folded, "dir:", full, st.mtime.nanoseconds, st.size);
+    }
+    return folded;
+}
+
+fn ensureComponentIndex(io: std.Io) void {
+    component_index_mutex.lockUncancelable(io);
+    defer component_index_mutex.unlock(io);
+    const now_ms: i64 = @intCast(@divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_ms));
+    if (component_index_ready and now_ms - component_index_checked_ms < component_index_check_ttl_ms) return;
+    component_index_checked_ms = now_ms;
+
+    const fingerprint = componentIndexFingerprint(io, std.heap.page_allocator);
+    if (component_index_ready and fingerprint != null and fingerprint.? == component_index_fingerprint) return;
+
+    component_index.deinit();
+    component_index = buildComponentIndex(io, std.heap.page_allocator, "src") catch .{ .allocator = std.heap.page_allocator };
+    component_index_fingerprint = fingerprint orelse 0;
+    component_index_ready = true;
+}
+
 fn readComponentTemplateAlloc(
     io: std.Io,
     allocator: std.mem.Allocator,
@@ -973,34 +1143,22 @@ fn readComponentTemplateAlloc(
 ) !?ComponentTemplate {
     const filename = try std.fmt.allocPrint(allocator, "{s}.nsn", .{component_name});
     defer allocator.free(filename);
+    for (filename) |*c| c.* = std.ascii.toLower(c.*);
 
-    var src_dir = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch |err| switch (err) {
-        error.FileNotFound => return null,
-        else => return err,
-    };
-    defer src_dir.close(io);
+    ensureComponentIndex(io);
 
-    var walker = try src_dir.walk(allocator);
-    defer walker.deinit();
-
-    // The first candidate, then the second one (only named in the report), then
-    // a count of the rest so the hint stays short on a large project.
+    // Snapshot the match as caller-owned `src/…` paths under the lock; the
+    // index strings themselves stay owned by the index.
     var chosen: ?[]u8 = null;
     var other: ?[]u8 = null;
     var extra: usize = 0;
-    while (try walker.next(io)) |entry| {
-        if (entry.kind != .file or std.mem.startsWith(u8, entry.path, "pages/")) continue;
-        if (!std.ascii.eqlIgnoreCase(entry.basename, filename)) continue;
-        if (location) |wanted| {
-            if (!pathMatchesLocation(entry.path, wanted)) continue;
-        }
-        if (chosen == null) {
-            chosen = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
-        } else if (other == null) {
-            other = try std.fmt.allocPrint(allocator, "src/{s}", .{entry.path});
-        } else {
-            extra += 1;
-        }
+    {
+        component_index_mutex.lockUncancelable(io);
+        defer component_index_mutex.unlock(io);
+        const match = indexMatch(&component_index, filename, location);
+        if (match.chosen) |rel| chosen = try std.fmt.allocPrint(allocator, "src/{s}", .{rel});
+        if (match.other) |rel| other = try std.fmt.allocPrint(allocator, "src/{s}", .{rel});
+        extra = match.extra;
     }
 
     const path = chosen orelse return null;
@@ -2517,4 +2675,51 @@ test "literal default props fold closed overlay conditionals out of the markup" 
     defer allocator.free(opened.javascript);
     defer allocator.free(opened.forwarded_attrs);
     try std.testing.expectEqualStrings("<div><b>body</b></div>", opened.markup);
+}
+
+test "component index resolves case-insensitively, skips pages, and splits duplicates by location" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const write = struct {
+        fn w(dir: std.Io.Dir, io_: std.Io, path: []const u8) !void {
+            if (std.fs.path.dirname(path)) |parent| try dir.createDirPath(io_, parent);
+            try dir.writeFile(io_, .{ .sub_path = path, .data = "<p>x</p>" });
+        }
+    }.w;
+    try write(tmp.dir, io, "src/lib/Button.nsn");
+    try write(tmp.dir, io, "src/lib/icons/IconAB.nsn");
+    try write(tmp.dir, io, "src/pages/Button.nsn");
+    try write(tmp.dir, io, "src/a/Header.nsn");
+    try write(tmp.dir, io, "src/b/Header.nsn");
+    try write(tmp.dir, io, "src/lib/notes.txt");
+
+    const root = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/src", .{tmp.sub_path});
+    defer allocator.free(root);
+    var index = try buildComponentIndex(io, allocator, root);
+    defer index.deinit();
+
+    // The pages/ copy never shadows the component; case folds both ways.
+    const button = indexMatch(&index, "button.nsn", null);
+    try std.testing.expectEqualStrings("lib/Button.nsn", button.chosen orelse return error.TestUnexpectedResult);
+    try std.testing.expect(button.other == null);
+
+    const icon = indexMatch(&index, "iconab.nsn", null);
+    try std.testing.expectEqualStrings("lib/icons/IconAB.nsn", icon.chosen orelse return error.TestUnexpectedResult);
+
+    // Unlocated duplicates report chosen + other; a location picks one.
+    const dup = indexMatch(&index, "header.nsn", null);
+    try std.testing.expect(dup.chosen != null and dup.other != null and dup.extra == 0);
+
+    const locatedB = indexMatch(&index, "header.nsn", "b");
+    try std.testing.expectEqualStrings("b/Header.nsn", locatedB.chosen orelse return error.TestUnexpectedResult);
+    try std.testing.expect(locatedB.other == null);
+
+    const locatedA = indexMatch(&index, "header.nsn", "src/a");
+    try std.testing.expectEqualStrings("a/Header.nsn", locatedA.chosen orelse return error.TestUnexpectedResult);
+
+    const missing = indexMatch(&index, "missing.nsn", null);
+    try std.testing.expect(missing.chosen == null);
 }
