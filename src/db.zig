@@ -745,7 +745,11 @@ fn appendParam(out: *std.ArrayList(u8), gpa: std.mem.Allocator, value: std.json.
             try out.appendSlice(gpa, text);
         },
         .bool => |flag| {
-            const text = if (flag) "true" else "false";
+            // "1"/"0", not "true"/"false": Postgres accepts those for both
+            // boolean and integer columns, while "false" is rejected for
+            // integer parameters (the scaffold's `completed` column is an
+            // integer on Postgres, matching the SQLite shape).
+            const text = if (flag) "1" else "0";
             try appendI32(out, gpa, @intCast(text.len));
             try out.appendSlice(gpa, text);
         },
