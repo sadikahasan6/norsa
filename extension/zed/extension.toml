@@ -1,6 +1,6 @@
 id = "norsa"
 name = "Norsa"
-version = "0.1.0"
+version = "0.1.1"
 schema_version = 1
 authors = ["Sadik Ahsan"]
 description = "Syntax highlighting for Norsa .nsn templates."

@@ -146,6 +146,26 @@ const KEYWORDS = {
       "- Relay only: nothing is stored, so a message sent while you are away is gone. Needs a running server (`ns dev` / `ns serve`); on static hosting it retries quietly.",
     ].join("\n"),
   },
+  onDestroy: {
+    insert: "onDestroy(() => {\n  $0\n})",
+    doc: [
+      "**`onDestroy(fn)`** — teardown for the scope it was registered in (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    let timer = 0;",
+      "    onMount(() => {",
+      "        timer = setInterval(tick, 4000);",
+      "        onDestroy(() => clearInterval(timer));",
+      "    });",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Registered in a **page** script, it runs just before client-side navigation swaps the body away; registered in a **layout** script, it runs only on full unload — layouts persist across navigations while their scripts re-evaluate.",
+      "- Pair it with `onMount` for anything a page starts: intervals, WebSockets, window listeners. Callbacks run once, newest first; a throwing callback is reported and never blocks the rest.",
+      "- Accepts a function, a list, or an object of functions, like `onMount`.",
+    ].join("\n"),
+  },
   flush: {
     insert: "flush()$0",
     doc: [

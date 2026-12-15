@@ -145,8 +145,8 @@
           "name": "support.variable.norsa"
         },
         {
-          "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), ws(path, ...) joins a /_norsa/ws/<room> room, flush() re-renders bindings, onMount(fn).",
-          "match": "(?<![.\\w$])(query|formData|goto|redirect|ws|flush|onMount)(?![\\w$])",
+          "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), ws(path, ...) joins a /_norsa/ws/<room> room, flush() re-renders bindings, onMount(fn), onDestroy(fn).",
+          "match": "(?<![.\\w$])(query|formData|goto|redirect|ws|flush|onMount|onDestroy)(?![\\w$])",
           "name": "support.function.norsa"
         },
         {
