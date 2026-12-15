@@ -8,6 +8,14 @@
   body reader used std's shared `ending` reader and even a zero-byte read
   writes its seek field, which is read-only outside Debug builds. The
   reader now returns an empty body without touching the request reader.
+- Static builds with a `--base` no longer rewrite path strings inside
+  scripts. `rewriteBaseAlloc` now restates only `href=`/`src=`/`action=`
+  attributes and CSS `url()`; `goto()`/`redirect()` add the base at
+  runtime instead (from the runtime asset's own URL). A script that
+  joined or compared paths — the site search's
+  `base + "/search-index.json"`, a `path.indexOf("/docs")` — had its
+  literals rewritten to `/base/…`, producing `/base/base/…` and silent
+  404s on sub-path sites.
 
 ## 0.1.1
 

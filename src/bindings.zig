@@ -344,6 +344,26 @@ pub const runtime_js =
     \\// page stay on screen ("saving…", "signed out") before it leaves. A call
     \\// with a delay is always the browser's: the server only answers a plain
     \\// one-argument call, so a delayed redirect still renders the page first.
+    \\// The static build restates HTML attributes under its `--base`, but it
+    \\// leaves script strings alone (they are code). A root-absolute target
+    \\// handed to goto/redirect is therefore resolved against the base here:
+    \\// the base is this asset's own directory (`/norsa/_norsa.<hash>.js` →
+    \\// `/norsa`), and an inlined or root-hosted runtime gets ''.
+    \\const __n_base = (() => {
+    \\try {
+    \\if (typeof document === 'undefined') return '';
+    \\const script = document.currentScript;
+    \\if (!script || !script.src) return '';
+    \\const path = new URL(script.src).pathname;
+    \\return path.replace(/\/_norsa\.[^/]*\.js$/, '');
+    \\} catch (err) { return ''; }
+    \\})();
+    \\const __n_withBase = (target) => {
+    \\const text = String(target);
+    \\if (!__n_base || text.charAt(0) !== '/' || text.charAt(1) === '/') return text;
+    \\if (text === __n_base || text.indexOf(__n_base + '/') === 0) return text;
+    \\return __n_base + text;
+    \\};
     \\let nav_timer = 0;
     \\const __n_delay = (options) => {
     \\if (typeof options === 'number') return options > 0 ? options : 0;
@@ -354,7 +374,7 @@ pub const runtime_js =
     \\const __n_navigate = (target, replace, options) => {
     \\if (target === null || target === undefined || typeof location === 'undefined') return;
     \\let url;
-    \\try { url = new URL(String(target), location.href); } catch (err) { return; }
+    \\try { url = new URL(__n_withBase(target), location.href); } catch (err) { return; }
     \\const wait = __n_delay(options);
     \\// The newest navigation is the one that happens: a queued delay is
     \\// dropped when another goto/redirect takes over, so a page cannot be sent
@@ -2521,6 +2541,11 @@ test "runtime registers the redirect and goto navigation helpers" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "const __n_goto = (target, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "const __n_redirect = (target, options)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "options.delay") != null);
+    // root-absolute targets are restated under the static build's base at
+    // runtime, since the build no longer rewrites script strings
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__n_withBase") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "new URL(__n_withBase(target), location.href)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "document.currentScript") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "nav_timer = setTimeout(run, wait)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "clearTimeout(nav_timer)") != null);
 }
