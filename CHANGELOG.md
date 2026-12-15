@@ -15,6 +15,18 @@
   `base + "/search-index.json"`, a `path.indexOf("/docs")` — had its
   literals rewritten to `/base/…`, producing `/base/base/…` and silent
   404s on sub-path sites.
+- Fixed bindings writing to detached nodes after client-side navigation:
+  the runtime's element cache was never invalidated when the body swap
+  replaced the document, so layout bindings (and any re-registered marker
+  ids) kept writing into the previous document's tree. `lookup` now
+  re-queries when the cached node is disconnected.
+- Client-side navigation no longer leaves the previous document's
+  bindings registered: each script block now starts by resetting the
+  runtime's registries, so layout state (search query/results, tutorial
+  progress) always comes from the current document's scripts instead of
+  stale closures flushed alongside them.
+  mid-flush are applied in a second pass of the same flush now, so search
+  results and loop items paint on the first pass after navigation too.
 - Hardening from the first load measurements: worker pools now dispatch
   per request (a keep-alive connection no longer parks a worker thread,
   which had starved queued connections for up to 30 s in local load

@@ -85,7 +85,12 @@ pub const runtime_js =
     \\let scope = null;
     \\const lookup = (attr, id) => {
     \\const key = attr + '=' + id;
-    \\if (cache.has(key)) return cache.get(key);
+    \\const cached = cache.get(key);
+    \\// Client-side navigation swaps the whole body, so a cached node can be
+    \\// detached from the previous document while a new element with the
+    \\// same marker id now lives in its place. Re-query instead of writing
+    \\// bindings (and chain displays) into the dead tree.
+    \\if (cached && cached.isConnected) return cached;
     \\const el = document.querySelector('[' + attr + '~="' + id + '"]');
     \\cache.set(key, el);
     \\return el;
@@ -331,6 +336,18 @@ pub const runtime_js =
     \\setScope: (name) => { destroyScope = name; },
     \\mount: drainMounts,
     \\flush: flush,
+    \\// Drops every registration and cached element from the PREVIOUS
+    \\// document. The compiler emits this at the top of each script block:
+    \\// client-side navigation swaps the body and re-evaluates the block,
+    \\// and without the reset the old document's getters (closing over its
+    \\// script state) would keep flushing alongside the new ones — stale
+    \\// values winning for layouts that persist across navigations.
+    \\reset: () => {
+    \\texts = []; attrs = []; chains = []; titles = []; loops = [];
+    \\cache.clear();
+    \\mountQueue.length = 0;
+    \\mountsRun = false;
+    \\},
     \\};
     \\})();
     \\// Navigation helpers available to every Norsa script: `goto` adds a
@@ -2578,6 +2595,10 @@ test "runtime registers the redirect and goto navigation helpers" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__n_withBase") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "new URL(__n_withBase(target), location.href)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "document.currentScript") != null);
+    // after a client-side body swap the cache must not hand back detached
+    // nodes from the previous document
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "cached.isConnected") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "reset: () =>") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "nav_timer = setTimeout(run, wait)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "clearTimeout(nav_timer)") != null);
 }
