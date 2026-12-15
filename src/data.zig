@@ -86,7 +86,7 @@ pub fn parseAlloc(allocator: std.mem.Allocator, source: []const u8) ![]Decl {
     return decls.toOwnedSlice(allocator);
 }
 
-fn validName(name: []const u8) bool {
+pub fn validName(name: []const u8) bool {
     if (name.len == 0) return false;
     if (!std.ascii.isAlphabetic(name[0]) and name[0] != '_') return false;
     for (name[1..]) |c| {
@@ -95,23 +95,33 @@ fn validName(name: []const u8) bool {
     return true;
 }
 
-fn isSelectStatement(sql: []const u8) bool {
+pub fn isSelectStatement(sql: []const u8) bool {
     const text = std.mem.trimStart(u8, sql, " \t\r\n");
     var end: usize = 0;
     while (end < text.len and std.ascii.isAlphabetic(text[end])) end += 1;
     return std.ascii.eqlIgnoreCase(text[0..end], "select");
 }
 
-const Bound = struct {
+pub const Bound = struct {
     sql: []u8,
     params: []std.json.Value,
 };
 
-/// Replaces `$slug` / `$user.username` tokens with numbered protocol
-/// placeholders (`$1`, …) and collects their values in placeholder order.
-/// Tokens inside quoted literals are left alone, as are numeric `$1`-style
-/// placeholders the author wrote directly.
+/// `bindAlloc` for data blocks: the two render-time sources.
 fn bindAlloc(allocator: std.mem.Allocator, sql: []const u8, slug: []const u8, username: []const u8) !Bound {
+    var values: std.StringHashMapUnmanaged(std.json.Value) = .empty;
+    defer values.deinit(allocator);
+    try values.put(allocator, "slug", .{ .string = slug });
+    try values.put(allocator, "user.username", .{ .string = username });
+    return bindWithValues(allocator, sql, &values);
+}
+
+/// Replaces `$token` placeholders (dotted names: `$slug`, `$body.title`,
+/// `$query.status`, …) with numbered protocol placeholders (`$1`, …) and
+/// collects their values in placeholder order from `values`. Tokens inside
+/// quoted literals are left alone, as are numeric `$1`-style placeholders
+/// the author wrote directly. An unknown token is an error, never a pass.
+pub fn bindWithValues(allocator: std.mem.Allocator, sql: []const u8, values: *const std.StringHashMapUnmanaged(std.json.Value)) !Bound {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(allocator);
     var params: std.ArrayList(std.json.Value) = .empty;
@@ -148,12 +158,7 @@ fn bindAlloc(allocator: std.mem.Allocator, sql: []const u8, slug: []const u8, us
             // A trailing dot is punctuation after the token, not part of it.
             while (end > i + 1 and sql[end - 1] == '.') end -= 1;
             const token = sql[i + 1 .. end];
-            const value: []const u8 = if (std.mem.eql(u8, token, "slug"))
-                slug
-            else if (std.mem.eql(u8, token, "user.username"))
-                username
-            else
-                return error.InvalidDataParam;
+            const value = values.get(token) orelse return error.InvalidDataParam;
 
             var index: usize = 0;
             var found = false;
@@ -167,7 +172,7 @@ fn bindAlloc(allocator: std.mem.Allocator, sql: []const u8, slug: []const u8, us
             if (!found) {
                 index = tokens.items.len;
                 try tokens.append(allocator, token);
-                try params.append(allocator, .{ .string = value });
+                try params.append(allocator, value);
             }
             var number_buf: [16]u8 = undefined;
             const number = try std.fmt.bufPrint(&number_buf, "${d}", .{index + 1});

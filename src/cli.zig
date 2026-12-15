@@ -20,6 +20,7 @@ const auth = @import("auth.zig");
 const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
+const api = @import("api.zig");
 const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
@@ -3004,6 +3005,12 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // no transport header is trusted — the same posture as the auth routes.
     if (ws.isWsTarget(request.head.target)) {
         _ = try ws.handleWebSocket(io, request, .{});
+        return;
+    }
+
+    // JSON API routes (`src/api/**`): answered before any page routing.
+    if (api.isApiPath(pollPathname(request.head.target))) {
+        _ = try api.handle(io, allocator, request, db.default_max_request_bytes);
         return;
     }
 

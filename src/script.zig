@@ -22,6 +22,8 @@ const closing_tag = "</norsa:script>";
 /// from the markup exactly like script blocks.
 pub const data_opening_tag = "<norsa:data>";
 pub const data_closing_tag = "</norsa:data>";
+pub const api_opening_tag = "<norsa:api>";
+pub const api_closing_tag = "</norsa:api>";
 
 pub const Extracted = struct {
     /// Template with every `<norsa:script>` block removed.
@@ -97,6 +99,12 @@ pub fn extractAlloc(allocator: std.mem.Allocator, source: []const u8) !Extracted
     allocator.free(body);
     body = stripped;
 
+    // API blocks are endpoint declarations for `src/api/**` files (see
+    // api.zig), never page content: inert in markup, stripped like data.
+    const stripped_api = try stripApiBlocksAlloc(allocator, body);
+    allocator.free(body);
+    body = stripped_api;
+
     return .{
         .source = body,
         .script = try script.toOwnedSlice(allocator),
@@ -113,6 +121,22 @@ pub fn stripDataBlocksAlloc(allocator: std.mem.Allocator, source: []const u8) ![
         const content_start = start + data_opening_tag.len;
         const close_relative = std.mem.indexOf(u8, body[content_start..], data_closing_tag) orelse return error.UnclosedNorsaData;
         const close_end = content_start + close_relative + data_closing_tag.len;
+        const next = try std.fmt.allocPrint(allocator, "{s}{s}", .{ body[0..start], body[close_end..] });
+        allocator.free(body);
+        body = next;
+    }
+    return body;
+}
+
+/// Removes every `<norsa:api>` block from `source`, returning the remainder
+/// as an owned slice.
+pub fn stripApiBlocksAlloc(allocator: std.mem.Allocator, source: []const u8) ![]u8 {
+    var body = try allocator.dupe(u8, source);
+    errdefer allocator.free(body);
+    while (std.mem.indexOf(u8, body, api_opening_tag)) |start| {
+        const content_start = start + api_opening_tag.len;
+        const close_relative = std.mem.indexOf(u8, body[content_start..], api_closing_tag) orelse return error.UnclosedNorsaApi;
+        const close_end = content_start + close_relative + api_closing_tag.len;
         const next = try std.fmt.allocPrint(allocator, "{s}{s}", .{ body[0..start], body[close_end..] });
         allocator.free(body);
         body = next;

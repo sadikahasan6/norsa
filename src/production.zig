@@ -18,6 +18,7 @@ const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
+const api = @import("api.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -1059,6 +1060,14 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
             try respondTooLarge(request);
             return;
         }
+    }
+
+    // JSON API routes (`src/api/**`) are answered from sources at request
+    // time; they never match a built file and are absent from static
+    // builds, like other dynamic routes.
+    if (api.isApiPath(std.mem.sliceTo(request.head.target, '?'))) {
+        _ = try api.handle(context.io, context.allocator, request, context.max_request_bytes);
+        return;
     }
 
     // A POST never matches a built file: form actions and the `query()`

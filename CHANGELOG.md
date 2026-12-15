@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Declarative JSON API routes (planned for 0.2.0): `<norsa:api>` blocks under
+  `src/api/**` declare method + SQL endpoints answered directly as JSON —
+  no page involved. Parameters bind from `$slug`, `$query.*`, `$body.*`,
+  `$user.username`, and `$header.*`; `+` folders require a session (401
+  JSON). 200/201/204 semantics, 405 with `Allow`, JSON errors throughout.
+
 ## 0.1.1
 
 - Scoped `onDestroy(fn)` teardown hooks: registrations from a page script
