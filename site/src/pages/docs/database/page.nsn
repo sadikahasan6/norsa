@@ -105,6 +105,9 @@ ns init auth</code></pre>
         </tbody>
     </table>
 </div>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Send <code class="font-mono text-sm">Accept: application/json</code> with a sign-in or sign-up POST and the endpoint answers JSON instead of redirecting: <code class="font-mono text-sm">401 {"ok":false,"error":"Wrong username or password"}</code> on bad credentials, <code class="font-mono text-sm">200 {"ok":true,"redirect":"/protected"}</code> (with the session cookie set) on success — so a form can show the error inline, with no reload.
+</p>
 <pre class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;#if norsa.signedIn&#125;
   &lt;p&gt;Hello, &#123;norsa.user.name&#125;&lt;/p&gt;
 &#123;/if&#125;</code></pre>

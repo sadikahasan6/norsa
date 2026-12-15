@@ -111,6 +111,8 @@ This creates `/auth` and a protected demo route, then adds the auth tables. Pass
 - POST — /_norsa/auth/signout — redirect
 - GET — /_norsa/auth/me — session JSON
 
+Send `Accept: application/json` with a sign-in or sign-up POST and the endpoint answers JSON instead of redirecting: `401 {"ok":false,"error":"Wrong username or password"}` on bad credentials, `200 {"ok":true,"redirect":"/protected"}` (with the session cookie set) on success — so a form can show the error inline, with no reload.
+
 ```
 {#if norsa.signedIn}
   <p>Hello, {norsa.user.name}</p>

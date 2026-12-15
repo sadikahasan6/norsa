@@ -17,7 +17,10 @@
 //!
 //! Failures come back as a 303 to `/auth?mode=<form>&error=<url-encoded
 //! message>` so the auth page can show the reason on the tab that failed,
-//! without any client-side plumbing.
+//! without any client-side plumbing. With `Accept: application/json` the
+//! signup/signin outcomes answer JSON instead (`{ok,error}` 401/400 or
+//! `{ok,redirect}` 200, session cookie still set), wiring fetch-driven
+//! forms that show errors inline without reloading.
 
 const std = @import("std");
 const db = @import("db.zig");
@@ -622,6 +625,12 @@ pub fn handle(
     }
     const csrf_header: ?[]const u8 = if (csrf_header_len > 0) csrf_header_buf[0..csrf_header_len] else null;
 
+    // JSON mode (fetch-driven forms): credential outcomes answer JSON
+    // instead of redirects, so a page can show "wrong username or password"
+    // inline without reloading. Captured with the other headers, before
+    // the body read invalidates them.
+    const wants_json = acceptsJson(headerValue(request, "accept") orelse "");
+
     // Reject cross-origin POSTs: there is no Origin check anywhere else in
     // this server, so a hostile page could otherwise drive a visitor's
     // session. Same-origin requests (no Origin header, e.g. older clients)
@@ -702,6 +711,23 @@ pub fn handle(
     } else signIn(io, arena, username, password);
 
     const opened = result catch |err| {
+        if (wants_json) {
+            var out: std.ArrayList(u8) = .empty;
+            defer out.deinit(allocator);
+            try out.appendSlice(allocator, "{\"ok\":false,\"error\":");
+            try db.appendJsonString(allocator, &out, errorMessage(err));
+            try out.append(allocator, '}');
+            const json_body = try out.toOwnedSlice(allocator);
+            defer allocator.free(json_body);
+            try request.respond(json_body, .{
+                .status = if (err == error.InvalidCredentials) .unauthorized else .bad_request,
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+            return true;
+        }
         const message = errorMessage(err);
         // The form that failed is named too, so the auth page can open on the
         // tab the visitor was using instead of always showing signup.
@@ -718,6 +744,17 @@ pub fn handle(
     };
 
     const cookie = try setCookieAlloc(allocator, opened.token, secure);
+    if (wants_json) {
+        defer allocator.free(cookie);
+        try request.respond("{\"ok\":true,\"redirect\":\"/protected\"}", .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+                .{ .name = "cache-control", .value = "no-store" },
+                .{ .name = "set-cookie", .value = cookie },
+            },
+        });
+        return true;
+    }
     return redirectTo(request, allocator, "/protected", cookie);
 }
 
@@ -731,6 +768,10 @@ fn errorMessage(err: anyerror) []const u8 {
         error.PictureInvalid => "Profile picture must be an image",
         else => "The database is not reachable",
     };
+}
+
+fn acceptsJson(accept: []const u8) bool {
+    return std.mem.indexOf(u8, accept, "application/json") != null;
 }
 
 fn respondJson(request: *std.http.Server.Request, body: []const u8) !bool {
@@ -1052,4 +1093,11 @@ test "hostFromOrigin strips scheme and path" {
     try std.testing.expectEqualStrings("example.com", hostFromOrigin("https://example.com/path").?);
     try std.testing.expectEqualStrings("localhost:8080", hostFromOrigin("http://localhost:8080/").?);
     try std.testing.expect(hostFromOrigin("not-a-url") == null);
+}
+
+test "acceptsJson detects the json media range" {
+    try std.testing.expect(acceptsJson("application/json"));
+    try std.testing.expect(acceptsJson("text/html, application/json;q=0.9"));
+    try std.testing.expect(!acceptsJson("text/html"));
+    try std.testing.expect(!acceptsJson(""));
 }
