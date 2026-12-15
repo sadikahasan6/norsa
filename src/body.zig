@@ -20,6 +20,16 @@ pub fn readAlloc(
     const declared = request.head.content_length orelse 0;
     if (declared > @as(u64, limit)) return error.BodyTooLarge;
 
+    // No body to read (bodyless request, not chunked): return empty
+    // without touching the request reader. `readerExpectNone` would hand
+    // back std's shared `ending` reader for this case, and even a
+    // zero-byte read from it writes its seek field — that global is
+    // read-only in optimized builds, so the read segfaults (only visible
+    // outside Debug). There is nothing to consume, so skipping is exact.
+    if (declared == 0 and request.head.transfer_encoding != .chunked) {
+        return allocator.alloc(u8, 0);
+    }
+
     var buffer: [4096]u8 = undefined;
     // curl and browsers add `Expect: 100-continue` to a large POST and wait
     // for the interim response before they send the body. Answer it here;

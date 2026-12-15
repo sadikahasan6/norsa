@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- Security fix: a request with no body stopped the server in optimized
+  builds. `POST /_norsa/auth/signin` (or `/signup`, `/signout`) with no
+  body — one unauthenticated `curl` — segfaulted the process, because the
+  body reader used std's shared `ending` reader and even a zero-byte read
+  writes its seek field, which is read-only outside Debug builds. The
+  reader now returns an empty body without touching the request reader.
+
 ## 0.1.1
 
 - Scoped `onDestroy(fn)` teardown hooks: registrations from a page script
