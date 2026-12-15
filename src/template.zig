@@ -1346,51 +1346,6 @@ fn scanLoopTokens(allocator: std.mem.Allocator, chunk: []const u8, stack: *std.A
     }
 }
 
-/// True when any `{...}` binding or control-header expression in `text`
-/// mentions `var_name` as a whole identifier. Loop headers themselves are
-/// skipped (their expressions belong to the loop, which the factory
-/// handles). Brace matching is depth-counted and string-unaware — good
-/// enough for a guard, whose cost of a rare false positive is a rename.
-fn bindingRefsVar(text: []const u8, var_name: []const u8) bool {
-    var i: usize = 0;
-    while (i < text.len) {
-        if (text[i] != '{') {
-            i += 1;
-            continue;
-        }
-        var depth: usize = 0;
-        var j = i;
-        while (j < text.len) {
-            if (text[j] == '{') {
-                depth += 1;
-            } else if (text[j] == '}') {
-                depth -= 1;
-                if (depth == 0) break;
-            }
-            j += 1;
-        }
-        if (j >= text.len) break;
-        const inner = text[i + 1 .. j];
-        const trimmed = std.mem.trim(u8, inner, " \t\r\n");
-        if (!std.mem.startsWith(u8, trimmed, "#each") and !std.mem.startsWith(u8, trimmed, "/each")) {
-            if (containsIdent(inner, var_name)) return true;
-        }
-        i = j + 1;
-    }
-    return false;
-}
-
-fn containsIdent(haystack: []const u8, needle: []const u8) bool {
-    var start: usize = 0;
-    while (std.mem.indexOfPos(u8, haystack, start, needle)) |at| {
-        const before_ok = at == 0 or !isIdentChar(haystack[at - 1]);
-        const after = at + needle.len;
-        const after_ok = after >= haystack.len or !isIdentChar(haystack[after]);
-        if (before_ok and after_ok) return true;
-        start = at + 1;
-    }
-    return false;
-}
 
 /// Expands every component tag in `source`, which came from `file` (empty
 /// when unknown: the caller's context is left alone then). Naming the file on
@@ -1474,27 +1429,6 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             try allocator.dupe(u8, remaining_attrs);
         defer allocator.free(scoped_attrs);
 
-        // A component inside {#each} whose props or children read the loop
-        // variable cannot work today: expansion creates one top-level
-        // instance, while loops clone per item at runtime inside the loop
-        // factory's scope — the clones would render empty (and SSR pre-fill
-        // leaks the first item's values). Fail loudly at the tag instead.
-        if (loop_stack.items.len > 0) {
-            var guard_var: ?[]const u8 = null;
-            for (loop_stack.items) |loop_var| {
-                if (bindingRefsVar(remaining_attrs, loop_var) or bindingRefsVar(children_source, loop_var)) {
-                    guard_var = loop_var;
-                    break;
-                }
-            }
-            if (guard_var) |loop_var| {
-                diagnostic.setFile(file);
-                diagnostic.at(source, open);
-                diagnostic.hintComponentLoopVariable(tag.name, loop_var);
-                return error.ComponentLoopVariable;
-            }
-        }
-
         const template = readComponentTemplateAlloc(io, allocator, tag.name, location) catch |err| {
             // A duplicate name is reported at the tag that is ambiguous.
             diagnostic.setFile(file);
@@ -1546,14 +1480,14 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         defer allocator.free(rendered);
         var forwarded_attrs: ?[]u8 = null;
         if (component.script.len > 0) {
-            const prepared = try prepareComponentAlloc(io, allocator, rendered, component.script, scoped_attrs, own_id);
+            const prepared = try prepareComponentAlloc(io, allocator, rendered, component.script, scoped_attrs, own_id, loop_stack.items.len > 0);
             allocator.free(rendered);
             rendered = prepared.markup;
             forwarded_attrs = prepared.forwarded_attrs;
             // The instance wrapper shifts every line down by one, and prop
             // lines are parsed as props instead of being emitted, so each
             // surviving line is mapped on its own rather than as a range.
-            if (template.path.len > 0) {
+            if (template.path.len > 0 and loop_stack.items.len == 0) {
                 const base = countLines(component_scripts.items);
                 var kept: usize = 0;
                 var input: usize = 1;
@@ -1720,7 +1654,7 @@ fn getOrParseAnalysis(io: std.Io, markup: []const u8, component_script: []const 
     return entry;
 }
 
-fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []const u8, component_script: []const u8, usage_attrs: []const u8, instance_id: usize) !PreparedComponent {
+fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []const u8, component_script: []const u8, usage_attrs: []const u8, instance_id: usize, in_loop: bool) !PreparedComponent {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
@@ -1737,7 +1671,10 @@ fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []con
     const mutable_exports = analysis.mutable_exports;
 
     const parsed_attrs = try bindings.parseAttributes(a, usage_attrs, 0, usage_attrs.len);
-    const static_markup = try foldStaticConditionalsAlloc(a, markup, props.items, parsed_attrs, 0);
+    // Loop instances evaluate prop initializers per clone at runtime, so
+    // static folding against usage attrs (which may read the loop variable)
+    // is skipped; the loop factory and its chains decide branches live.
+    const static_markup = if (in_loop) markup else try foldStaticConditionalsAlloc(a, markup, props.items, parsed_attrs, 0);
     var consumed = try a.alloc(bool, parsed_attrs.len);
     @memset(consumed, false);
     var forwarded: std.ArrayList(u8) = .empty;
@@ -1756,9 +1693,12 @@ fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []con
 
     const instance_name = try std.fmt.allocPrint(a, "__n_component_{d}", .{instance_id});
     var javascript: std.ArrayList(u8) = .empty;
-    try javascript.appendSlice(a, "const ");
-    try javascript.appendSlice(a, instance_name);
-    try javascript.appendSlice(a, " = (() => {\n");
+    if (!in_loop) {
+        try javascript.appendSlice(a, "const ");
+        try javascript.appendSlice(a, instance_name);
+        try javascript.appendSlice(a, " = ");
+    }
+    try javascript.appendSlice(a, "(() => {\n");
     try javascript.appendSlice(a, analysis.declarations);
     // Props are locals as well as getters, so the component's own functions and
     // `onMount` can read `checked` or `year` by name instead of only the markup
@@ -1802,10 +1742,36 @@ fn prepareComponentAlloc(io: std.Io, allocator: std.mem.Allocator, markup: []con
         try javascript.appendSlice(a, "; }");
         has_export = true;
     }
-    try javascript.appendSlice(a, "};\n})();\n");
+    try javascript.appendSlice(a, "};\n})()");
+    if (!in_loop) try javascript.appendSlice(a, ";\n");
 
     const rewritten = try rewriteComponentBindingsAlloc(allocator, static_markup, exports.items, instance_name);
     errdefer allocator.free(rewritten);
+    if (in_loop) {
+        // Per-clone instantiation: the instance body rides in a marker
+        // comment inside the markup; the bindings compiler emits
+        // `const <name> = <body>;` inside the loop factory, where the loop
+        // variable (the factory parameter) is in scope for the prop
+        // initializers. Nothing is emitted at top level for this instance.
+        const payload = try std.fmt.allocPrint(a, "[{s},{s}]", .{ try jsonQuoted(a, instance_name), try jsonQuoted(a, javascript.items) });
+        defer a.free(payload);
+        const encoded_len = std.base64.standard.Encoder.calcSize(payload.len);
+        const encoded_buf = try a.alloc(u8, encoded_len);
+        defer a.free(encoded_buf);
+        const encoded = std.base64.standard.Encoder.encode(encoded_buf, payload);
+        defer a.free(encoded);
+        const marker = try std.fmt.allocPrint(a, "<!--norsa:inst:{s}-->", .{encoded});
+        defer a.free(marker);
+        const forwarded_copy = try allocator.dupe(u8, forwarded.items);
+        errdefer allocator.free(forwarded_copy);
+        const with_marker = try insertAfterFirstTagAlloc(allocator, rewritten, marker);
+        allocator.free(rewritten);
+        return .{
+            .markup = with_marker,
+            .javascript = try allocator.dupe(u8, ""),
+            .forwarded_attrs = forwarded_copy,
+        };
+    }
     return .{
         .markup = rewritten,
         .javascript = try allocator.dupe(u8, javascript.items),
@@ -2167,6 +2133,48 @@ fn appendJsString(allocator: std.mem.Allocator, out: *std.ArrayList(u8), value: 
     try out.append(allocator, '\'');
 }
 
+/// A JSON string literal for `value`, for the loop-instance marker payload
+/// the bindings compiler decodes back into name + body.
+fn jsonQuoted(allocator: std.mem.Allocator, value: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.append(allocator, '"');
+    for (value) |byte| {
+        switch (byte) {
+            '"' => try out.appendSlice(allocator, "\\\""),
+            '\\' => try out.appendSlice(allocator, "\\\\"),
+            '\n' => try out.appendSlice(allocator, "\\n"),
+            '\r' => try out.appendSlice(allocator, "\\r"),
+            '\t' => try out.appendSlice(allocator, "\\t"),
+            else => {
+                if (byte < 0x20) {
+                    try out.appendSlice(allocator, try std.fmt.allocPrint(allocator, "\\u{x:0>4}", .{byte}));
+                } else {
+                    try out.append(allocator, byte);
+                }
+            },
+        }
+    }
+    try out.append(allocator, '"');
+    return out.toOwnedSlice(allocator);
+}
+
+/// The loop-instance marker, inserted just after the first tag's `>` so
+/// the bindings compiler emits the instantiation before any of the
+/// component's own bindings (which follow in document order).
+fn insertAfterFirstTagAlloc(allocator: std.mem.Allocator, markup: []const u8, marker: []const u8) ![]u8 {
+    const pos = blk: {
+        const tag = bindings.findOpenTag(markup, 0) orelse break :blk @as(usize, 0);
+        break :blk tag.tag_end + 1;
+    };
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, markup[0..pos]);
+    try out.appendSlice(allocator, marker);
+    try out.appendSlice(allocator, markup[pos..]);
+    return out.toOwnedSlice(allocator);
+}
+
 fn replaceAllAlloc(allocator: std.mem.Allocator, source: []const u8, needle: []const u8, replacement: []const u8) ![]u8 {
     if (needle.len == 0) return allocator.dupe(u8, source);
     var output: std.ArrayList(u8) = .empty;
@@ -2448,42 +2456,19 @@ test "a missing component is reported at the tag that names it" {
     try std.testing.expectEqual(@as(usize, 1), report.where.col);
 }
 
-test "a component inside {#each} reading the loop variable is a compile error" {
+test "a component prepared inside a loop carries a per-clone instantiation marker" {
     const allocator = std.testing.allocator;
-    diagnostic.beginDocument("src/pages/users/page.nsn");
-    defer diagnostic.reset();
+    const prepared = try prepareComponentAlloc(std.testing.io, allocator, "<span>{text}</span>", "let text = '';", "text={item.name}", 7, true);
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
 
-    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
-    // Slot children reading the loop variable.
-    const page = "{#each users as user}<Badge>{user.name}</Badge>{/each}";
-    if (composeDocumentAlloc(std.testing.io, allocator, index, null, page)) |document| {
-        allocator.free(document);
-        return error.TestUnexpectedResult;
-    } else |err| {
-        try std.testing.expectEqual(error.ComponentLoopVariable, err);
-    }
-    const report = diagnostic.capture(std.testing.io, error.ComponentLoopVariable, "/users");
-    try std.testing.expectEqualStrings("src/pages/users/page.nsn", report.file());
-    try std.testing.expectEqual(@as(usize, 1), report.where.line);
-    try std.testing.expect(std.mem.indexOf(u8, report.hint(), "'user'") != null);
-
-    // A prop reading the loop variable fails the same way.
-    const attr_page = "{#each users as user}<Badge text={user.name} />{/each}";
-    if (composeDocumentAlloc(std.testing.io, allocator, index, null, attr_page)) |document| {
-        allocator.free(document);
-        return error.TestUnexpectedResult;
-    } else |err| {
-        try std.testing.expectEqual(error.ComponentLoopVariable, err);
-    }
-
-    // Outer loop variables are guarded inside nested loops too.
-    const nested_page = "{#each groups as group}{#each group.members as member}<Badge>{group.title}</Badge>{/each}{/each}";
-    if (composeDocumentAlloc(std.testing.io, allocator, index, null, nested_page)) |document| {
-        allocator.free(document);
-        return error.TestUnexpectedResult;
-    } else |err| {
-        try std.testing.expectEqual(error.ComponentLoopVariable, err);
-    }
+    // Nothing top-level: the bindings compiler emits the instantiation
+    // inside the loop factory, where `item` is in scope.
+    try std.testing.expectEqualStrings("", prepared.javascript);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "<!--norsa:inst:") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "{__n_component_7.text}") != null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "item.name") == null);
 }
 
 test "loop token scanning tracks nested {#each} variables" {
@@ -2498,20 +2483,6 @@ test "loop token scanning tracks nested {#each} variables" {
 
     try scanLoopTokens(allocator, "{/each}y{/each}z{/each}", &stack);
     try std.testing.expectEqual(@as(usize, 0), stack.items.len);
-}
-
-test "binding reference scan finds whole-identifier loop variable uses" {
-    try std.testing.expect(bindingRefsVar("<Badge text={user.name} />", "user"));
-    try std.testing.expect(bindingRefsVar("<Badge>{user.name}</Badge>", "user"));
-    try std.testing.expect(!bindingRefsVar("<Badge>static</Badge>", "user"));
-    try std.testing.expect(!bindingRefsVar("<Badge>{other}</Badge>", "user"));
-    // Whole identifiers only: longer names sharing the prefix do not count.
-    try std.testing.expect(!bindingRefsVar("<Badge>{username}</Badge>", "user"));
-    try std.testing.expect(!bindingRefsVar("<Badge>{myuser}</Badge>", "user"));
-    // Loop headers belong to the loop itself, not to a component guard.
-    try std.testing.expect(!bindingRefsVar("{#each group.members as member}", "group"));
-    // Control headers inside children count as references.
-    try std.testing.expect(bindingRefsVar("{#if user.active}yes{/if}", "user"));
 }
 
 test "nsnsrc picks a component location and is stripped from the markup" {
@@ -2619,7 +2590,7 @@ test "component type declarations provide default and usage props to bindings" {
         "<button class=\"{baseline} {variant} {size}\"></button>",
         component_script,
         "variant=\"secondary\" size=\"lg\" aria-label=\"action\"",
-        1,
+        1, false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2633,20 +2604,20 @@ test "component type declarations provide default and usage props to bindings" {
     try std.testing.expect(std.mem.indexOf(u8, prepared.javascript, "let size = sizes['lg'] ?? sizes['md'];") != null);
     try std.testing.expectEqualStrings(" aria-label=\"action\"", prepared.forwarded_attrs);
 
-    const defaults = try prepareComponentAlloc(std.testing.io, allocator, "<button>{variant} {size}</button>", component_script, "", 2);
+    const defaults = try prepareComponentAlloc(std.testing.io, allocator, "<button>{variant} {size}</button>", component_script, "", 2, false);
     defer allocator.free(defaults.markup);
     defer allocator.free(defaults.javascript);
     defer allocator.free(defaults.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let variant = variants['primary'] ?? variants['primary'];") != null);
     try std.testing.expect(std.mem.indexOf(u8, defaults.javascript, "let size = sizes['md'] ?? sizes['md'];") != null);
 
-    const dynamic = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=\"{open ? 'secondary' : 'primary'}\"", 3);
+    const dynamic = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=\"{open ? 'secondary' : 'primary'}\"", 3, false);
     defer allocator.free(dynamic.markup);
     defer allocator.free(dynamic.javascript);
     defer allocator.free(dynamic.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, dynamic.javascript, "let variant = variants[open ? 'secondary' : 'primary'] ?? variants['primary'];") != null);
 
-    const template_literal = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=`${open ? 'secondary' : 'primary'}`", 4);
+    const template_literal = try prepareComponentAlloc(std.testing.io, allocator, "<button class=\"{variant}\"></button>", component_script, "variant=`${open ? 'secondary' : 'primary'}`", 4, false);
     defer allocator.free(template_literal.markup);
     defer allocator.free(template_literal.javascript);
     defer allocator.free(template_literal.forwarded_attrs);
@@ -2661,7 +2632,7 @@ test "mutable component state exports a live getter" {
         "<ul class=\"{menuShow ? 'bg-blue-500' : 'bg-green-500'}\"></ul><button onclick={toggleMenu}></button>",
         "let menuShow = false;\nfunction toggleMenu() { menuShow = !menuShow; }",
         "",
-        1,
+        1, false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2682,7 +2653,7 @@ test "conditional component href prop selects link branch and binds href" {
         markup,
         "let variant = 'button';",
         "href=\"/docs\"",
-        1,
+        1, false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2709,7 +2680,7 @@ test "conditional component href prop selects link branch and binds href" {
     try std.testing.expect(std.mem.indexOf(u8, with_handler, "<a href=\"{href}\" class=\"{variant}\" onclick=\"{toggle}\">") != null);
     try std.testing.expect(std.mem.indexOf(u8, with_handler, "<button class=\"{variant}\" onclick=\"{toggle}\">") != null);
 
-    const without_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "", 2);
+    const without_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "", 2, false);
     defer allocator.free(without_href.markup);
     defer allocator.free(without_href.javascript);
     defer allocator.free(without_href.forwarded_attrs);
@@ -2717,7 +2688,7 @@ test "conditional component href prop selects link branch and binds href" {
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<a ") == null);
     try std.testing.expect(std.mem.indexOf(u8, without_href.markup, "<button") != null);
 
-    const dynamic_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "href=\"{target}\"", 3);
+    const dynamic_href = try prepareComponentAlloc(std.testing.io, allocator, markup, "let variant = 'button';", "href=\"{target}\"", 3, false);
     defer allocator.free(dynamic_href.markup);
     defer allocator.free(dynamic_href.javascript);
     defer allocator.free(dynamic_href.forwarded_attrs);
@@ -2941,7 +2912,7 @@ test "component default() props bind arbitrary values" {
         "<span>{year}-{month}-{selected}</span>",
         component_script,
         "year=\"2025\" month=\"12\"",
-        1,
+        1, false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2961,7 +2932,7 @@ test "multi-line props are escaped into valid javascript" {
         "<pre>{code}</pre>",
         component_script,
         "code=\"line one\nline two\"",
-        1,
+        1, false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2976,19 +2947,19 @@ test "literal default props fold closed overlay conditionals out of the markup" 
     const overlay_script = "type open = default('false');";
     const overlay_markup = "<div>{#if open}<b>body</b>{/if}</div>";
 
-    const absent = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "", 1);
+    const absent = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "", 1, false);
     defer allocator.free(absent.markup);
     defer allocator.free(absent.javascript);
     defer allocator.free(absent.forwarded_attrs);
     try std.testing.expectEqualStrings("<div></div>", absent.markup);
 
-    const closed = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"false\"", 2);
+    const closed = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"false\"", 2, false);
     defer allocator.free(closed.markup);
     defer allocator.free(closed.javascript);
     defer allocator.free(closed.forwarded_attrs);
     try std.testing.expectEqualStrings("<div></div>", closed.markup);
 
-    const opened = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"true\"", 3);
+    const opened = try prepareComponentAlloc(std.testing.io, allocator, overlay_markup, overlay_script, "open=\"true\"", 3, false);
     defer allocator.free(opened.markup);
     defer allocator.free(opened.javascript);
     defer allocator.free(opened.forwarded_attrs);
@@ -3048,7 +3019,7 @@ test "component analysis is parsed once per distinct script and markup" {
 
     const before = analysis_cache.count();
 
-    const first = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 901);
+    const first = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 901, false);
     defer allocator.free(first.markup);
     defer allocator.free(first.javascript);
     defer allocator.free(first.forwarded_attrs);
@@ -3057,7 +3028,7 @@ test "component analysis is parsed once per distinct script and markup" {
     try std.testing.expectEqual(before + 1, afterFirst);
 
     // Same script and markup, new instance: cache hit, still correct.
-    const second = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 902);
+    const second = try prepareComponentAlloc(io, allocator, "<p>{x}</p>", "let x = 1;", "", 902, false);
     defer allocator.free(second.markup);
     defer allocator.free(second.javascript);
     defer allocator.free(second.forwarded_attrs);
@@ -3065,7 +3036,7 @@ test "component analysis is parsed once per distinct script and markup" {
     try std.testing.expectEqual(afterFirst, analysis_cache.count());
 
     // Different markup is a different entry and still prepares correctly.
-    const third = try prepareComponentAlloc(io, allocator, "<p>{x}{x}</p>", "let x = 1;", "", 903);
+    const third = try prepareComponentAlloc(io, allocator, "<p>{x}{x}</p>", "let x = 1;", "", 903, false);
     defer allocator.free(third.markup);
     defer allocator.free(third.javascript);
     defer allocator.free(third.forwarded_attrs);

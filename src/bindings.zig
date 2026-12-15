@@ -1279,6 +1279,7 @@ const Compiler = struct {
     /// True while compiling inside a `{#each}` body: emitted ids must be
     /// prefixed with the runtime `prefix` parameter of the loop factory.
     each_prefix: bool = false,
+    inst_seen: bool = false,
     /// Where the scan currently is, kept so a failure can report a position.
     at: usize = 0,
 
@@ -1288,7 +1289,11 @@ const Compiler = struct {
             self.at = i;
             const c = source[i];
             if (c == '<') {
-                i = try self.tagAt(source, i);
+                if (try self.instMarkerAt(source, i)) |end| {
+                    i = end;
+                } else {
+                    i = try self.tagAt(source, i);
+                }
             } else if (c == '{') {
                 i = try self.braceAt(source, i);
             } else {
@@ -1422,6 +1427,7 @@ const Compiler = struct {
             const saved_rec_text = self.rec_text;
             const saved_rec_attr = self.rec_attr;
             const saved_rec_ifs = self.rec_ifs;
+            const saved_inst = self.inst_seen;
             self.html = .empty;
             self.js = .empty;
             self.each_prefix = true;
@@ -1429,6 +1435,7 @@ const Compiler = struct {
             self.rec_text = .empty;
             self.rec_attr = .empty;
             self.rec_ifs = .empty;
+            self.inst_seen = false;
             const body_end = try self.runEachBody(source, parsed.end);
             const body_html = self.html;
             const body_js = self.js;
@@ -1442,6 +1449,8 @@ const Compiler = struct {
             self.rec_text = saved_rec_text;
             self.rec_attr = saved_rec_attr;
             self.rec_ifs = saved_rec_ifs;
+            const saw_inst = self.inst_seen;
+            self.inst_seen = saved_inst;
             try self.html.appendSlice(self.a, body_html.items);
             try self.html.appendSlice(self.a, "</template>");
             // Server-rendered clones: when the iterable evaluates statically
@@ -1449,10 +1458,11 @@ const Compiler = struct {
             // follows the template for first paint / no-JS readers. The
             // loop factory removes non-template children on its first run
             // and re-clones identically, so hydration agrees either way.
-            if (self.evalStatic(expr)) |iterable| {
+            if (!saw_inst) { if (self.evalStatic(expr)) |iterable| {
                 if (iterable == .array and iterable.array.items.len <= 200) {
                     try self.appendEachClones(&self.html, body_html.items, rec_text.items, rec_attr.items, rec_ifs.items, ident, iterable.array.items);
                 }
+            }
             }
             try self.html.appendSlice(self.a, "</span>");
             try self.emitJs("__n.each({s}, () => ({s}), (prefix, {s}, __ni) => {{\n", .{ try self.jsId(id), expr, ident });
@@ -1475,7 +1485,11 @@ const Compiler = struct {
         while (i < source.len) {
             const c = source[i];
             if (c == '<') {
-                i = try self.tagAt(source, i);
+                if (try self.instMarkerAt(source, i)) |end| {
+                    i = end;
+                } else {
+                    i = try self.tagAt(source, i);
+                }
             } else if (c == '{') {
                 if (startsWithAscii(source[i..], "{/each}")) return i + "{/each}".len;
                 i = try self.braceAt(source, i);
@@ -1638,6 +1652,31 @@ const Compiler = struct {
     }
 
     // ── markup handling ──
+
+    /// A loop-instance marker emitted by template expansion for a
+    /// component inside {#each} (see template.zig): carries the instance
+    /// name and its IIFE body, base64 of a JSON pair. Emits the per-clone
+    /// instantiation into the current JS stream (the loop factory when
+    /// inside a body) and consumes the comment so it never reaches the DOM.
+    fn instMarkerAt(self: *Compiler, source: []const u8, start: usize) !?usize {
+        const prefix = "<!--norsa:inst:";
+        if (!startsWithAscii(source[start..], prefix)) return null;
+        const payload_start = start + prefix.len;
+        const rel_end = std.mem.indexOf(u8, source[payload_start..], "-->") orelse return error.BadInstMarker;
+        const payload_end = payload_start + rel_end;
+        const decoded_len = std.base64.standard.Decoder.calcSizeForSlice(source[payload_start..payload_end]) catch return error.BadInstMarker;
+        const decoded = self.a.alloc(u8, decoded_len) catch return error.BadInstMarker;
+        errdefer self.a.free(decoded);
+        std.base64.standard.Decoder.decode(decoded, source[payload_start..payload_end]) catch return error.BadInstMarker;
+        const parsed = std.json.parseFromSlice(std.json.Value, self.a, decoded, .{}) catch return error.BadInstMarker;
+        defer parsed.deinit();
+        if (parsed.value != .array or parsed.value.array.items.len != 2) return error.BadInstMarker;
+        const inst_name = parsed.value.array.items[0].string;
+        const body = parsed.value.array.items[1].string;
+        try self.emitJs("const {s} = {s};\n", .{ inst_name, body });
+        self.inst_seen = true;
+        return payload_end + "-->".len;
+    }
 
     fn tagAt(self: *Compiler, source: []const u8, start: usize) !usize {
         self.at = start;
@@ -2573,6 +2612,26 @@ test "event handlers inside an each body target the cloned prefix" {
     defer std.testing.allocator.free(compiled.js);
     try std.testing.expect(std.mem.indexOf(u8, compiled.html, "<template><button data-n-e=\"e2\">x</button></template>") != null);
     try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev(prefix + 'e2', 'click', () => (item.go));") != null);
+}
+
+test "loop instance markers instantiate per clone and skip SSR clones" {
+    const allocator = std.testing.allocator;
+    const payload = "[\"__n_component_7\",\"(() => { return { get text() { return item.name; } }; })()\"]";
+    const encoded_buf = try allocator.alloc(u8, std.base64.standard.Encoder.calcSize(payload.len));
+    defer allocator.free(encoded_buf);
+    const encoded = std.base64.standard.Encoder.encode(encoded_buf, payload);
+    const source = try std.fmt.allocPrint(allocator, "{{#each [\"x\"] as item}}<span><!--norsa:inst:{s}--><b>{{__n_component_7.text}}</b></span>{{/each}}", .{encoded});
+    defer allocator.free(source);
+
+    var counter: usize = 0;
+    const compiled = try compileAlloc(allocator, source, &counter);
+    defer allocator.free(compiled.html);
+    defer allocator.free(compiled.js);
+    // Instantiation lands in the loop factory JS, marker never reaches DOM,
+    // and the static iterable does not pre-fill clones for this loop.
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "const __n_component_7 = (() => {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "norsa:inst") == null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, ">x<") == null);
 }
 
 test "runtime registers the redirect and goto navigation helpers" {

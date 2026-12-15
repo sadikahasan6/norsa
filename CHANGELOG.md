@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- Components inside `{#each}` that read the loop variable as a prop or
-  through slot children now fail compilation with a clear error naming the
-  component and variable, instead of rendering empty clones (and leaking
-  the first item's values through SSR pre-fill). Loop-scoped props are
-  handled by expanding components per loop item; until then use plain
-  elements in loops.
-
+- Components inside `{#each}` now instantiate per loop item: props and
+  slot children may read loop variables, and each clone gets its own
+  component instance (the bindings compiler emits the instantiation
+  inside the loop factory, where the loop variable is in scope). Loops
+  containing components render client-side without server-pre-filled
+  clones. This replaces the brief compile-time guard error from earlier
+  0.2.0 development.
 - Security hardening: the production server and auth/query/API responses now
   send `Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy`
   and, over HTTPS, `Strict-Transport-Security`. HSTS and
