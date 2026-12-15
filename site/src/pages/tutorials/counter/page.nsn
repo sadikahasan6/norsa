@@ -14,9 +14,9 @@
     <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
     let count = 0;
 
-    fn increment() {
+    fn increment() &#123;
         count = count + 1;
-    }
+    &#125;
 &lt;/norsa:script&gt;
 
 &lt;h1&gt;Clicks: &lt;span&gt;&#123;count&#125;&lt;/span&gt;&lt;/h1&gt;
@@ -32,13 +32,13 @@
     <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
     let count = 0;
 
-    fn increment() {
+    fn increment() &#123;
         count = count + 1;
-    }
+    &#125;
 
-    fn reset() {
+    fn reset() &#123;
         count = 0;
-    }
+    &#125;
 &lt;/norsa:script&gt;
 
 &lt;h1&gt;Clicks: &lt;span&gt;&#123;count&#125;&lt;/span&gt;&lt;/h1&gt;
