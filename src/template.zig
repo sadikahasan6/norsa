@@ -654,9 +654,9 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
 
     // Where each part starts in the body: the shared runtime is an external
     // asset (see payload assembly in composeInnerAlloc), so the body opens
-    // with the `try {` line and every part (when it has text) is followed
-    // by one newline of its own.
-    var line: usize = 2;
+    // with the `try {` line, then the `__n.reset();` line (see below), and
+    // every part (when it has text) is followed by one newline of its own.
+    var line: usize = 3;
     for (parts) |part| {
         for (part.segs) |segment| {
             try mapped.append(allocator, .{
@@ -678,6 +678,11 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
     // no query server is the common case: `query()` returns no rows, but a
     // page script can still throw, and the icons must keep their size.
     try body.appendSlice(allocator, "try {\n");
+    // Drop the previous document's bindings before this block registers its
+    // own: on client-side navigation the block re-evaluates against a swapped
+    // body, and stale registrations would flush stale state over the new
+    // document's (see `reset` in bindings.zig). A no-op on first load.
+    try body.appendSlice(allocator, "__n.reset();\n");
     for (parts) |part| {
         if (part.text.len == 0) continue;
         try body.appendSlice(allocator, part.text);
@@ -2635,8 +2640,8 @@ test "the composed script carries a map of its source lines" {
     try std.testing.expect(std.mem.indexOf(u8, json, "\"l\":1") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "let boom = missingName;") != null);
     // The runtime is an external asset now: the body opens with the `try {`
-    // line, so the page's first line lands on body line 2.
-    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{2});
+    // and `__n.reset();` lines, so the page's first line lands on body line 3.
+    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{3});
     defer allocator.free(expected);
     try std.testing.expect(std.mem.indexOf(u8, json, expected) != null);
 }

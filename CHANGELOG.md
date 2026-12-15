@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.3
+
+- Fixed bindings writing to detached nodes after client-side navigation:
+  the runtime's element cache was never invalidated when the body swap
+  replaced the document, so layout bindings (and any re-registered marker
+  ids) kept writing into the previous document's tree. `lookup` now
+  re-queries when the cached node is disconnected.
+- Client-side navigation no longer leaves the previous document's
+  bindings registered: each script block now starts by resetting the
+  runtime's registries, so layout state (search query/results, tutorial
+  progress) always comes from the current document's scripts instead of
+  stale closures flushed alongside them.
+- The shared runtime asset tag now rides in <head> instead of <body>:
+  body swaps were removing and re-appending it on every navigation,
+  re-executing the runtime into a fresh instance that raced the new
+  document's script evaluation (registrations and flushes landing in
+  different instances — loop items and search results stayed unpainted
+  after navigation). It now executes exactly once per load. The
+  navigation runtime also flushes on the next frame after a swap and
+  falls back to applying directly if a view transition stalls without
+  invoking its callback, so URL and DOM can never disagree.
+
 ## 0.1.2
 
 - Security fix: a request with no body stopped the server in optimized
