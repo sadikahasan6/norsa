@@ -17,6 +17,7 @@ const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
 const ws = @import("ws.zig");
+const bindings = @import("bindings.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -260,6 +261,17 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     defer allocator.free(css_served);
     try writeDistFile(io, css_path, css_served);
     report.css_bytes = css_served.len;
+
+    // The shared bindings runtime as a content-hashed asset: pages carry
+    // only a <script src> to it (see template.zig payload assembly), so
+    // repeat visits and client-side navigations reuse the cached copy.
+    const runtime_name = try bindings.runtimeAssetName(allocator);
+    defer allocator.free(runtime_name);
+    const runtime_js = try bindings.runtimeAssetJs(allocator);
+    defer allocator.free(runtime_js);
+    const runtime_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_dir, runtime_name });
+    defer allocator.free(runtime_path);
+    try writeDistFile(io, runtime_path, runtime_js);
 
     var public = cwd.openDir(io, "public", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return report,
@@ -762,7 +774,14 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         var asset = Asset{
             .body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024)),
             .content_type = contentType(entry.path),
-            .cache_control = if (isHtml(entry.path)) "no-cache" else "public, max-age=86400",
+            .cache_control = if (isHtml(entry.path))
+                "no-cache"
+            else if (std.mem.startsWith(u8, entry.basename, "_norsa.") and std.mem.endsWith(u8, entry.basename, ".js"))
+                // Content-hashed runtime asset: its name changes iff its
+                // contents do, so it can be cached forever.
+                "public, max-age=31536000, immutable"
+            else
+                "public, max-age=86400",
             .status = if (std.mem.eql(u8, entry.path, "404.html")) .not_found else .ok,
         };
         // Bundle bytes are immutable for the process's life, so the gzipped

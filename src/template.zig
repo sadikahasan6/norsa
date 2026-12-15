@@ -409,9 +409,14 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     var bindings_js: std.ArrayList(u8) = .empty;
     defer bindings_js.deinit(allocator);
 
-    const compiled_head = try compileAndCollectAlloc(allocator, head_contents, &next_id, &bindings_js);
+    // Static-evaluation environment for server pre-rendering: seeded rows
+    // plus literal-initialized script variables, in execution order.
+    const env_json = try bindings.buildEnvJsonAlloc(allocator, &.{ layout_scripts.items, page_extracted.script, component_scripts.items }, data_seed_json);
+    defer allocator.free(env_json);
+
+    const compiled_head = try compileAndCollectAlloc(allocator, head_contents, &next_id, &bindings_js, env_json);
     defer allocator.free(compiled_head);
-    const compiled_app = try compileAndCollectAlloc(allocator, app, &next_id, &bindings_js);
+    const compiled_app = try compileAndCollectAlloc(allocator, app, &next_id, &bindings_js, env_json);
     defer allocator.free(compiled_app);
 
     if (usage) |u| try u.mark(io, allocator, "Assemble document", "Template");
@@ -477,10 +482,19 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         // The seed rides in its own script element immediately before the
         // runtime block, so layout scripts (which run first inside it) and
         // every binding after them can already read `__norsaData`.
-        const payload = if (data_seed_json) |seed|
-            try std.fmt.allocPrint(allocator, "<script>globalThis.__norsaData = {s};</script>\n{s}", .{ seed, block })
-        else
-            try allocator.dupe(u8, block);
+        const payload = payload_blk: {
+            // The shared runtime ships once as a hashed asset (see
+            // bindings.runtimeAssetName); this block only carries the
+            // per-page bindings and user scripts, which read `__n` global.
+            const asset_name = try bindings.runtimeAssetName(allocator);
+            defer allocator.free(asset_name);
+            const tag = try std.fmt.allocPrint(allocator, "<script src=\"/{s}\"></script>\n", .{asset_name});
+            defer allocator.free(tag);
+            if (data_seed_json) |seed| {
+                break :payload_blk try std.fmt.allocPrint(allocator, "{s}<script>globalThis.__norsaData = {s};</script>\n{s}", .{ tag, seed, block });
+            }
+            break :payload_blk try std.fmt.allocPrint(allocator, "{s}{s}", .{ tag, block });
+        };
         defer allocator.free(payload);
         break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", payload);
     } else try allocator.dupe(u8, document_with_head);
@@ -600,8 +614,8 @@ fn stripPageState(page: []const u8) []const u8 {
 
 /// Runs the binding compiler and appends the produced JavaScript to `js_out`,
 /// returning the rewritten markup.
-fn compileAndCollectAlloc(allocator: std.mem.Allocator, source: []const u8, next_id: *usize, js_out: *std.ArrayList(u8)) ![]u8 {
-    const compiled = try bindings.compileAlloc(allocator, source, next_id);
+fn compileAndCollectAlloc(allocator: std.mem.Allocator, source: []const u8, next_id: *usize, js_out: *std.ArrayList(u8), env_json: ?[]const u8) ![]u8 {
+    const compiled = try bindings.compileAllocSeeded(allocator, source, next_id, env_json);
     errdefer allocator.free(compiled.html);
     errdefer allocator.free(compiled.js);
     try js_out.appendSlice(allocator, compiled.js);
@@ -638,10 +652,11 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
     var mapped: std.ArrayList(MappedSeg) = .empty;
     defer mapped.deinit(allocator);
 
-    // Where each part starts in the body: the runtime opens on line 1, the
-    // `try {` line follows it, and every part (when it has text) is followed
+    // Where each part starts in the body: the shared runtime is an external
+    // asset (see payload assembly in composeInnerAlloc), so the body opens
+    // with the `try {` line and every part (when it has text) is followed
     // by one newline of its own.
-    var line: usize = 1 + countLines(bindings.runtime_js) + 1 + 1;
+    var line: usize = 2;
     for (parts) |part| {
         for (part.segs) |segment| {
             try mapped.append(allocator, .{
@@ -657,8 +672,6 @@ fn buildScriptBlockAlloc(allocator: std.mem.Allocator, parts: []const ScriptPart
 
     var body: std.ArrayList(u8) = .empty;
     errdefer body.deinit(allocator);
-    try body.appendSlice(allocator, bindings.runtime_js);
-    try body.append(allocator, '\n');
     // A page script that throws must not skip the flush. `finally` keeps the
     // error visible while it still applies the bindings that were already
     // registered and runs the queued `onMount` callbacks. A static build with
@@ -2621,9 +2634,9 @@ test "the composed script carries a map of its source lines" {
     try std.testing.expect(std.mem.indexOf(u8, json, "\"f\":\"src/pages/demo.nsn\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"l\":1") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "let boom = missingName;") != null);
-    // The runtime opens the body on line 1, the `try {` line follows it, and
-    // then the page starts, so the segment lands one line past the separator.
-    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{countLines(bindings.runtime_js) + 3});
+    // The runtime is an external asset now: the body opens with the `try {`
+    // line, so the page's first line lands on body line 2.
+    const expected = try std.fmt.allocPrint(allocator, "\"b\":{d}", .{2});
     defer allocator.free(expected);
     try std.testing.expect(std.mem.indexOf(u8, json, expected) != null);
 }
@@ -2655,11 +2668,17 @@ test "a redirect handler compiles into a bound click listener" {
     try std.testing.expect(std.mem.indexOf(u8, document, "<button data-n-e=") != null);
     try std.testing.expect(std.mem.indexOf(u8, document, "'click', () => (redirect2home));") != null);
 
-    // and the runtime registers redirect/goto before the page script runs
-    const registered = std.mem.indexOf(u8, document, "globalThis.redirect = __n_redirect") orelse return error.TestUnexpectedResult;
-    try std.testing.expect(std.mem.indexOf(u8, document, "globalThis.goto = __n_goto") != null);
+    // and the runtime registers redirect/goto from its hashed asset, which
+    // the document loads before the page script runs
+    const asset_js = try bindings.runtimeAssetJs(allocator);
+    defer allocator.free(asset_js);
+    try std.testing.expect(std.mem.indexOf(u8, asset_js, "globalThis.redirect = __n_redirect") != null);
+    try std.testing.expect(std.mem.indexOf(u8, asset_js, "globalThis.goto = __n_goto") != null);
+    const asset_name = try bindings.runtimeAssetName(allocator);
+    defer allocator.free(asset_name);
+    const asset_tag = std.mem.indexOf(u8, document, asset_name) orelse return error.TestUnexpectedResult;
     const handler = std.mem.indexOf(u8, document, "function redirect2home()") orelse return error.TestUnexpectedResult;
-    try std.testing.expect(registered < handler);
+    try std.testing.expect(asset_tag < handler);
 }
 
 test "onMount callbacks drain during the initial load and inline arrows bind" {
@@ -2683,7 +2702,9 @@ test "onMount callbacks drain during the initial load and inline arrows bind" {
 
     // the registration survives transpilation and reaches the runtime hook
     try std.testing.expect(std.mem.indexOf(u8, document, "onMount({redirect1});") != null);
-    try std.testing.expect(std.mem.indexOf(u8, document, "globalThis.onMount = __n.onMount") != null);
+    const asset_js = try bindings.runtimeAssetJs(allocator);
+    defer allocator.free(asset_js);
+    try std.testing.expect(std.mem.indexOf(u8, asset_js, "globalThis.onMount = __n.onMount") != null);
 
     // mounts drain right after the first flush, inside the initial script, so
     // they run before the load event

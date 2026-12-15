@@ -28,12 +28,41 @@ pub const Compiled = struct {
 
 /// Rewrites bindings in `source`. `next_id` is shared between calls so marker
 /// ids stay unique across the head and the body of one document.
+/// The shared runtime ships as one content-hashed asset instead of being
+/// inlined into every page: `/_norsa.<hash>.js`, cacheable forever because
+/// any runtime change changes its name. The wrapper exports the runtime
+/// object the per-page script blocks reference as `__n`.
+pub fn runtimeAssetName(allocator: Allocator) ![]u8 {
+    return std.fmt.allocPrint(allocator, "_norsa.{x}.js", .{std.hash.Wyhash.hash(0, runtime_js)});
+}
+
+pub fn runtimeAssetJs(allocator: Allocator) ![]u8 {
+    return std.fmt.allocPrint(allocator, "(function () {{\n{s}\nglobalThis.__n = __n;\n}})();\n", .{runtime_js});
+}
+
 pub fn compileAlloc(allocator: Allocator, source: []const u8, next_id: *usize) !Compiled {
+    return compileAllocSeeded(allocator, source, next_id, null);
+}
+
+/// `compileAlloc` with a static-evaluation environment (JSON object text
+/// from `buildEnvJsonAlloc`): bindings that evaluate against it are
+/// pre-rendered into the markup and still bound in JS for updates.
+pub fn compileAllocSeeded(allocator: Allocator, source: []const u8, next_id: *usize, env_json: ?[]const u8) !Compiled {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const a = arena_state.allocator();
 
     var compiler = Compiler{ .a = a, .next_id = next_id };
+    if (env_json) |text| {
+        if (std.json.parseFromSliceLeaky(std.json.Value, a, text, .{})) |tree| {
+            if (tree == .object) {
+                var it = tree.object.iterator();
+                while (it.next()) |entry| {
+                    compiler.env.put(a, entry.key_ptr.*, entry.value_ptr) catch {};
+                }
+            }
+        } else |_| {}
+    }
     compiler.run(source) catch |err| {
         // Record where the scan stopped, so a failure can point at the line
         // that produced it instead of only at the file.
@@ -481,9 +510,687 @@ const Block = struct {
     id: []const u8,
     branch: usize = 0,
     conds: std.ArrayList(?[]const u8),
+    /// Branch index proven at compile time by a static condition, when any.
+    static_taken: ?usize = null,
+    /// Every condition so far evaluated statically to falsy, so a following
+    /// `{:else}` is proven too. Cleared by the first unknown condition.
+    static_exhausted: bool = false,
 };
 
+// ───────────────────── static evaluation (server pre-render) ─────────────────────
+//
+// The server never executes page JavaScript, so only a deliberately small,
+// side-effect-free subset of expressions can be evaluated at compile time
+// and pre-rendered into the markup: literals, identifiers bound to literal
+// or `__norsaData`-derived initializers, member/index access, and the pure
+// operators below. Anything else (calls, unknown identifiers, template
+// literals with interpolation, optional chaining) returns null here and
+// keeps today's client-side rendering — pre-rendering is an optimization,
+// never a requirement, so the evaluator errs toward "dynamic".
+
+const StaticEnv = std.StringHashMapUnmanaged(*const std.json.Value);
+
+fn staticTruthy(v: std.json.Value) bool {
+    return switch (v) {
+        .null => false,
+        .bool => |b| b,
+        .integer => |n| n != 0,
+        .float => |n| n != 0 and !std.math.isNan(n),
+        .string => |s| s.len > 0,
+        .number_string => |s| s.len > 0,
+        .array, .object => true,
+    };
+}
+
+fn staticToFloat(v: std.json.Value) ?f64 {
+    return switch (v) {
+        .integer => |n| @floatFromInt(n),
+        .float => |n| n,
+        .number_string => |s| std.fmt.parseFloat(f64, s) catch null,
+        else => null,
+    };
+}
+
+/// JS `String(v)` for the scalar cases the evaluator concatenates and
+/// pre-fills. Containers return null (dynamic) except in `+` with a string,
+/// where JS joins arrays — kept dynamic for safety.
+fn staticToJsString(a: Allocator, v: std.json.Value) ?[]const u8 {
+    return switch (v) {
+        .null => "null",
+        .bool => |b| if (b) "true" else "false",
+        .integer => |n| std.fmt.allocPrint(a, "{d}", .{n}) catch null,
+        .float => |n| blk: {
+            if (std.math.isNan(n)) break :blk "NaN";
+            if (std.math.isInf(n)) break :blk if (n > 0) "Infinity" else "-Infinity";
+            if (n == @trunc(n) and @abs(n) < 1e15) break :blk std.fmt.allocPrint(a, "{d}", .{@as(i64, @intFromFloat(n))}) catch null;
+            break :blk std.fmt.allocPrint(a, "{d}", .{n}) catch null;
+        },
+        .string => |s| s,
+        .number_string => |s| s,
+        .array, .object => null,
+    };
+}
+
+const StaticEval = struct {
+    a: Allocator,
+    env: *const StaticEnv,
+    src: []const u8,
+    pos: usize = 0,
+
+    fn skipWs(self: *StaticEval) void {
+        while (self.pos < self.src.len and std.ascii.isWhitespace(self.src[self.pos])) self.pos += 1;
+    }
+
+    fn peek(self: *StaticEval) ?u8 {
+        self.skipWs();
+        if (self.pos >= self.src.len) return null;
+        return self.src[self.pos];
+    }
+
+    fn eat(self: *StaticEval, text: []const u8) bool {
+        self.skipWs();
+        if (std.mem.startsWith(u8, self.src[self.pos..], text)) {
+            self.pos += text.len;
+            return true;
+        }
+        return false;
+    }
+
+    fn parseExpr(self: *StaticEval) ?std.json.Value {
+        return self.parseTernary();
+    }
+
+    fn parseTernary(self: *StaticEval) ?std.json.Value {
+        const cond = (self.parseOr()) orelse return null;
+        self.skipWs();
+        if (self.pos < self.src.len and self.src[self.pos] == '?') {
+            if (self.pos + 1 < self.src.len and (self.src[self.pos + 1] == '.' or self.src[self.pos + 1] == '?')) return null;
+            self.pos += 1;
+            const yes = (self.parseTernary()) orelse return null;
+            self.skipWs();
+            if (self.pos >= self.src.len or self.src[self.pos] != ':') return null;
+            self.pos += 1;
+            const no = (self.parseTernary()) orelse return null;
+            return if (staticTruthy(cond)) yes else no;
+        }
+        return cond;
+    }
+
+    fn parseOr(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseAnd()) orelse return null;
+        while (self.eat("||")) {
+            const right = (self.parseAnd()) orelse return null;
+            if (!staticTruthy(left)) left = right;
+        }
+        return left;
+    }
+
+    fn parseAnd(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseEquality()) orelse return null;
+        while (self.eat("&&")) {
+            const right = (self.parseEquality()) orelse return null;
+            if (staticTruthy(left)) left = right;
+        }
+        return left;
+    }
+
+    fn strictEqual(a: std.json.Value, b: std.json.Value) ?bool {
+        if (staticToFloat(a)) |x| {
+            const y = staticToFloat(b) orelse return null;
+            return x == y;
+        }
+        return switch (a) {
+            .null => b == .null,
+            .bool => |x| if (b == .bool) x == b.bool else null,
+            .string => |x| if (b == .string) std.mem.eql(u8, x, b.string) else null,
+            .integer, .float => null, // unreachable: numeric path returned above
+            .number_string => null,
+            .array, .object => null,
+        };
+    }
+
+    fn parseEquality(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseRelational()) orelse return null;
+        while (true) {
+            self.skipWs();
+            const op: enum { eq, ne, none } = blk: {
+                if (self.eat("===")) break :blk .eq;
+                if (self.eat("!==")) break :blk .ne;
+                if (self.eat("==")) break :blk .eq;
+                if (self.eat("!=")) break :blk .ne;
+                break :blk .none;
+            };
+            if (op == .none) return left;
+            const right = (self.parseRelational()) orelse return null;
+            const eq = strictEqual(left, right) orelse return null;
+            left = .{ .bool = if (op == .eq) eq else !eq };
+        }
+    }
+
+    fn parseRelational(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseAdditive()) orelse return null;
+        while (true) {
+            self.skipWs();
+            const op: enum { lt, le, gt, ge, none } = blk: {
+                if (self.eat("<=")) break :blk .le;
+                if (self.eat(">=")) break :blk .ge;
+                if (self.eat("<")) break :blk .lt;
+                if (self.eat(">")) break :blk .gt;
+                break :blk .none;
+            };
+            if (op == .none) return left;
+            const right = (self.parseAdditive()) orelse return null;
+            const result: bool = blk2: {
+                if (staticToFloat(left)) |x| {
+                    const y = staticToFloat(right) orelse return null;
+                    break :blk2 switch (op) {
+                        .lt => x < y,
+                        .le => x <= y,
+                        .gt => x > y,
+                        .ge => x >= y,
+                        .none => unreachable,
+                    };
+                }
+                if (left == .string and right == .string) {
+                    const ord = std.mem.order(u8, left.string, right.string);
+                    break :blk2 switch (op) {
+                        .lt => ord == .lt,
+                        .le => ord != .gt,
+                        .gt => ord == .gt,
+                        .ge => ord != .lt,
+                        .none => unreachable,
+                    };
+                }
+                return null;
+            };
+            left = .{ .bool = result };
+        }
+    }
+
+    fn parseAdditive(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseMultiplicative()) orelse return null;
+        while (true) {
+            self.skipWs();
+            if (self.pos >= self.src.len) return left;
+            const c = self.src[self.pos];
+            if (c != '+' and c != '-') return left;
+            self.pos += 1;
+            const right = (self.parseMultiplicative()) orelse return null;
+            if (c == '+') {
+                if (left == .string or right == .string) {
+                    const ls = staticToJsString(self.a, left) orelse return null;
+                    const rs = staticToJsString(self.a, right) orelse return null;
+                    const joined = std.mem.concat(self.a, u8, &.{ ls, rs }) catch return null;
+                    left = .{ .string = joined };
+                    continue;
+                }
+                const x = staticToFloat(left) orelse return null;
+                const y = staticToFloat(right) orelse return null;
+                left = floatOrInt(x + y);
+            } else {
+                const x = staticToFloat(left) orelse return null;
+                const y = staticToFloat(right) orelse return null;
+                left = floatOrInt(x - y);
+            }
+        }
+    }
+
+    fn parseMultiplicative(self: *StaticEval) ?std.json.Value {
+        var left = (self.parseUnary()) orelse return null;
+        while (true) {
+            self.skipWs();
+            if (self.pos >= self.src.len) return left;
+            const c = self.src[self.pos];
+            if (c != '*' and c != '/' and c != '%') return left;
+            // Not a call/comment context: `//` and `/*` never reach here as
+            // operators in a binding expression worth evaluating.
+            self.pos += 1;
+            const right = (self.parseUnary()) orelse return null;
+            const x = staticToFloat(left) orelse return null;
+            const y = staticToFloat(right) orelse return null;
+            left = floatOrInt(switch (c) {
+                '*' => x * y,
+                '/' => if (y == 0) return null else x / y,
+                else => if (y == 0) return null else @mod(x, y),
+            });
+        }
+    }
+
+    fn floatOrInt(n: f64) std.json.Value {
+        if (n == @trunc(n) and @abs(n) < 9.0e15 and !std.math.isNan(n) and !std.math.isInf(n))
+            return .{ .integer = @intFromFloat(n) };
+        return .{ .float = n };
+    }
+
+    fn parseUnary(self: *StaticEval) ?std.json.Value {
+        self.skipWs();
+        if (self.pos < self.src.len and self.src[self.pos] == '!') {
+            if (self.pos + 1 < self.src.len and self.src[self.pos + 1] == '=') return self.parsePostfix();
+            self.pos += 1;
+            const v = (self.parseUnary()) orelse return null;
+            return .{ .bool = !staticTruthy(v) };
+        }
+        if (self.pos < self.src.len and self.src[self.pos] == '-') {
+            self.pos += 1;
+            const v = (self.parseUnary()) orelse return null;
+            const n = staticToFloat(v) orelse return null;
+            return floatOrInt(-n);
+        }
+        return self.parsePostfix();
+    }
+
+    fn parsePostfix(self: *StaticEval) ?std.json.Value {
+        var value = (self.parsePrimary()) orelse return null;
+        while (true) {
+            self.skipWs();
+            if (self.pos >= self.src.len) return value;
+            const c = self.src[self.pos];
+            if (c == '.') {
+                if (self.pos + 1 < self.src.len and self.src[self.pos + 1] == '.') return null;
+                self.pos += 1;
+                const name = self.parseIdent() orelse return null;
+                value = memberOf(value, name) orelse return null;
+            } else if (c == '[') {
+                self.pos += 1;
+                const key = (self.parseTernary()) orelse return null;
+                self.skipWs();
+                if (self.pos >= self.src.len or self.src[self.pos] != ']') return null;
+                self.pos += 1;
+                value = indexOf(value, key) orelse return null;
+            } else if (c == '(') {
+                return null; // calls are dynamic by definition here
+            } else return value;
+        }
+    }
+
+    fn memberOf(v: std.json.Value, name: []const u8) ?std.json.Value {
+        if (v == .object) return v.object.get(name) orelse .null;
+        if (v == .string and std.mem.eql(u8, name, "length")) return .{ .integer = @intCast(v.string.len) };
+        if (v == .array and std.mem.eql(u8, name, "length")) return .{ .integer = @intCast(v.array.items.len) };
+        return null;
+    }
+
+    fn indexOf(v: std.json.Value, key: std.json.Value) ?std.json.Value {
+        if (staticToFloat(key)) |n| {
+            if (n != @trunc(n)) return null;
+            const idx: i64 = @intFromFloat(n);
+            if (v == .array) {
+                if (idx < 0 or idx >= @as(i64, @intCast(v.array.items.len))) return .null;
+                return v.array.items[@intCast(idx)];
+            }
+            if (v == .string) {
+                if (idx < 0 or idx >= @as(i64, @intCast(v.string.len))) return .null;
+                return .{ .string = v.string[@intCast(idx)..][0..1] };
+            }
+            return null;
+        }
+        if (key == .string) return memberOf(v, key.string);
+        return null;
+    }
+
+    fn parseIdent(self: *StaticEval) ?[]const u8 {
+        self.skipWs();
+        const start = self.pos;
+        if (start >= self.src.len or !isIdentStart(self.src[start])) return null;
+        self.pos += 1;
+        while (self.pos < self.src.len and isIdentChar(self.src[self.pos])) self.pos += 1;
+        return self.src[start..self.pos];
+    }
+
+    fn parsePrimary(self: *StaticEval) ?std.json.Value {
+        self.skipWs();
+        if (self.pos >= self.src.len) return null;
+        const c = self.src[self.pos];
+        if (c == '(') {
+            self.pos += 1;
+            const inner = (self.parseTernary()) orelse return null;
+            self.skipWs();
+            if (self.pos >= self.src.len or self.src[self.pos] != ')') return null;
+            self.pos += 1;
+            return inner;
+        }
+        if (c == '"' or c == '\'' or c == '`') return self.parseString();
+        if (std.ascii.isDigit(c) or (c == '.' and self.pos + 1 < self.src.len and std.ascii.isDigit(self.src[self.pos + 1])))
+            return self.parseNumber();
+        if (c == '[') return self.parseArrayLiteral();
+        if (c == '{') return self.parseObjectLiteral();
+        if (isIdentStart(c)) {
+            const name = self.parseIdent() orelse return null;
+            if (std.mem.eql(u8, name, "true")) return .{ .bool = true };
+            if (std.mem.eql(u8, name, "false")) return .{ .bool = false };
+            if (std.mem.eql(u8, name, "null") or std.mem.eql(u8, name, "undefined")) return .null;
+            const found = self.env.get(name) orelse return null;
+            return found.*;
+        }
+        return null;
+    }
+
+    fn parseNumber(self: *StaticEval) ?std.json.Value {
+        const start = self.pos;
+        var saw_dot = false;
+        var saw_exp = false;
+        while (self.pos < self.src.len) {
+            const c = self.src[self.pos];
+            if (std.ascii.isDigit(c)) {
+                self.pos += 1;
+            } else if (c == '.' and !saw_dot and !saw_exp) {
+                saw_dot = true;
+                self.pos += 1;
+            } else if ((c == 'e' or c == 'E') and !saw_exp) {
+                saw_exp = true;
+                self.pos += 1;
+                if (self.pos < self.src.len and (self.src[self.pos] == '+' or self.src[self.pos] == '-')) self.pos += 1;
+            } else break;
+        }
+        const text = self.src[start..self.pos];
+        if (!saw_dot and !saw_exp) {
+            if (std.fmt.parseInt(i64, text, 10)) |n| return .{ .integer = n } else |_| {}
+        }
+        const f = std.fmt.parseFloat(f64, text) catch return null;
+        return floatOrInt(f);
+    }
+
+    fn parseString(self: *StaticEval) ?std.json.Value {
+        const quote = self.src[self.pos];
+        self.pos += 1;
+        var out: std.ArrayList(u8) = .empty;
+        while (self.pos < self.src.len) {
+            const c = self.src[self.pos];
+            self.pos += 1;
+            if (c == quote) return .{ .string = out.toOwnedSlice(self.a) catch return null };
+            if (c == '\n' and quote != '`') return null;
+            if (quote == '`' and c == '$' and self.pos < self.src.len and self.src[self.pos] == '{') return null;
+            if (c != '\\') {
+                out.append(self.a, c) catch return null;
+                continue;
+            }
+            if (self.pos >= self.src.len) return null;
+            const esc = self.src[self.pos];
+            self.pos += 1;
+            switch (esc) {
+                'n' => out.append(self.a, '\n') catch return null,
+                't' => out.append(self.a, '\t') catch return null,
+                'r' => out.append(self.a, '\r') catch return null,
+                '0' => out.append(self.a, 0) catch return null,
+                'x' => {
+                    if (self.pos + 2 > self.src.len) return null;
+                    const hex = std.fmt.parseInt(u8, self.src[self.pos..][0..2], 16) catch return null;
+                    self.pos += 2;
+                    out.append(self.a, hex) catch return null;
+                },
+                'u' => {
+                    if (self.pos < self.src.len and self.src[self.pos] == '{') return null;
+                    if (self.pos + 4 > self.src.len) return null;
+                    const cp = std.fmt.parseInt(u21, self.src[self.pos..][0..4], 16) catch return null;
+                    self.pos += 4;
+                    var buf: [4]u8 = undefined;
+                    const len = std.unicode.utf8Encode(cp, &buf) catch return null;
+                    out.appendSlice(self.a, buf[0..len]) catch return null;
+                },
+                '\n' => {},
+                else => out.append(self.a, esc) catch return null,
+            }
+        }
+        return null;
+    }
+
+    fn parseArrayLiteral(self: *StaticEval) ?std.json.Value {
+        self.pos += 1; // [
+        var items = std.json.Array.init(self.a);
+        self.skipWs();
+        if (self.pos < self.src.len and self.src[self.pos] == ']') {
+            self.pos += 1;
+            return .{ .array = items };
+        }
+        while (true) {
+            const v = (self.parseTernary()) orelse return null;
+            items.append(v) catch return null;
+            self.skipWs();
+            if (self.pos < self.src.len and self.src[self.pos] == ',') {
+                self.pos += 1;
+                self.skipWs();
+                if (self.pos < self.src.len and self.src[self.pos] == ']') {
+                    self.pos += 1;
+                    break;
+                }
+                continue;
+            }
+            if (self.pos < self.src.len and self.src[self.pos] == ']') {
+                self.pos += 1;
+                break;
+            }
+            return null;
+        }
+        return .{ .array = items };
+    }
+
+    fn parseObjectLiteral(self: *StaticEval) ?std.json.Value {
+        self.pos += 1; // {
+        var map: std.json.ObjectMap = .empty;
+        self.skipWs();
+        if (self.pos < self.src.len and self.src[self.pos] == '}') {
+            self.pos += 1;
+            return .{ .object = map };
+        }
+        while (true) {
+            self.skipWs();
+            if (self.pos >= self.src.len) return null;
+            const c = self.src[self.pos];
+            const key: []const u8 = blk: {
+                if (c == '"' or c == '\'' or c == '`') {
+                    const s = (self.parseString()) orelse return null;
+                    break :blk s.string;
+                }
+                break :blk self.parseIdent() orelse return null;
+            };
+            self.skipWs();
+            if (self.pos >= self.src.len or self.src[self.pos] != ':') return null;
+            self.pos += 1;
+            const v = (self.parseTernary()) orelse return null;
+            map.put(self.a, key, v) catch return null;
+            self.skipWs();
+            if (self.pos < self.src.len and self.src[self.pos] == ',') {
+                self.pos += 1;
+                self.skipWs();
+                if (self.pos < self.src.len and self.src[self.pos] == '}') {
+                    self.pos += 1;
+                    break;
+                }
+                continue;
+            }
+            if (self.pos < self.src.len and self.src[self.pos] == '}') {
+                self.pos += 1;
+                break;
+            }
+            return null;
+        }
+        return .{ .object = map };
+    }
+};
+
+fn isIdentStart(c: u8) bool {
+    return std.ascii.isAlphabetic(c) or c == '_' or c == '$';
+}
+
+fn isIdentChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_' or c == '$';
+}
+
+fn evalStaticExpr(a: Allocator, env: *const StaticEnv, text: []const u8) ?std.json.Value {
+    var ev = StaticEval{ .a = a, .env = env, .src = std.mem.trim(u8, text, " \t\r\n") };
+    const value = ev.parseExpr() orelse return null;
+    ev.skipWs();
+    if (ev.pos != ev.src.len) return null;
+    return value;
+}
+
+/// Scans initialized declarations (`const|let|var NAME = <expr>;`) in script
+/// text and records those whose initializer evaluates statically against
+/// the running environment — in source order, like execution. Captured
+/// initializers stop at the first top-level semicolon (bracket/string
+/// aware); anything unevaluable is skipped, never an error.
+fn scanLiteralDecls(a: Allocator, env: *StaticEnv, src: []const u8) void {
+    var i: usize = 0;
+    while (i < src.len) {
+        // Find the next declaration keyword at a word boundary.
+        const kw_len: usize = blk: {
+            if (startsWithAscii(src[i..], "const ") or startsWithAscii(src[i..], "const\t")) break :blk 6;
+            if (startsWithAscii(src[i..], "let ") or startsWithAscii(src[i..], "let\t")) break :blk 4;
+            if (startsWithAscii(src[i..], "var ") or startsWithAscii(src[i..], "var\t")) break :blk 4;
+            i += 1;
+            continue;
+        };
+        var pos = i + kw_len;
+        while (pos < src.len and std.ascii.isWhitespace(src[pos])) pos += 1;
+        const name_start = pos;
+        // Every path below advances `i` past the keyword first: a malformed
+        // declaration (destructuring, comparison, ...) must never respin.
+        i = pos;
+        if (pos >= src.len or !isIdentStart(src[pos])) continue;
+        pos += 1;
+        while (pos < src.len and isIdentChar(src[pos])) pos += 1;
+        const name = src[name_start..pos];
+        while (pos < src.len and std.ascii.isWhitespace(src[pos])) pos += 1;
+        if (pos >= src.len or src[pos] != '=') continue;
+        if (pos + 1 < src.len and (src[pos + 1] == '=' or src[pos + 1] == '>')) continue;
+        pos += 1;
+        i = pos;
+        // Capture until top-level ';' (or a newline at depth 0 as ASI).
+        const init_start = pos;
+        var depth_paren: usize = 0;
+        var depth_brack: usize = 0;
+        var depth_brace: usize = 0;
+        var quote: u8 = 0;
+        var end: ?usize = null;
+        var j = pos;
+        while (j < src.len) {
+            const c = src[j];
+            if (quote != 0) {
+                if (c == '\\') {
+                    j += 2;
+                    continue;
+                }
+                if (c == quote) quote = 0;
+                j += 1;
+                continue;
+            }
+            switch (c) {
+                '"', '\'', '`' => quote = c,
+                '(' => depth_paren += 1,
+                ')' => if (depth_paren > 0) {
+                    depth_paren -= 1;
+                },
+                '[' => depth_brack += 1,
+                ']' => if (depth_brack > 0) {
+                    depth_brack -= 1;
+                },
+                '{' => depth_brace += 1,
+                '}' => if (depth_brace > 0) {
+                    depth_brace -= 1;
+                },
+                ';' => if (depth_paren == 0 and depth_brack == 0 and depth_brace == 0) {
+                    end = j;
+                },
+                else => {},
+                '\n' => if (depth_paren == 0 and depth_brack == 0 and depth_brace == 0 and end == null) {
+                    // ASI candidate: only stop if the initializer so far is
+                    // complete (balanced and non-empty); the evaluator is
+                    // the final judge either way.
+                    const so_far = std.mem.trim(u8, src[init_start..j], " \t\r");
+                    if (so_far.len > 0) end = j;
+                },
+            }
+            if (end != null) break;
+            j += 1;
+        }
+        const init_end = end orelse src.len;
+        if (evalStaticExpr(a, env, src[init_start..init_end])) |value| {
+            const holder = a.create(std.json.Value) catch continue;
+            holder.* = value;
+            env.put(a, name, holder) catch continue;
+        }
+        i = @max(init_end, i + 1);
+    }
+}
+
+fn appendJsonValue(out: *std.ArrayList(u8), a: Allocator, v: std.json.Value) !void {
+    switch (v) {
+        .null => try out.appendSlice(a, "null"),
+        .bool => |b| try out.appendSlice(a, if (b) "true" else "false"),
+        .integer => |n| try out.appendSlice(a, try std.fmt.allocPrint(a, "{d}", .{n})),
+        .float => |n| try out.appendSlice(a, try std.fmt.allocPrint(a, "{d}", .{n})),
+        .number_string => |s| try out.appendSlice(a, s),
+        .string => |s| try appendJsonString(a, out, s),
+        .array => |arr| {
+            try out.append(a, '[');
+            for (arr.items, 0..) |item, idx| {
+                if (idx > 0) try out.append(a, ',');
+                try appendJsonValue(out, a, item);
+            }
+            try out.append(a, ']');
+        },
+        .object => |obj| {
+            try out.append(a, '{');
+            var it = obj.iterator();
+            var first = true;
+            while (it.next()) |entry| {
+                if (!first) try out.append(a, ',');
+                first = false;
+                try appendJsonString(a, out, entry.key_ptr.*);
+                try out.append(a, ':');
+                try appendJsonValue(out, a, entry.value_ptr.*);
+            }
+            try out.append(a, '}');
+        },
+    }
+}
+
+/// Builds the static environment as JSON text: the seeded `__norsaData`
+/// object (when given) plus every literal-initialized variable found in
+/// `scripts` (layout, page, then component scripts, in execution order).
+/// The compiler parses it back into its own arena (see compileAllocSeeded).
+pub fn buildEnvJsonAlloc(allocator: Allocator, scripts: []const []const u8, seed_json: ?[]const u8) ![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    var env: StaticEnv = .empty;
+    if (seed_json) |seed| {
+        if (std.json.parseFromSliceLeaky(std.json.Value, a, seed, .{})) |tree| {
+            const holder = try a.create(std.json.Value);
+            holder.* = tree;
+            try env.put(a, "__norsaData", holder);
+        } else |_| {}
+    }
+    for (scripts) |script| scanLiteralDecls(a, &env, script);
+
+    var object: std.json.ObjectMap = .empty;
+    var it = env.iterator();
+    while (it.next()) |entry| try object.put(a, entry.key_ptr.*, entry.value_ptr.*.*);
+    var out: std.ArrayList(u8) = .empty;
+    try appendJsonValue(&out, a, .{ .object = object });
+    return allocator.dupe(u8, out.items);
+}
+
+fn appendHtmlTextEscaped(a: Allocator, out: *std.ArrayList(u8), s: []const u8) !void {
+    for (s) |c| switch (c) {
+        '&' => try out.appendSlice(a, "&amp;"),
+        '<' => try out.appendSlice(a, "&lt;"),
+        '>' => try out.appendSlice(a, "&gt;"),
+        else => try out.append(a, c),
+    };
+}
+
 pub const Expr = struct { inner: []const u8, end: usize };
+
+/// One text binding inside an `{#each}` body, recorded so server-rendered
+/// clones can pre-fill it per item.
+const RecText = struct { id: []const u8, expr: []const u8 };
+/// One attribute binding inside an `{#each}` body; the emitted template
+/// copy carries a `{{norsa:a<id>}}` token clones substitute their value for.
+const RecAttr = struct { id: []const u8, parts: []const Part };
+/// One `{#if}` chain inside an `{#each}` body, for clone branch reveal.
+const RecIf = struct { id: []const u8, conds: []const ?[]const u8 };
 
 const Compiler = struct {
     a: Allocator,
@@ -491,6 +1198,15 @@ const Compiler = struct {
     js: std.ArrayList(u8) = .empty,
     next_id: *usize,
     blocks: std.ArrayList(Block) = .empty,
+    /// Server-evaluation environment: seeded `__norsaData` and variables
+    /// bound to literal initializers (plus loop item/index while cloning).
+    env: StaticEnv = .empty,
+    /// True while compiling an `{#each}` body: bindings are recorded so
+    /// static iterations can be cloned with per-item values pre-filled.
+    recording: bool = false,
+    rec_text: std.ArrayList(RecText) = .empty,
+    rec_attr: std.ArrayList(RecAttr) = .empty,
+    rec_ifs: std.ArrayList(RecIf) = .empty,
     /// True while compiling inside a `{#each}` body: emitted ids must be
     /// prefixed with the runtime `prefix` parameter of the loop factory.
     each_prefix: bool = false,
@@ -536,6 +1252,37 @@ const Compiler = struct {
         return std.fmt.allocPrint(self.a, "'{s}'", .{id});
     }
 
+    fn evalStatic(self: *Compiler, text: []const u8) ?std.json.Value {
+        return evalStaticExpr(self.a, &self.env, text);
+    }
+
+    /// The text a static value pre-fills with, mirroring the runtime's
+    /// `str()` (null/undefined render empty). Containers stay dynamic.
+    fn staticText(self: *Compiler, v: std.json.Value) ?[]const u8 {
+        return switch (v) {
+            .null => "",
+            .bool => |b| if (b) "true" else "false",
+            .integer, .float, .string, .number_string => staticToJsString(self.a, v),
+            .array, .object => null,
+        };
+    }
+
+    /// The full value of a bound attribute when every part is static
+    /// (guarded parts never are), else null.
+    fn staticPartsText(self: *Compiler, parts: []const Part) ?[]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        for (parts) |part| switch (part) {
+            .literal => out.appendSlice(self.a, part.literal) catch return null,
+            .expression => |expr| {
+                const v = self.evalStatic(expr) orelse return null;
+                const text = self.staticText(v) orelse return null;
+                out.appendSlice(self.a, text) catch return null;
+            },
+            .guarded => return null,
+        };
+        return out.toOwnedSlice(self.a) catch null;
+    }
+
     // ── `{ … }` handling ──
 
     fn braceAt(self: *Compiler, source: []const u8, start: usize) !usize {
@@ -547,12 +1294,21 @@ const Compiler = struct {
             const condition = std.mem.trim(u8, parsed.inner["{#if".len - 1 ..], " \t\r\n");
             if (condition.len == 0) return error.MissingIfCondition;
             const id = try self.nextId('c');
-            // Every branch ships hidden: the condition is only known once the
-            // runtime flush runs, and a closed overlay must not be visible (or
-            // readable) before that. The flush sets the active branch back to
-            // `display:contents`.
-            try self.emit("<span data-n-i=\"{s}.0\" style=\"display:none\">", .{id});
-            try self.blocks.append(self.a, .{ .id = id, .conds = .empty });
+            var block = Block{ .id = id, .conds = .empty };
+            if (self.evalStatic(condition)) |v| {
+                if (staticTruthy(v)) {
+                    block.static_taken = 0;
+                } else {
+                    block.static_exhausted = true;
+                }
+            }
+            // Branches ship hidden: the condition is normally only known once
+            // the runtime flush runs, and a closed overlay must not be
+            // visible (or readable) before that. A statically proven branch
+            // ships visible instead; the flush sets the same state either
+            // way, so hydration agrees.
+            try self.emit("<span data-n-i=\"{s}.0\"{s}>", .{ id, if (block.static_taken == 0) " style=\"display:contents\"" else " style=\"display:none\"" });
+            try self.blocks.append(self.a, block);
             try self.blocks.items[self.blocks.items.len - 1].conds.append(self.a, condition);
             return parsed.end;
         }
@@ -593,17 +1349,43 @@ const Compiler = struct {
             const saved_html = self.html;
             const saved_js = self.js;
             const saved_prefix = self.each_prefix;
+            const saved_recording = self.recording;
+            const saved_rec_text = self.rec_text;
+            const saved_rec_attr = self.rec_attr;
+            const saved_rec_ifs = self.rec_ifs;
             self.html = .empty;
             self.js = .empty;
             self.each_prefix = true;
+            self.recording = true;
+            self.rec_text = .empty;
+            self.rec_attr = .empty;
+            self.rec_ifs = .empty;
             const body_end = try self.runEachBody(source, parsed.end);
             const body_html = self.html;
             const body_js = self.js;
+            const rec_text = self.rec_text;
+            const rec_attr = self.rec_attr;
+            const rec_ifs = self.rec_ifs;
             self.html = saved_html;
             self.js = saved_js;
             self.each_prefix = saved_prefix;
+            self.recording = saved_recording;
+            self.rec_text = saved_rec_text;
+            self.rec_attr = saved_rec_attr;
+            self.rec_ifs = saved_rec_ifs;
             try self.html.appendSlice(self.a, body_html.items);
-            try self.html.appendSlice(self.a, "</template></span>");
+            try self.html.appendSlice(self.a, "</template>");
+            // Server-rendered clones: when the iterable evaluates statically
+            // (seeded rows, literal arrays), one pre-filled copy per item
+            // follows the template for first paint / no-JS readers. The
+            // loop factory removes non-template children on its first run
+            // and re-clones identically, so hydration agrees either way.
+            if (self.evalStatic(expr)) |iterable| {
+                if (iterable == .array and iterable.array.items.len <= 200) {
+                    try self.appendEachClones(&self.html, body_html.items, rec_text.items, rec_attr.items, rec_ifs.items, ident, iterable.array.items);
+                }
+            }
+            try self.html.appendSlice(self.a, "</span>");
             try self.emitJs("__n.each({s}, () => ({s}), (prefix, {s}, __ni) => {{\n", .{ try self.jsId(id), expr, ident });
             try self.js.appendSlice(self.a, body_js.items);
             try self.js.appendSlice(self.a, "});\n");
@@ -636,6 +1418,84 @@ const Compiler = struct {
         return error.UnclosedEach;
     }
 
+    /// Appends one pre-filled clone of an `{#each}` body per item: text
+    /// bindings evaluated with the item bound, attribute tokens substituted,
+    /// and statically-decided `{#if}` branches revealed. Anything that does
+    /// not evaluate keeps the template's literal-only rendering (the
+    /// runtime fills it on flush, as today).
+    fn appendEachClones(self: *Compiler, out: *std.ArrayList(u8), body_html: []const u8, rec_text: []const RecText, rec_attr: []const RecAttr, rec_ifs: []const RecIf, ident: []const u8, items: []const std.json.Value) !void {
+        const saved_item = self.env.get(ident);
+        const saved_index = self.env.get("__ni");
+        defer {
+            if (saved_item) |p| {
+                _ = self.env.put(self.a, ident, p) catch {};
+            } else {
+                _ = self.env.remove(ident);
+            }
+            if (saved_index) |p| {
+                _ = self.env.put(self.a, "__ni", p) catch {};
+            } else {
+                _ = self.env.remove("__ni");
+            }
+        }
+        for (items, 0..) |elem, idx| {
+            _ = self.env.put(self.a, ident, &items[idx]) catch return;
+            const idx_holder = try self.a.create(std.json.Value);
+            idx_holder.* = .{ .integer = @intCast(idx) };
+            _ = self.env.put(self.a, "__ni", idx_holder) catch return;
+            _ = elem;
+
+            var clone: []const u8 = body_html;
+            for (rec_text) |rec| {
+                const v = self.evalStatic(rec.expr) orelse continue;
+                const text = self.staticText(v) orelse continue;
+                const needle = try std.fmt.allocPrint(self.a, "<span data-n-t=\"{s}\">", .{rec.id});
+                clone = try self.replacePrefilledText(clone, needle, text);
+            }
+            for (rec_attr) |rec| {
+                const token = try std.fmt.allocPrint(self.a, "{{{{norsa:a{s}}}}}", .{rec.id});
+                const value = self.staticPartsText(rec.parts) orelse literalsOnlyParts(self.a, rec.parts);
+                var escaped: std.ArrayList(u8) = .empty;
+                try appendAttrEscaped(self.a, &escaped, value);
+                clone = try replaceOnceAlloc(self.a, clone, token, escaped.items);
+            }
+            for (rec_ifs) |rec| {
+                var taken: ?usize = null;
+                for (rec.conds, 0..) |cond, ci| {
+                    if (cond) |expr| {
+                        const v = self.evalStatic(expr) orelse break;
+                        if (staticTruthy(v)) {
+                            taken = ci;
+                            break;
+                        }
+                    } else {
+                        taken = ci;
+                        break;
+                    }
+                }
+                if (taken) |t| {
+                    const needle = try std.fmt.allocPrint(self.a, "data-n-i=\"{s}.{d}\" style=\"display:none\"", .{ rec.id, t });
+                    const repl = try std.fmt.allocPrint(self.a, "data-n-i=\"{s}.{d}\" style=\"display:contents\"", .{ rec.id, t });
+                    clone = try replaceOnceAlloc(self.a, clone, needle, repl);
+                }
+            }
+            try out.appendSlice(self.a, clone);
+        }
+    }
+
+    /// Replaces the inner text of the first span matching `open_tag` with
+    /// escaped `text` (used to pre-fill SSR clones).
+    fn replacePrefilledText(self: *Compiler, haystack: []const u8, open_tag: []const u8, text: []const u8) ![]const u8 {
+        const at = std.mem.indexOf(u8, haystack, open_tag) orelse return haystack;
+        const after_open = at + open_tag.len;
+        const close = std.mem.indexOfPos(u8, haystack, after_open, "</span>") orelse return haystack;
+        var out: std.ArrayList(u8) = .empty;
+        try out.appendSlice(self.a, haystack[0..after_open]);
+        try appendHtmlTextEscaped(self.a, &out, text);
+        try out.appendSlice(self.a, haystack[close..]);
+        return out.toOwnedSlice(self.a);
+    }
+
     fn textBinding(self: *Compiler, source: []const u8, start: usize) !usize {
         const parsed = try readExpr(source, start);
         if (parsed.inner.len == 0) {
@@ -643,6 +1503,19 @@ const Compiler = struct {
             return parsed.end;
         }
         const id = try self.nextId('t');
+        if (self.recording) try self.rec_text.append(self.a, .{ .id = id, .expr = parsed.inner });
+        // Server pre-render: a statically evaluable expression ships with
+        // its initial text already inside the span. The runtime flush
+        // writes the same value, so hydration is invisible either way.
+        if (self.evalStatic(parsed.inner)) |v| {
+            if (self.staticText(v)) |text| {
+                try self.emit("<span data-n-t=\"{s}\">", .{id});
+                try appendHtmlTextEscaped(self.a, &self.html, text);
+                try self.html.appendSlice(self.a, "</span>");
+                try self.emitJs("__n.text({s}, () => ({s}));\n", .{ try self.jsId(id), parsed.inner });
+                return parsed.end;
+            }
+        }
         try self.emit("<span data-n-t=\"{s}\"></span>", .{id});
         try self.emitJs("__n.text({s}, () => ({s}));\n", .{ try self.jsId(id), parsed.inner });
         return parsed.end;
@@ -659,12 +1532,29 @@ const Compiler = struct {
             return error.ElseAfterElse;
         try self.html.appendSlice(self.a, "</span>");
         block.branch += 1;
-        try self.emit("<span data-n-i=\"{s}.{d}\" style=\"display:none\">", .{ block.id, block.branch });
+        var visible = false;
+        if (block.static_taken == null and block.static_exhausted) {
+            if (condition) |expr| {
+                if (self.evalStatic(expr)) |v| {
+                    if (staticTruthy(v)) {
+                        block.static_taken = block.branch;
+                        visible = true;
+                    }
+                    // known falsy: stays exhausted for a following {:else}
+                } else {
+                    block.static_exhausted = false;
+                }
+            } else {
+                visible = true; // {:else} after an all-false static chain
+            }
+        }
+        try self.emit("<span data-n-i=\"{s}.{d}\"{s}>", .{ block.id, block.branch, if (visible) " style=\"display:contents\"" else " style=\"display:none\"" });
         try block.conds.append(self.a, condition);
     }
 
     fn endChain(self: *Compiler) !void {
         const block = try self.currentBlock();
+        if (self.recording) try self.rec_ifs.append(self.a, .{ .id = block.id, .conds = block.conds.items });
         try self.html.appendSlice(self.a, "</span>");
         try self.emitJs("__n.chain({s}, [", .{try self.jsId(block.id)});
         for (block.conds.items, 0..) |condition, index| {
@@ -731,10 +1621,36 @@ const Compiler = struct {
         const id = try self.nextId('T');
         try self.html.appendSlice(self.a, source[tag.start..tag.tag_end]);
         try self.emit(" data-n-tt=\"{s}\">", .{id});
-        for (parts) |part| switch (part) {
-            .literal => try self.html.appendSlice(self.a, part.literal),
-            .expression, .guarded => {},
-        };
+        var joined: std.ArrayList(u8) = .empty;
+        var all_static = true;
+        blk_loop: for (parts) |part| {
+            switch (part) {
+                .literal => try joined.appendSlice(self.a, part.literal),
+                .expression => |expr| {
+                    const v = self.evalStatic(expr) orelse {
+                        all_static = false;
+                        break :blk_loop;
+                    };
+                    const text = self.staticText(v) orelse {
+                        all_static = false;
+                        break :blk_loop;
+                    };
+                    try joined.appendSlice(self.a, text);
+                },
+                .guarded => {
+                    all_static = false;
+                    break :blk_loop;
+                },
+            }
+        }
+        if (all_static) {
+            try appendHtmlTextEscaped(self.a, &self.html, joined.items);
+        } else {
+            for (parts) |part| switch (part) {
+                .literal => try self.html.appendSlice(self.a, part.literal),
+                .expression, .guarded => {},
+            };
+        }
         try self.emitJs("__n.title({s}, ", .{try self.jsId(id)});
         try self.appendPartsJs(parts);
         try self.js.appendSlice(self.a, ");\n");
@@ -844,6 +1760,30 @@ const Compiler = struct {
             .literal => try literals.appendSlice(self.a, part.literal),
             .expression, .guarded => {},
         };
+        if (self.each_prefix) {
+            // Template copy: literal text plus a per-binding token the SSR
+            // clones substitute their computed value for (see braceAt). The
+            // runtime overwrites the attribute on flush either way.
+            if (self.recording) try self.rec_attr.append(self.a, .{ .id = id, .parts = parts });
+            try self.html.append(self.a, ' ');
+            try self.html.appendSlice(self.a, name);
+            try self.html.appendSlice(self.a, "=\"");
+            try appendAttrEscaped(self.a, &self.html, literals.items);
+            try self.emit("{{{{norsa:a{s}}}}}", .{id});
+            try self.html.append(self.a, '"');
+            return;
+        }
+        if (self.staticPartsText(parts)) |computed| {
+            // Fully static value: ship it whole instead of literals-only.
+            if (computed.len > 0 or static_present) {
+                try self.html.append(self.a, ' ');
+                try self.html.appendSlice(self.a, name);
+                try self.html.appendSlice(self.a, "=\"");
+                try appendAttrEscaped(self.a, &self.html, computed);
+                try self.html.append(self.a, '"');
+            }
+            return;
+        }
         if (literals.items.len > 0 or static_present) {
             try self.html.append(self.a, ' ');
             try self.html.appendSlice(self.a, name);
@@ -1242,6 +2182,25 @@ fn isCloseTagAt(source: []const u8, at: usize, name: []const u8) bool {
 
 /// Reads the expression of a `{ … }` starting at `start`, skipping strings and
 /// nested braces. Returns the inner text and the index just past the `}`.
+/// Replaces the first occurrence of `needle` in `haystack`. Absent needle
+/// returns the haystack unchanged (arena-owned by the caller either way).
+fn replaceOnceAlloc(a: Allocator, haystack: []const u8, needle: []const u8, replacement: []const u8) ![]const u8 {
+    const at = std.mem.indexOf(u8, haystack, needle) orelse return haystack;
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, haystack[0..at]);
+    try out.appendSlice(a, replacement);
+    try out.appendSlice(a, haystack[at + needle.len ..]);
+    return out.toOwnedSlice(a);
+}
+
+fn literalsOnlyParts(a: Allocator, parts: []const Part) []const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (parts) |part| {
+        if (part == .literal) out.appendSlice(a, part.literal) catch return "";
+    }
+    return out.toOwnedSlice(a) catch "";
+}
+
 pub fn readExpr(source: []const u8, start: usize) !Expr {
     if (start >= source.len or source[start] != '{') return error.NotABinding;
     var depth: usize = 1;
@@ -1588,6 +2547,25 @@ test "runtime queues onMount callbacks until the page mounts" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.__norsaDestroyQueues") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.__norsaDestroy = fireDestroy") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "setScope: (name) => { destroyScope = name; }") != null);
+}
+
+test "static bindings pre-render from seeded rows and literal variables" {
+    const allocator = std.testing.allocator;
+    const scripts = [_][]const u8{"const greeting = 'hi';\nlet unused = computeThing();\nconst { destructured } = source;\n"};
+    const env_json = try buildEnvJsonAlloc(allocator, &scripts, "{\"todos\":{\"rows\":[{\"title\":\"milk\"}]}}");
+    defer allocator.free(env_json);
+
+    var next_id: usize = 0;
+    const compiled = try compileAllocSeeded(allocator, "<p>{greeting} {__norsaData.todos.rows[0].title} {missingName}</p>", &next_id, env_json);
+    defer allocator.free(compiled.html);
+    defer allocator.free(compiled.js);
+    // Literal-initialized and seeded values ship pre-filled; anything the
+    // evaluator cannot prove stays an empty span for the runtime.
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, ">hi<") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, ">milk<") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.html, "data-n-t=\"t3\"></span>") != null);
+    // The bindings themselves are still registered for updates.
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.text('t1'") != null);
 }
 
 test "inline arrow handlers compile into event bindings" {

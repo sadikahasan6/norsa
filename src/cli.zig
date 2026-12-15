@@ -19,6 +19,7 @@ const studio = @import("studio.zig");
 const auth = @import("auth.zig");
 const request_body = @import("body.zig");
 const ws = @import("ws.zig");
+const bindings = @import("bindings.zig");
 const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
@@ -3006,6 +3007,17 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return;
     }
 
+    // The shared runtime asset the pages reference by hashed name.
+    if (std.mem.eql(u8, pollPathname(request.head.target), runtimeAssetPath(io))) {
+        try request.respond(runtimeAssetJsCached(io), .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = "text/javascript; charset=utf-8" },
+                .{ .name = "cache-control", .value = "no-store" },
+            },
+        });
+        return;
+    }
+
     if (router.isReloadRequest(request.head.target)) {
         // Cheap path: when this path was rendered before, its dependency
         // files' identity answers the poll without rendering again — the
@@ -3469,6 +3481,31 @@ fn currentDepIdentity(io: std.Io, pathname: []const u8) ?DepIds {
     defer dep_mutex.unlock(io);
     const deps = dep_map.get(pathname) orelse return null;
     return depIdsOf(io, deps.files);
+}
+
+// The shared runtime asset (see bindings.runtimeAssetName): pages reference
+// it by hashed name, this process caches the bytes + path once. Guarded by
+// dep_mutex (the same lock protocol as the dep map).
+var runtime_asset_path_cache: ?[]const u8 = null;
+var runtime_asset_js_cache: ?[]const u8 = null;
+
+fn runtimeAssetPath(io: std.Io) []const u8 {
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    if (runtime_asset_path_cache) |p| return p;
+    const name = bindings.runtimeAssetName(dep_allocator) catch return "/_norsa.js";
+    const full = std.fmt.allocPrint(dep_allocator, "/{s}", .{name}) catch return "/_norsa.js";
+    runtime_asset_path_cache = full;
+    return full;
+}
+
+fn runtimeAssetJsCached(io: std.Io) []const u8 {
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    if (runtime_asset_js_cache) |js| return js;
+    const js = bindings.runtimeAssetJs(dep_allocator) catch return "";
+    runtime_asset_js_cache = js;
+    return js;
 }
 
 const hot_reload_client =

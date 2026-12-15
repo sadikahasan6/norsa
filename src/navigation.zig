@@ -56,7 +56,7 @@ pub const runtime_js =
     \\// Fetches the target document as html; null means "not a page", which
     \\// sends the browser to a plain navigation instead.
     \\const load = async (url) => {
-    \\const response = await fetch(url.href, { headers: { accept: 'text/html' }, cache: 'no-store' });
+    \\const response = await fetch(url.href, { headers: { accept: 'text/html' } });
     \\const type = (response.headers.get('content-type') || '').toLowerCase();
     \\if (type.indexOf('text/html') < 0) return null;
     \\const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -219,6 +219,22 @@ pub const runtime_js =
     \\if (url.pathname === location.pathname && url.search === location.search && url.hash !== location.hash) return;
     \\event.preventDefault();
     \\navigate(url.href, 'push', null);
+    \\});
+    \\
+    \\// Warm the HTTP cache for links the pointer (or a touch about to tap)
+    \\// is heading for, so the likely next navigation is already fetched.
+    \\// Same-origin HTML only, each URL once; failures are silent and the
+    \\// navigation load below re-fetches as needed.
+    \\const prefetched = new Set();
+    \\document.addEventListener('mouseover', (event) => {
+    \\const node = event.target;
+    \\const anchor = node && typeof node.closest === 'function' ? node.closest('a[href]') : null;
+    \\if (!anchor || anchor.hasAttribute('download')) return;
+    \\const url = urlOf(anchor.getAttribute('href'));
+    \\if (!url || url.origin !== location.origin) return;
+    \\if (prefetched.has(url.href)) return;
+    \\prefetched.add(url.href);
+    \\fetch(url.href, { headers: { accept: 'text/html' } }).catch(() => {});
     \\});
     \\
     \\window.addEventListener('popstate', (event) => {
