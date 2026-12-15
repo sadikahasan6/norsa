@@ -92,12 +92,12 @@ QUERY_ALLOW_ANONYMOUS=1</code></pre>
     A single statement is atomic on its own. To group several statements so they all commit or none do, wrap them in <code class="font-mono">tx()</code>:
 </p>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
-  fn placeOrder() {
-    tx(() =&gt; {
+  fn placeOrder() &#123;
+    tx(() =&gt; &#123;
       query("INSERT INTO orders (customer_id, total) VALUES ($1, $2) RETURNING id", [customer.id, total]);
       query("UPDATE stock SET on_hand = on_hand - $1 WHERE sku = $2", [qty, sku]);
-    });
-  }
+    &#125;);
+  &#125;
 &lt;/norsa:script&gt;</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     Inside the callback every <code class="font-mono">query()</code> runs on one pinned server session (one pooled connection on PostgreSQL, the engine transaction on SQLite). If the callback throws — a failed query throws — the whole group rolls back and the error propagates; otherwise it commits when the callback returns. A nested <code class="font-mono">tx()</code> simply joins the outer transaction. A session left idle for two minutes (its page vanished mid-transaction) is rolled back and its connection returned.
@@ -133,7 +133,7 @@ ns init auth</code></pre>
     </table>
 </div>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    Send <code class="font-mono text-sm">Accept: application/json</code> with a sign-in or sign-up POST and the endpoint answers JSON instead of redirecting: <code class="font-mono text-sm">401 {"ok":false,"error":"Wrong username or password"}</code> on bad credentials, <code class="font-mono text-sm">200 {"ok":true,"redirect":"/protected"}</code> (with the session cookie set) on success — so a form can show the error inline, with no reload. The demo auth page that <code class="font-mono text-sm">ns init auth</code> writes already submits this way.
+    Send <code class="font-mono text-sm">Accept: application/json</code> with a sign-in or sign-up POST and the endpoint answers JSON instead of redirecting: <code class="font-mono text-sm">401 &#123;"ok":false,"error":"Wrong username or password"&#125;</code> on bad credentials, <code class="font-mono text-sm">200 &#123;"ok":true,"redirect":"/protected"&#125;</code> (with the session cookie set) on success — so a form can show the error inline, with no reload. The demo auth page that <code class="font-mono text-sm">ns init auth</code> writes already submits this way.
 </p>
 <pre class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;#if norsa.signedIn&#125;
   &lt;p&gt;Hello, &#123;norsa.user.name&#125;&lt;/p&gt;
