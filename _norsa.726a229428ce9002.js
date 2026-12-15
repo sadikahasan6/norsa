@@ -388,26 +388,58 @@ globalThis.formData = () => (globalThis.__n_formData == null ? {} : globalThis._
 // statements written literally in this project's sources are accepted:
 // the server holds that allowlist, so a value must arrive as a
 // `$1`-style parameter instead of being pasted into the SQL.
-globalThis.query = (sql, params) => { if (globalThis.__norsaQueryMissing) return globalThis.__norsaQueryMissing = true, { rows: [] };
+globalThis.__norsaTxId = null;
+globalThis.__norsaPost = (payload) => {
+if (globalThis.__norsaQueryMissing) return null;
 const request = new XMLHttpRequest();
 request.open('POST', '/_norsa/query', false);
 request.setRequestHeader('content-type', 'application/json');
 const csrfMatch = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
 if (csrfMatch) request.setRequestHeader('x-csrf-token', decodeURIComponent(csrfMatch[1]));
-request.send(JSON.stringify({ sql, params: params || [] }));
+request.send(JSON.stringify(payload));
 // A static host has no `/_norsa/query`: the browser gets 404 (or 405,
-// or a network failure as status 0). Treat that as "no rows" instead
-// of throwing, so the rest of the page script still runs and the final
-// `__n.flush()` applies the bindings (icons keep their size). A real
-// server error still throws, so a broken query stays visible.
-if (request.status === 0 || request.status === 404 || request.status === 405)
-return globalThis.__norsaQueryMissing = true, { rows: [] };
+// or a network failure as status 0). Treat that as "no rows" (null
+// here) instead of throwing, so the rest of the page script still
+// runs and the final `__n.flush()` applies the bindings (icons keep
+// their size). A real server error still throws, so a broken query
+// stays visible.
+if (request.status === 0 || request.status === 404 || request.status === 405) {
+globalThis.__norsaQueryMissing = true;
+return null;
+}
 if (request.status < 200 || request.status >= 400)
 throw new Error('database query failed (' + request.status + '): ' + request.responseText);
-const parsed = JSON.parse(request.responseText || '{}');
+return JSON.parse(request.responseText || '{}');
+};
+globalThis.query = (sql, params) => {
+const payload = { sql, params: params || [] };
+if (globalThis.__norsaTxId) payload.tx_id = globalThis.__norsaTxId;
+const parsed = globalThis.__norsaPost(payload);
 return parsed && parsed.rows ? parsed : { rows: [] };
 };
+// `tx(fn)` runs every `query()` inside `fn` on one pinned server
+// session: all of them commit together, or — if `fn` throws — none
+// do. Synchronous like `query()`, so it drops into form actions:
+// `tx(() => { query("INSERT … ($1)", [x]); query("UPDATE …"); });`
+// Inside a running transaction a nested `tx()` just runs `fn`.
+globalThis.tx = (fn) => {
+if (globalThis.__norsaTxId) return fn();
+const begun = globalThis.__norsaPost({ tx: 'begin' });
+const id = begun && begun.tx;
+if (!id) return fn();
+globalThis.__norsaTxId = id;
+try {
+const result = fn();
+globalThis.__norsaTxId = null;
+globalThis.__norsaPost({ tx: 'commit', tx_id: id });
+return result;
+} catch (error) {
+globalThis.__norsaTxId = null;
+globalThis.__norsaPost({ tx: 'rollback', tx_id: id });
+throw error;
 }
-if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount });
+};
+}
+if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx });
 globalThis.__n = __n;
 })();
