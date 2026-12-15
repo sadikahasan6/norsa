@@ -165,26 +165,66 @@ pub const runtime_js =
     \\// onMount(fn), onMount([fn, …]) and onMount({ name: fn }) queue callbacks
     \\// that run once, in order, while the page mounts: after the first flush
     \\// and before the load event. A callback registered later runs at once.
+    \\// Each registration captures the destroy scope active at registration
+    \\// time ("layout" or "page", tagged by the compiler at the head of the
+    \\// layout and page parts): mount callbacks run after the whole block
+    \\// evaluated, when the current scope is no longer the registrar's.
     \\const mountQueue = [];
     \\let mountsRun = false;
-    \\const runMount = (fn) => {
-    \\try { fn(); } catch (err) {
+    \\let destroyScope = "page";
+    \\const runMount = (entry) => {
+    \\const prevScope = destroyScope;
+    \\destroyScope = entry.scope;
+    \\try { entry.fn(); } catch (err) {
     \\// A mount callback that throws is a page error like any other: the
     \\// development overlay names the file and line, production only has the
     \\// console. The queue keeps draining so the other callbacks still run.
-    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') { window.__norsaShowError(err); return; }
-    \\if (typeof console !== 'undefined') console.error(err);
+    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err);
+    \\else if (typeof console !== 'undefined') console.error(err);
     \\}
+    \\destroyScope = prevScope;
     \\};
     \\const onMount = (target) => {
     \\const add = (fn) => {
     \\if (typeof fn !== 'function') return;
-    \\if (mountsRun) runMount(fn); else mountQueue.push(fn);
+    \\if (mountsRun) runMount({ fn: fn, scope: destroyScope }); else mountQueue.push({ fn: fn, scope: destroyScope });
     \\};
     \\if (typeof target === 'function') add(target);
     \\else if (Array.isArray(target)) { for (const fn of target) add(fn); }
     \\else if (target) { for (const key in target) if (Object.prototype.hasOwnProperty.call(target, key)) add(target[key]); }
     \\};
+    \\// onDestroy(fn) (same target shapes as onMount) registers teardown for
+    \\// the current scope: page-scope callbacks fire before a client-side
+    \\// navigation swaps the body, layout-scope callbacks only on full
+    \\// unload (pagehide) — layouts persist across navigations while their
+    \\// scripts re-evaluate. Queues live on globalThis: this runtime
+    \\// re-evaluates on every navigation, but the outgoing page's
+    \\// registrations must survive until the navigation runtime fires them.
+    \\const destroyQueues = globalThis.__norsaDestroyQueues || (globalThis.__norsaDestroyQueues = { page: [], layout: [] });
+    \\const runDestroy = (fn) => {
+    \\try { fn(); } catch (err) {
+    \\if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err);
+    \\else if (typeof console !== 'undefined') console.error(err);
+    \\}
+    \\};
+    \\const onDestroy = (target) => {
+    \\const add = (fn) => {
+    \\if (typeof fn !== 'function') return;
+    \\(destroyScope === 'layout' ? destroyQueues.layout : destroyQueues.page).push(fn);
+    \\};
+    \\if (typeof target === 'function') add(target);
+    \\else if (Array.isArray(target)) { for (const fn of target) add(fn); }
+    \\else if (target) { for (const key in target) if (Object.prototype.hasOwnProperty.call(target, key)) add(target[key]); }
+    \\};
+    \\const fireDestroy = (which) => {
+    \\const lists = which === 'layout' ? [destroyQueues.layout] : which === 'all' ? [destroyQueues.page, destroyQueues.layout] : [destroyQueues.page];
+    \\for (const list of lists) { while (list.length > 0) runDestroy(list.pop()); }
+    \\};
+    \\globalThis.__norsaDestroy = fireDestroy;
+    \\if (typeof addEventListener === 'function' && !globalThis.__norsaDestroyWired) {
+    \\globalThis.__norsaDestroyWired = true;
+    \\addEventListener('pagehide', () => fireDestroy('all'));
+    \\}
     \\// Drained once by `__n.mount()` after the initial flush, so mount
     \\// callbacks see mounted markup; their state changes flush afterwards.
     \\const drainMounts = () => {
@@ -258,6 +298,8 @@ pub const runtime_js =
     \\loop.check();
     \\},
     \\onMount: onMount,
+    \\onDestroy: onDestroy,
+    \\setScope: (name) => { destroyScope = name; },
     \\mount: drainMounts,
     \\flush: flush,
     \\};
@@ -384,6 +426,7 @@ pub const runtime_js =
     \\globalThis.ws = __n_ws;
     \\globalThis.flush = __n.flush;
     \\globalThis.onMount = __n.onMount;
+    \\globalThis.onDestroy = __n.onDestroy;
     \\// `formData()` is the fields submitted to a form action, or an empty
     \\// object on a plain page load, so a page can read it without guarding.
     \\// An action page's state blocks run inside the compiled script's `try`
@@ -416,7 +459,7 @@ pub const runtime_js =
     \\return parsed && parsed.rows ? parsed : { rows: [] };
     \\};
     \\}
-    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onMount: __n.onMount });
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount });
 ;
 
 // ───────────────────────────── compiler ─────────────────────────────
@@ -1534,8 +1577,17 @@ test "runtime queues onMount callbacks until the page mounts" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "if (typeof target === 'function') add(target);") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "else if (Array.isArray(target))") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "for (const key in target)") != null);
-    // callbacks registered after the mount run immediately
-    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "if (mountsRun) runMount(fn); else mountQueue.push(fn);") != null);
+    // callbacks registered after the mount run immediately, and every
+    // registration captures the destroy scope active at the call site
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "if (mountsRun) runMount({ fn: fn, scope: destroyScope }); else mountQueue.push({ fn: fn, scope: destroyScope });") != null);
+    // onDestroy mirrors onMount's shapes into per-scope queues on globalThis
+    // (the runtime re-evaluates per navigation; registrations must not), and
+    // the navigation runtime fires the page queue before swapping bodies.
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.onDestroy = __n.onDestroy") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "onDestroy: onDestroy,") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.__norsaDestroyQueues") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "globalThis.__norsaDestroy = fireDestroy") != null);
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "setScope: (name) => { destroyScope = name; }") != null);
 }
 
 test "inline arrow handlers compile into event bindings" {

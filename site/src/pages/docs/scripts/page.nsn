@@ -37,6 +37,7 @@
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">onMount(fn)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs once after the page mounts. Great for themes and focus.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">onDestroy(fn)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs the teardown for the scope it was registered in: page registrations fire before client-side navigation swaps the body, layout registrations only on unload. Clear timers, sockets, and listeners there.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">urlMatch(pattern):attr</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Attribute directive that applies an attribute only while the current URL matches <code class="font-mono">pattern</code> (or the element's own <code class="font-mono">href</code> when omitted). Used for active-link styling.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">goto(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Client-side navigation with active-link updates.</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">redirect(url)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Full navigation to another document.</td></tr>
@@ -49,6 +50,10 @@
         </tbody>
     </table>
 </div>
+
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono text-sm">onMount</code> and <code class="font-mono text-sm">onDestroy</code> pair up per scope. A page script's destroy callbacks run when client-side navigation is about to replace the page; a layout script's run only when the document unloads, because layouts persist across navigations while their scripts re-evaluate. Anything a page starts — an interval, a WebSocket, a window listener — should be released in the matching <code class="font-mono text-sm">onDestroy</code>, or it keeps firing against a page that no longer exists.
+</p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Form actions</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;

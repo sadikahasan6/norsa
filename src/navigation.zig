@@ -176,6 +176,9 @@ pub const runtime_js =
     \\else if (mode === 'replace') history.replaceState({ norsa: true }, '', page.url.href);
     \\const apply = () => {
     \\if (token !== sequence) return;
+    \\// Tear down the outgoing page scope (timers, sockets, listeners)
+    \\// before its DOM is replaced; layout scope survives (see bindings).
+    \\try { if (typeof window.__norsaDestroy === 'function') window.__norsaDestroy('page'); } catch (err) { logError(err); }
     \\try {
     \\mergeHead(page.doc);
     \\replaceBody(page.doc);
@@ -270,6 +273,8 @@ test "navigation runtime is injected once before the head close tag" {
     const head_close = std.mem.indexOf(u8, document, "</head>") orelse return error.TestUnexpectedResult;
     try std.testing.expect(injected < head_close);
     try std.testing.expect(std.mem.indexOf(u8, document, "window.__norsaNav") != null);
+    // the outgoing page scope is torn down before the body swap
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__norsaDestroy('page')") != null);
 
     // a second pass recognises the runtime and leaves the document alone
     const again = try injectIntoDocumentAlloc(allocator, document);

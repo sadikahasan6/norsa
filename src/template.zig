@@ -443,7 +443,8 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         std.mem.indexOf(u8, document_with_head, "redirect(") != null or
         std.mem.indexOf(u8, document_with_head, "query(") != null or
         std.mem.indexOf(u8, document_with_head, "formData(") != null or
-        std.mem.indexOf(u8, document_with_head, "onMount(") != null;
+        std.mem.indexOf(u8, document_with_head, "onMount(") != null or
+        std.mem.indexOf(u8, document_with_head, "onDestroy(") != null;
     const needs_script = layout_scripts.items.len > 0 or
         page_extracted.blocks.len > page_prefix.blocks or
         component_scripts.items.len > 0 or
@@ -451,9 +452,24 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         markup_uses_runtime or
         data_seed_json != null;
     const document_with_script = if (needs_script) blk: {
+        // Destroy-scope tags ride on the same line as each part's first line
+        // (no newline added), so source-map line numbers stay aligned.
+        // Layout registrations are layout-scoped; the page tag resets the
+        // scope before page (and component) code runs. See onDestroy in
+        // bindings.zig.
+        const layout_text = if (layout_scripts.items.len > 0)
+            try std.fmt.allocPrint(allocator, "__n.setScope(\"layout\");{s}", .{layout_scripts.items})
+        else
+            try allocator.dupe(u8, "");
+        defer allocator.free(layout_text);
+        const page_text = if (page_extracted.script.len > 0)
+            try std.fmt.allocPrint(allocator, "__n.setScope(\"page\");{s}", .{page_extracted.script})
+        else
+            try allocator.dupe(u8, "");
+        defer allocator.free(page_text);
         const parts = [_]ScriptPart{
-            .{ .text = layout_scripts.items, .segs = layout_segments.items },
-            .{ .text = page_extracted.script, .segs = page_segments.items },
+            .{ .text = layout_text, .segs = layout_segments.items },
+            .{ .text = page_text, .segs = page_segments.items },
             .{ .text = component_scripts.items, .segs = component_segments.items },
         };
         const block = try buildScriptBlockAlloc(allocator, &parts, bindings_js.items);

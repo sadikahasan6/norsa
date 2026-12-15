@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Scoped `onDestroy(fn)` teardown hooks: registrations from a page script
+  fire before client-side navigation swaps the body; registrations from a
+  layout script fire only on unload (layouts persist across navigations
+  while their scripts re-evaluate). Clear timers, sockets, and listeners
+  there instead of leaking them across navigations.
+- `ns upgrade` falls back to `fetch(1)` where `curl` is absent (FreeBSD),
+  and the install scripts verify the downloaded archive against the
+  published `dist/checksums.txt` before installing.
+
 ## 0.1.0
 
 First feature milestone since 0.0.9. Still pre-1.0: breaking changes may

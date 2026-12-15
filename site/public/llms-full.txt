@@ -340,6 +340,7 @@ Clicks: {count}
 - Helper — What it does
 
 - onMount(fn) — Runs once after the page mounts. Great for themes and focus.
+- onDestroy(fn) — Runs the teardown for the scope it was registered in: page registrations fire before client-side navigation swaps the body, layout registrations only on unload. Clear timers, sockets, and listeners there.
 - urlMatch(pattern):attr — Attribute directive that applies an attribute only while the current URL matches pattern (or the element's own href when omitted). Used for active-link styling.
 - goto(url) — Client-side navigation with active-link updates.
 - redirect(url) — Full navigation to another document.
@@ -349,6 +350,8 @@ Clicks: {count}
 - __norsaData — Rows the server seeded from <norsa:data> blocks, keyed by declaration name in the same { rows } shape as query() . See Database & auth.
 - formData() — Reads the current form in an action handler.
 - Actions — Registers named handlers for action= forms.
+
+`onMount` and `onDestroy` pair up per scope. A page script's destroy callbacks run when client-side navigation is about to replace the page; a layout script's run only when the document unloads, because layouts persist across navigations while their scripts re-evaluate. Anything a page starts — an interval, a WebSocket, a window listener — should be released in the matching `onDestroy`, or it keeps firing against a page that no longer exists.
 
 ## Form actions
 
