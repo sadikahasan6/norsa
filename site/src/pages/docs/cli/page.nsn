@@ -28,6 +28,7 @@
             <tr><td class="px-4 py-3 font-mono font-medium">ns serve</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Serve <code class="font-mono">dist/</code> without rebuilding it.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns serve --static</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Serve <code class="font-mono">dist-static/</code> as a static site, without dynamic rendering.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns db:studio</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Open a local browser for the project database.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns db:migrate</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Apply pending migrations from <code class="font-mono">migrations/</code> (also applied automatically at <code class="font-mono">ns dev</code> / <code class="font-mono">ns serve</code> startup).</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns version</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Print the installed CLI version.</td></tr>
         </tbody>
     </table>

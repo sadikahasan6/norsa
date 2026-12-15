@@ -21,6 +21,8 @@ const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
 const api = @import("api.zig");
+const worker_pool_mod = @import("worker_pool.zig");
+const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
 
 const default_port: u16 = 8080;
@@ -59,6 +61,8 @@ const CliMode = enum {
     db_studio,
     db_restore_help,
     db_restore,
+    db_migrate_help,
+    db_migrate,
     init_help,
     init,
     init_auth_help,
@@ -89,6 +93,10 @@ pub fn cliMode(args: []const []const u8) CliMode {
     if (std.mem.eql(u8, args[1], "db:restore")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_restore_help;
         return .db_restore;
+    }
+    if (std.mem.eql(u8, args[1], "db:migrate")) {
+        if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_migrate_help;
+        return .db_migrate;
     }
     if (std.mem.eql(u8, args[1], "db:studio")) {
         if (args.len > 2 and (std.mem.eql(u8, args[2], "--help") or std.mem.eql(u8, args[2], "-h"))) return .db_studio_help;
@@ -343,6 +351,9 @@ const DbSettings = struct {
     /// `DB_SSLROOTCERT`: the CA file `verify-full` verifies the server
     /// against, instead of the system CA bundle.
     ssl_root: ?[]const u8 = null,
+    /// `DB_POOL`: how many Postgres connections the pool may open
+    /// (clamped 1..64, default 8). Ignored on SQLite.
+    pool: usize = 8,
 };
 
 fn defaultDbSettings() DbSettings {
@@ -476,6 +487,7 @@ fn runDbRestore(init: std.process.Init) !void {
 /// project asked for one, Postgres otherwise.
 fn applyDbSettings(io: std.Io, settings: DbSettings) !void {
     if (settings.engine == .sqlite) return db.initSqlite(io, settings.database, dbBackupsWantedFromEnv(io));
+    db.setPoolMax(io, settings.pool);
     return db.initAddress(
         settings.host,
         settings.port,
@@ -542,6 +554,10 @@ fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allo
         .password = password orelse defaults.password,
         .ssl_mode = if (ssl_mode) |value| parseSslMode(value) else defaults.ssl_mode,
         .ssl_root = ssl_root,
+        .pool = if (try envSetting(init, io, allocator, "DB_POOL")) |value|
+            std.math.clamp(std.fmt.parseInt(usize, value, 10) catch defaults.pool, 1, 64)
+        else
+            defaults.pool,
     };
 }
 
@@ -758,6 +774,7 @@ fn printHelp() !void {
             "  serve         Serve the production bundle from dist/\n" ++
             "  db:studio     Browse and query the project database in the browser\n" ++
             "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
+            "  db:migrate    Apply pending migrations from migrations/\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -1005,6 +1022,36 @@ fn printDbRestoreHelp() !void {
             "  Set `DB_BACKUPS=off` in `.env` to stop making copies.\n",
         .{},
     );
+}
+
+fn printDbMigrateHelp() !void {
+    std.debug.print(
+        "\x1b[32mApply pending schema migrations from `migrations/`.\x1b[0m\n" ++
+            "Usage: ns db:migrate\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Every `*.sql` file in `migrations/` applies in filename order\n" ++
+            "  (name them `0001_…`, `0002_…`). Each file runs in a transaction\n" ++
+            "  and is recorded in `norsa_migrations` with a checksum; editing\n" ++
+            "  an applied file is an error — add a new migration instead.\n" ++
+            "  `ns dev` and `ns serve` apply pending migrations at startup,\n" ++
+            "  so this command is for applying them by hand.\n",
+        .{},
+    );
+}
+
+fn runDbMigrate(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const settings = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, settings);
+    const report = migrate.applyAll(io, allocator) catch |err| {
+        std.debug.print("\x1b[31mMigration failed: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+    std.debug.print("Migrations: {d} applied, {d} already applied.\n", .{ report.applied, report.already });
 }
 
 fn printDbStudioHelp() !void {
@@ -1261,6 +1308,14 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return runDbStudio(init, studio_port);
+    }
+    if (std.mem.eql(u8, first_arg, "db:migrate")) {
+        while (args_it.next()) |argument| {
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printDbMigrateHelp();
+            std.debug.print("Unknown db:migrate option {s}. Usage: ns db:migrate\n", .{argument});
+            std.process.exit(2);
+        }
+        return runDbMigrate(init);
     }
     if (std.mem.eql(u8, first_arg, "db:restore")) {
         while (args_it.next()) |argument| {
@@ -1573,6 +1628,9 @@ fn initializeProject(init: std.process.Init) !void {
         \\# DB_SSLMODE=require
         \\# DB_SSLROOTCERT=
         \\
+        \\# Postgres connections kept open in the pool (1..64, default 8).
+        \\# DB_POOL=8
+        \\
         \\# `query(sql, params)` runs project SQL with the server's database
         \\# identity, so /_norsa/query requires a signed-in session. Only
         \\# statements written in the project's own sources can run. The sample
@@ -1637,6 +1695,9 @@ fn initializeProject(init: std.process.Init) !void {
         \\# ssl = off needs it.
         \\# DB_SSLMODE=require
         \\# DB_SSLROOTCERT=
+        \\
+        \\# Postgres connections kept open in the pool (1..64, default 8).
+        \\# DB_POOL=8
         \\
         \\# `query(sql, params)` runs project SQL with the server's database
         \\# identity, so /_norsa/query requires a signed-in session. Only
@@ -1857,6 +1918,20 @@ fn createDbDir(init: std.process.Init) void {
 /// On a terminal both questions are asked the way a project initializer asks
 /// them; a script passes `--engine`/`--database` instead and gets the
 /// documented defaults when it passes neither.
+const migrations_readme =
+    \\# Migrations
+    \\
+    \\Every `*.sql` file in this folder is a schema migration. Add files
+    \\named in order (`0001_create_invoices.sql`, `0002_add_totals.sql`, …);
+    \\`ns dev` and `ns serve` apply the pending ones at startup, each in
+    \\its own transaction, and record them in the `norsa_migrations` table
+    \\with a checksum of the file. Run `ns db:migrate` to apply by hand.
+    \\
+    \\Never edit a migration that has been applied — the checksum check
+    \\refuses to start. Add a new file instead.
+    \\
+;
+
 fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
@@ -1909,6 +1984,13 @@ fn initializeDatabase(init: std.process.Init, options: InitDbOptions) !void {
     // The sample page scaffolded above reads `todos` through a server-seeded
     // data block, so create its table now while the choice is fresh.
     ensureDataTable(init);
+    // The migrations folder the servers apply at startup (see migrate.zig):
+    // created once, with a README explaining the convention.
+    {
+        const cwd = std.Io.Dir.cwd();
+        try cwd.createDirPath(io, "migrations");
+        _ = createTemplateFile(io, "migrations/README.md", migrations_readme) catch {};
+    }
     std.debug.print("Next: `ns init auth`, then `ns dev`.\n", .{});
 }
 
@@ -2911,6 +2993,9 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         if (db_settings.engine == .sqlite) db_notice_path = db_settings.database;
     }
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
+    if (migrate.applyAll(io, allocator)) |report| {
+        _ = report;
+    } else |err| std.debug.print("\x1b[31mmigrations: {}\x1b[0m\n", .{err});
     // Only the `query()` statements written in the project sources may run.
     db.loadProjectStatements(io, allocator) catch |err| std.debug.print("query allowlist: {}\n", .{err});
 
@@ -2938,13 +3023,27 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Development \x1b[0m\n\nServer running at http://127.0.0.1:{d}/\n", .{ build_options.version, port });
     warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
 
+    // Bounded worker pool: a browser opens speculative connections and
+    // then sits on them while it waits for the requests already in flight,
+    // so serving one connection at a time would queue everything behind an
+    // idle socket. Workers overlap a page's parallel asset fetches without
+    // the unbounded thread-per-connection cost; thread-per-connection
+    // stays as the fallback when no worker could start.
+    var dev_ctx = DevServeCtx{ .io = io };
+    const worker_count = worker_pool_mod.defaultWorkerCount();
+    const worker_pool = worker_pool_mod.Pool(DevServeCtx, serveStreamCtx).init(
+        io,
+        &dev_ctx,
+        worker_count,
+        worker_pool_mod.defaultQueueCapacity(worker_count),
+    ) catch null;
+
     while (true) {
         const stream = try server.accept(io);
-        // A browser opens speculative connections and then sits on them while
-        // it waits for the requests already in flight. Serving one connection
-        // at a time meant that idle socket blocked the accept loop, so every
-        // later request queued behind it. Each connection gets its own thread
-        // instead, which also lets a page's parallel asset fetches overlap.
+        if (worker_pool) |pool| {
+            pool.submit(stream) catch stream.close(io);
+            continue;
+        }
         const thread = std.Thread.spawn(.{}, serveConnection, .{ io, stream }) catch |err| {
             // Out of threads: still answer the connection rather than drop it.
             std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
@@ -2953,6 +3052,14 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         };
         thread.detach();
     }
+}
+
+const DevServeCtx = struct {
+    io: std.Io,
+};
+
+fn serveStreamCtx(ctx: *DevServeCtx, stream: std.Io.net.Stream) void {
+    serveConnection(ctx.io, stream);
 }
 
 /// Runs one connection to completion on its own thread.

@@ -28,6 +28,7 @@ Clicks: {count}
 - goto(url) — Client-side navigation with active-link updates.
 - redirect(url) — Full navigation to another document.
 - query(sql, params) — Runs SQL against the configured database and returns rows.
+- tx(fn) — Runs every query() inside fn in one transaction: all commit together, or all roll back if fn throws. See Database & auth.
 - ws(path, onMessage, onStatus?) — Joins the WebSocket room at /_norsa/ws/<room> and returns { send, close } . Everything a client sends is broadcast to the whole room. See WebSockets below.
 - flush() — Re-renders bindings now. Event handlers flush on their own; async callbacks (timers, WebSocket messages) call it explicitly after mutating state.
 - __norsaData — Rows the server seeded from <norsa:data> blocks, keyed by declaration name in the same { rows } shape as query() . See Database & auth.

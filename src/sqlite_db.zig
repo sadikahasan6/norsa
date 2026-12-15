@@ -44,7 +44,12 @@ var configured_io: ?std.Io = null;
 /// Keeps automatic safe copies of the database after each write. On by
 /// default; a project can turn it off with `DB_BACKUPS=off` in `.env`.
 var backups_enabled: bool = true;
-const connection_allocator = std.heap.page_allocator;
+/// The connection's own allocator. The engine deep-clones the store for
+/// every write statement's atomicity snapshot and re-encodes the whole
+/// image on every commit — thousands of allocations per write — so this
+/// is the fast thread-safe free-list allocator, not the page allocator
+/// (an mmap per allocation made each clone/encode dominate write cost).
+const connection_allocator = std.heap.smp_allocator;
 
 /// Turns automatic safe copies on or off. The copies are made by the engine
 /// after each successful write; off means no copy is written.
@@ -405,6 +410,115 @@ test "index order follows the key, not insertion order" {
     try std.testing.expectEqual(@as(usize, 1), rows.rows.len);
     try std.testing.expectEqualStrings("aardvark", rows.rows[0][0].text);
     _ = slugIdx;
+}
+
+test "changed-page commits survive shrink and growth across reopen" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-shrink-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        _ = try query(a, "CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT NOT NULL)", &.{});
+        // Enough rows to span several pages, then delete most of them so
+        // later images shrink — the changed-page commit must truncate
+        // cleanly, and recovery state must not resurrect trimmed pages.
+        var i: usize = 0;
+        while (i < 200) : (i += 1) {
+            _ = try query(a, "INSERT INTO t (id, body) VALUES ($1, $2)", &[_]std.json.Value{ .{ .integer = @intCast(i) }, .{ .string = "row-body-padding-padding" } });
+        }
+        _ = try query(a, "DELETE FROM t WHERE id < 190", &.{});
+        _ = try query(a, "UPDATE t SET body = 'survivor' WHERE id = 199", &.{});
+    }
+    close();
+
+    // Reopen from the file bytes alone.
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const rows = try query(a, "SELECT body FROM t WHERE id = 199", &.{});
+        try std.testing.expectEqual(@as(usize, 1), rows.rows.len);
+        try std.testing.expectEqualStrings("survivor", rows.rows[0][0].text);
+        const count = try query(a, "SELECT count(*) FROM t", &.{});
+        try std.testing.expectEqual(@as(i64, 10), count.rows[0][0].integer);
+        // Grow again after the shrink.
+        _ = try query(a, "INSERT INTO t (id, body) VALUES (500, 'after-shrink')", &.{});
+    }
+    close();
+
+    try configure(file, std.testing.io);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const rows = try query(arena_state.allocator(), "SELECT body FROM t WHERE id = 500", &.{});
+    try std.testing.expectEqual(@as(usize, 1), rows.rows.len);
+    try std.testing.expectEqualStrings("after-shrink", rows.rows[0][0].text);
+}
+
+test "a leftover subset journal restores its pages on open" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-recover-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+
+    try configure(file, io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        _ = try query(a, "CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT NOT NULL)", &.{});
+        var i: usize = 0;
+        while (i < 50) : (i += 1) {
+            _ = try query(a, "INSERT INTO t (id, body) VALUES ($1, 'recover-me-padding')", &[_]std.json.Value{.{ .integer = @intCast(i) }});
+        }
+    }
+    close();
+
+    // Snapshot the committed image, then simulate a crash mid-commit:
+    // page 2 is torn (garbage), and a subset journal holding page 2's
+    // committed bytes is left behind.
+    const committed = try std.Io.Dir.cwd().readFileAlloc(io, file, allocator, .limited(1 << 20));
+    defer allocator.free(committed);
+    var page_size: usize = @as(usize, std.mem.readInt(u16, committed[16..18], .big));
+    if (page_size == 1) page_size = 65536;
+    const page_count = std.mem.readInt(u32, committed[28..32], .big);
+    try std.testing.expect(page_count >= 2);
+
+    const journal_mod = @import("sqlite/storage/journal.zig");
+    const jb = try journal_mod.encodeJournalPages(allocator, committed, @intCast(page_size), 9, page_count, &.{2});
+    defer allocator.free(jb);
+
+    var db_file = try std.Io.Dir.cwd().openFile(io, file, .{ .mode = .read_write });
+    var garbage: [128]u8 = undefined;
+    @memset(&garbage, 0xff);
+    try db_file.writePositionalAll(io, &garbage, page_size);
+    db_file.close(io);
+
+    const journal_path = try std.fmt.allocPrint(allocator, "{s}-journal", .{file});
+    defer allocator.free(journal_path);
+    var jf = try std.Io.Dir.cwd().createFile(io, journal_path, .{ .read = true, .truncate = true });
+    try jf.writeStreamingAll(io, jb);
+    jf.close(io);
+
+    // Reopen: recovery restores page 2 from the journal before anything
+    // reads the header, and the sidecar is gone afterwards.
+    try configure(file, io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const rows = try query(arena_state.allocator(), "SELECT count(*) FROM t", &.{});
+        try std.testing.expectEqual(@as(i64, 50), rows.rows[0][0].integer);
+    }
+    try std.testing.expectError(error.FileNotFound, std.Io.Dir.cwd().statFile(io, journal_path, .{}));
 }
 
 test "deleting a middle row and the last row keeps all other rows after a rewrite" {

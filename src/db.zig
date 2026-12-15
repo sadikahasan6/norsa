@@ -13,8 +13,11 @@
 //! rows: booleans and integers become JSON-native values, everything else a
 //! string. The studio's script editor runs several statements per request
 //! through the simple query protocol (it has no parameters to bind); the
-//! endpoint that runs SQL from the browser stays on the extended one. One
-//! connection per query — fine for a dev server.
+//! endpoint that runs SQL from the browser stays on the extended one.
+//! Connections come from a small process-wide pool (`DB_POOL`, default 8),
+//! so queries reuse an open connection instead of paying a fresh TCP +
+//! TLS + SCRAM handshake each time; a `Session` pins one pooled connection
+//! for a whole transaction. SQLite keeps its single shared connection.
 
 const std = @import("std");
 const request_body = @import("body.zig");
@@ -175,6 +178,299 @@ fn closeTls(client: *?std.crypto.tls.Client) void {
     if (client.*) |*tls| tls.end() catch {};
 }
 
+/// Transaction state of a pooled Postgres connection, as last reported by
+/// its ReadyForQuery message ('I' idle, 'T' in transaction, 'E' failed).
+const TxStatus = enum { idle, in_tx, failed_tx };
+
+/// One pooled Postgres connection: the socket, its buffers, and the TLS
+/// layer live here so the connection can move between request threads.
+/// The struct is heap-allocated once and never moved, so the self-pointers
+/// (Conn into the socket reader/writer, TLS into both) stay valid.
+const PooledConn = struct {
+    stream: std.Io.net.Stream,
+    socket_read_buf: ?[]u8 = null,
+    socket_write_buf: ?[]u8 = null,
+    plain_buf: ?[]u8 = null,
+    tls_write_buf: ?[]u8 = null,
+    socket_reader: std.Io.net.Stream.Reader = undefined,
+    socket_writer: std.Io.net.Stream.Writer = undefined,
+    tls_client: ?std.crypto.tls.Client = null,
+    ca_bundle: std.crypto.Certificate.Bundle = .empty,
+    ca_lock: std.Io.RwLock = .init,
+    conn: Conn = undefined,
+    tx_status: TxStatus = .idle,
+    busy: bool = false,
+};
+
+/// Process-wide Postgres connection pool. Connections open lazily up to
+/// `pool_max` (`DB_POOL`, default 8) and are reused, removing the TCP +
+/// TLS + SCRAM handshake every query used to pay. Checkout blocks while
+/// every connection is busy, up to 30 seconds.
+var pool_mutex: std.Io.Mutex = .init;
+var pool_cond: std.Io.Condition = .init;
+var pool_slots: [64]?*PooledConn = @splat(null);
+var pool_total: usize = 0;
+var pool_max: usize = 8;
+
+/// Caps the pool at `max` connections (1..64). Call before serving.
+pub fn setPoolMax(io: std.Io, max: usize) void {
+    pool_mutex.lockUncancelable(io);
+    defer pool_mutex.unlock(io);
+    pool_max = std.math.clamp(max, 1, pool_slots.len);
+}
+
+fn pgCloseConn(io: std.Io, pooled: *PooledConn) void {
+    const a = std.heap.page_allocator;
+    if (pooled.tls_client) |*tls| {
+        tls.end() catch {};
+        pooled.socket_writer.interface.flush() catch {};
+    }
+    pooled.stream.close(io);
+    pooled.ca_bundle.deinit(a);
+    if (pooled.socket_read_buf) |buf| a.free(buf);
+    if (pooled.socket_write_buf) |buf| a.free(buf);
+    if (pooled.plain_buf) |buf| a.free(buf);
+    if (pooled.tls_write_buf) |buf| a.free(buf);
+    a.destroy(pooled);
+}
+
+/// Opens one Postgres connection (TCP, optional TLS, startup handshake
+/// until ReadyForQuery) and returns it ready for pooled reuse.
+fn pgOpenConn(io: std.Io) !*PooledConn {
+    const a = std.heap.page_allocator;
+    var stream = if (pg_address) |ip|
+        try ip.connect(io, .{ .mode = .stream })
+    else if (pg_host_name) |hn|
+        try hn.connect(io, pg_port, .{ .mode = .stream })
+    else
+        return error.DatabaseNotConfigured;
+
+    const pooled = a.create(PooledConn) catch |err| {
+        stream.close(io);
+        return err;
+    };
+    pooled.* = .{ .stream = stream };
+    errdefer pgCloseConn(io, pooled);
+
+    pooled.socket_read_buf = try a.alloc(u8, tls_socket_buffer_len);
+    pooled.socket_write_buf = try a.alloc(u8, tls_socket_buffer_len);
+    pooled.plain_buf = try a.alloc(u8, tls_socket_buffer_len);
+    pooled.tls_write_buf = try a.alloc(u8, 4096);
+    pooled.socket_reader = pooled.stream.reader(io, pooled.socket_read_buf.?);
+    pooled.socket_writer = pooled.stream.writer(io, pooled.socket_write_buf.?);
+    pooled.conn = .{
+        .io = io,
+        .reader = &pooled.socket_reader.interface,
+        .writer = &pooled.socket_writer.interface,
+        .socket_writer = &pooled.socket_writer.interface,
+    };
+
+    if (pg_ssl_mode != .disable) {
+        const now = std.Io.Clock.real.now(io);
+
+        // SSLRequest: int32 length (8) and the SSL request code. Postgres
+        // answers with a single `S` (proceed) or `N` (no TLS available) on
+        // the still-plain socket.
+        try pooled.conn.writer.writeAll(&[_]u8{ 0, 0, 0, 8, 4, 210, 22, 47 });
+        try pooled.conn.writer.flush();
+        const answer = try pooled.conn.reader.take(1);
+        switch (answer[0]) {
+            'S' => {},
+            'N' => return error.TlsUnsupported,
+            else => return error.Protocol,
+        }
+
+        if (pg_ssl_mode == .verify_full) {
+            if (pg_ssl_root) |path| {
+                // `DB_SSLROOTCERT` is a path as typed in `.env`: absolute
+                // for a system CA, or relative to the project root.
+                if (std.fs.path.isAbsolute(path)) {
+                    try pooled.ca_bundle.addCertsFromFilePathAbsolute(a, io, now, path);
+                } else {
+                    try pooled.ca_bundle.addCertsFromFilePath(a, io, now, .cwd(), path);
+                }
+            } else {
+                try pooled.ca_bundle.rescan(a, io, now);
+            }
+        }
+
+        var entropy: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
+        io.random(&entropy);
+        pooled.tls_client = try std.crypto.tls.Client.init(&pooled.socket_reader.interface, &pooled.socket_writer.interface, .{
+            .host = if (pg_ssl_mode == .verify_full) .{ .explicit = pg_host } else .no_verification,
+            .ca = if (pg_ssl_mode == .verify_full)
+                .{ .bundle = .{ .gpa = a, .io = io, .lock = &pooled.ca_lock, .bundle = &pooled.ca_bundle } }
+            else
+                .no_verification,
+            .read_buffer = pooled.plain_buf.?,
+            .write_buffer = pooled.tls_write_buf.?,
+            .entropy = &entropy,
+            .realtime_now = now,
+            // Every message below carries its own length, so a stream that
+            // stops early can never pass for a complete answer.
+            .allow_truncation_attacks = false,
+        });
+        pooled.conn.reader = &pooled.tls_client.?.reader;
+        pooled.conn.writer = &pooled.tls_client.?.writer;
+        try pooled.socket_writer.interface.flush();
+    }
+
+    try pgStartup(a, &pooled.conn);
+    return pooled;
+}
+
+fn poolCheckout(io: std.Io) !*PooledConn {
+    try pool_mutex.lock(io);
+    defer pool_mutex.unlock(io);
+    var waited: usize = 0;
+    while (true) {
+        for (&pool_slots) |*slot| {
+            if (slot.*) |pooled| {
+                if (!pooled.busy) {
+                    pooled.busy = true;
+                    return pooled;
+                }
+            }
+        }
+        var free_slot: ?usize = null;
+        for (pool_slots, 0..) |slot, idx| {
+            if (slot == null) {
+                free_slot = idx;
+                break;
+            }
+        }
+        if (pool_total < pool_max) {
+            if (free_slot) |idx| {
+                pool_total += 1;
+                pool_mutex.unlock(io);
+                const pooled = pgOpenConn(io) catch |err| {
+                    pool_mutex.lockUncancelable(io);
+                    pool_total -= 1;
+                    pool_cond.signal(io);
+                    pool_mutex.unlock(io);
+                    return err;
+                };
+                pool_mutex.lockUncancelable(io);
+                pooled.busy = true;
+                pool_slots[idx] = pooled;
+                return pooled;
+            }
+        }
+        if (waited >= 30) return error.PoolTimeout;
+        waited += 1;
+        pool_cond.waitTimeout(io, &pool_mutex, .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } }) catch |err| switch (err) {
+            error.Timeout => {},
+            error.Canceled => return error.Canceled,
+        };
+    }
+}
+
+fn poolCheckin(io: std.Io, pooled: *PooledConn, healthy: bool) void {
+    var discard = false;
+    pool_mutex.lockUncancelable(io);
+    if (healthy and pooled.tx_status == .idle) {
+        pooled.busy = false;
+    } else {
+        for (&pool_slots) |*slot| {
+            if (slot.* == pooled) slot.* = null;
+        }
+        pool_total -= 1;
+        discard = true;
+    }
+    pool_cond.signal(io);
+    pool_mutex.unlock(io);
+    if (discard) pgCloseConn(io, pooled);
+}
+
+/// A pinned database session: one pooled Postgres connection checked out
+/// for the caller's whole transaction, or (on SQLite) the shared engine
+/// connection, whose BEGIN/COMMIT the engine itself tracks. Statements run
+/// through a session stay on that one connection, so BEGIN…COMMIT groups
+/// them atomically.
+pub const Session = struct {
+    io: std.Io,
+    pooled: ?*PooledConn = null,
+
+    pub fn query(self: *Session, gpa: std.mem.Allocator, sql: []const u8, params: []const std.json.Value) !PgResult {
+        if (self.pooled) |pooled| return pgRunOnConn(gpa, pooled, sql, params, .extended);
+        return sqliteQuery(gpa, sql, params);
+    }
+
+    /// Runs a whole script (several statements, no parameters) on this
+    /// session — the migrations path.
+    pub fn script(self: *Session, gpa: std.mem.Allocator, sql: []const u8) !PgResult {
+        if (self.pooled) |pooled| return pgRunOnConn(gpa, pooled, sql, &.{}, .simple);
+        return sqliteQuery(gpa, sql, &.{});
+    }
+
+    pub fn begin(self: *Session, gpa: std.mem.Allocator) !void {
+        _ = try self.query(gpa, "BEGIN", &.{});
+    }
+
+    pub fn commit(self: *Session, gpa: std.mem.Allocator) !void {
+        _ = try self.query(gpa, "COMMIT", &.{});
+    }
+
+    pub fn rollback(self: *Session, gpa: std.mem.Allocator) !void {
+        _ = try self.query(gpa, "ROLLBACK", &.{});
+    }
+
+    /// Ends the session: best-effort rollback of anything still open, then
+    /// the connection returns to the pool (or is discarded when the
+    /// rollback could not clean it).
+    pub fn end(self: *Session) void {
+        const pooled = self.pooled orelse return;
+        self.pooled = null;
+        if (pooled.tx_status != .idle) {
+            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer arena_state.deinit();
+            _ = pgRunOnConn(arena_state.allocator(), pooled, "ROLLBACK", &.{}, .extended) catch {};
+        }
+        poolCheckin(self.io, pooled, pooled.tx_status == .idle);
+    }
+};
+
+/// Checks out a session for the caller's transaction span; pair with
+/// `destroySession` after `Session.end`.
+pub fn checkoutSession(io: std.Io) !*Session {
+    const a = std.heap.page_allocator;
+    const session = try a.create(Session);
+    session.* = .{ .io = io };
+    if (engine != .sqlite) {
+        session.pooled = poolCheckout(io) catch |err| {
+            a.destroy(session);
+            return err;
+        };
+    }
+    return session;
+}
+
+pub fn destroySession(session: *Session) void {
+    std.heap.page_allocator.destroy(session);
+}
+
+fn pgRun(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    sql: []const u8,
+    params: []const std.json.Value,
+    wire: Wire,
+) !PgResult {
+    if (engine == .sqlite) return sqliteQuery(gpa, sql, params);
+
+    const pooled = try poolCheckout(io);
+    var healthy = false;
+    defer poolCheckin(io, pooled, healthy);
+    const result = pgRunOnConn(gpa, pooled, sql, params, wire) catch |err| {
+        // A server error arrives after Sync, with the answer consumed to
+        // ReadyForQuery: the connection is clean and reusable when idle.
+        healthy = err == error.ServerError and pooled.tx_status == .idle;
+        return err;
+    };
+    healthy = pooled.tx_status == .idle;
+    return result;
+}
+
 /// How the statements travel to the server. One statement with parameters
 /// uses the extended protocol; the studio's script editor sends a whole script,
 /// which only the simple query protocol accepts.
@@ -203,99 +499,21 @@ pub fn pgScript(io: std.Io, gpa: std.mem.Allocator, sql: []const u8) !PgResult {
     return pgRun(io, gpa, sql, &.{}, .simple);
 }
 
-fn pgRun(
-    io: std.Io,
+fn pgRunOnConn(
     gpa: std.mem.Allocator,
+    pooled: *PooledConn,
     sql: []const u8,
     params: []const std.json.Value,
     wire: Wire,
 ) !PgResult {
-    if (engine == .sqlite) return sqliteQuery(gpa, sql, params);
+    const conn = &pooled.conn;
 
-    var stream = if (pg_address) |ip|
-        try ip.connect(io, .{ .mode = .stream })
-    else if (pg_host_name) |hn|
-        try hn.connect(io, pg_port, .{ .mode = .stream })
-    else
-        return error.DatabaseNotConfigured;
-    defer stream.close(io);
-
-    var socket_read_buf: [tls_socket_buffer_len]u8 = undefined;
-    var socket_write_buf: [tls_socket_buffer_len]u8 = undefined;
-    var plain_buf: [tls_socket_buffer_len]u8 = undefined;
-    var tls_write_buf: [4096]u8 = undefined;
-
-    var socket_reader = stream.reader(io, &socket_read_buf);
-    var socket_writer = stream.writer(io, &socket_write_buf);
-
-    var conn: Conn = .{
-        .io = io,
-        .reader = &socket_reader.interface,
-        .writer = &socket_writer.interface,
-        .socket_writer = &socket_writer.interface,
-    };
-
-    var tls_client: ?std.crypto.tls.Client = null;
-    var ca_bundle: std.crypto.Certificate.Bundle = .empty;
-    var ca_lock: std.Io.RwLock = .init;
-    var entropy: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
-    defer if (tls_client != null) {
-        closeTls(&tls_client);
-        socket_writer.interface.flush() catch {};
-    };
-    defer ca_bundle.deinit(gpa);
-
-    if (pg_ssl_mode != .disable) {
-        const now = std.Io.Clock.real.now(io);
-
-        // SSLRequest: int32 length (8) and the SSL request code. Postgres
-        // answers with a single `S` (proceed) or `N` (no TLS available) on
-        // the still-plain socket.
-        try conn.writer.writeAll(&[_]u8{ 0, 0, 0, 8, 4, 210, 22, 47 });
-        try conn.writer.flush();
-        const answer = try conn.reader.take(1);
-        switch (answer[0]) {
-            'S' => {},
-            'N' => return error.TlsUnsupported,
-            else => return error.Protocol,
-        }
-
-        if (pg_ssl_mode == .verify_full) {
-            if (pg_ssl_root) |path| {
-                // `DB_SSLROOTCERT` is a path as typed in `.env`: absolute
-                // for a system CA, or relative to the project root.
-                if (std.fs.path.isAbsolute(path)) {
-                    try ca_bundle.addCertsFromFilePathAbsolute(gpa, io, now, path);
-                } else {
-                    try ca_bundle.addCertsFromFilePath(gpa, io, now, .cwd(), path);
-                }
-            } else {
-                try ca_bundle.rescan(gpa, io, now);
-            }
-        }
-
-        io.random(&entropy);
-        tls_client = try std.crypto.tls.Client.init(&socket_reader.interface, &socket_writer.interface, .{
-            .host = if (pg_ssl_mode == .verify_full) .{ .explicit = pg_host } else .no_verification,
-            .ca = if (pg_ssl_mode == .verify_full)
-                .{ .bundle = .{ .gpa = gpa, .io = io, .lock = &ca_lock, .bundle = &ca_bundle } }
-            else
-                .no_verification,
-            .read_buffer = &plain_buf,
-            .write_buffer = &tls_write_buf,
-            .entropy = &entropy,
-            .realtime_now = now,
-            // Every message below carries its own length, so a stream that
-            // stops early can never pass for a complete answer.
-            .allow_truncation_attacks = false,
-        });
-        conn.reader = &tls_client.?.reader;
-        conn.writer = &tls_client.?.writer;
-        try socket_writer.interface.flush();
-    }
-
-    try pgStartup(gpa, &conn);
-
+    // Every message of the request is framed into one buffer and written
+    // once. Flushing per message made each small frame its own TCP
+    // segment, and Nagle + delayed ACK then stalled every query by ~40 ms
+    // — more than the query itself. One write, one segment, no stall.
+    var send_buf: std.ArrayList(u8) = .empty;
+    defer send_buf.deinit(gpa);
     if (wire == .simple) {
         // The simple query protocol carries the whole script as one
         // null-terminated string, so the server runs every statement in it,
@@ -305,7 +523,7 @@ fn pgRun(
         defer query.deinit(gpa);
         try query.appendSlice(gpa, sql);
         try query.append(gpa, 0);
-        try pgSend(&conn, 'Q', query.items);
+        try frameInto(&send_buf, gpa, 'Q', query.items);
     } else {
         // Parse once (an unnamed statement, types inferred), Bind the
         // parameters as text values, Describe the portal to learn the columns,
@@ -316,7 +534,7 @@ fn pgRun(
         try parse.append(gpa, 0); // unnamed statement
         try parse.appendSlice(gpa, sql);
         try parse.appendSlice(gpa, &.{ 0, 0, 0 }); // terminator + 0 parameter types
-        try pgSend(&conn, 'P', parse.items);
+        try frameInto(&send_buf, gpa, 'P', parse.items);
 
         if (params.len > std.math.maxInt(i16)) return error.InvalidParameter;
         var bind: std.ArrayList(u8) = .empty;
@@ -327,12 +545,15 @@ fn pgRun(
         try appendI16(&bind, gpa, @intCast(params.len));
         for (params) |value| try appendParam(&bind, gpa, value);
         try appendI16(&bind, gpa, 0); // text results
-        try pgSend(&conn, 'B', bind.items);
+        try frameInto(&send_buf, gpa, 'B', bind.items);
 
-        try pgSend(&conn, 'D', &.{ 'P', 0 }); // Describe portal
-        try pgSend(&conn, 'E', &.{ 0, 0, 0, 0, 0 }); // Execute portal
-        try pgSend(&conn, 'S', &.{}); // Sync
+        try frameInto(&send_buf, gpa, 'D', &.{ 'P', 0 }); // Describe portal
+        try frameInto(&send_buf, gpa, 'E', &.{ 0, 0, 0, 0, 0 }); // Execute portal
+        try frameInto(&send_buf, gpa, 'S', &.{}); // Sync
     }
+    try conn.writer.writeAll(send_buf.items);
+    try conn.writer.flush();
+    try conn.socket_writer.flush();
 
     var cols: []const PgCol = &[_]PgCol{};
     var rows: std.ArrayList([]const PgCell) = .empty;
@@ -342,7 +563,7 @@ fn pgRun(
     var failed = false;
 
     while (true) {
-        const msg = try pgMessage(gpa, &conn, &msg_buf);
+        const msg = try pgMessage(gpa, conn, &msg_buf);
         switch (msg[0]) {
             'T' => {
                 cols = try parseRowDescription(gpa, msg[5..]);
@@ -357,7 +578,16 @@ fn pgRun(
             },
             'C', 'I', 'N', 'S' => {}, // CommandComplete, EmptyQueryResponse, NoticeResponse, ParameterStatus
             '1', '2', 't', 'n', 's' => {}, // ParseComplete, BindComplete, ParameterDescription, NoData, PortalSuspended
-            'Z' => break, // ReadyForQuery, sent in response to Sync
+            'Z' => { // ReadyForQuery, sent in response to Sync; its status
+                // byte says whether the connection is idle, inside a
+                // transaction, or in a failed one (pool + sessions rely on it).
+                pooled.tx_status = switch (msg[5]) {
+                    'T' => .in_tx,
+                    'E' => .failed_tx,
+                    else => .idle,
+                };
+                break;
+            },
             'E' => {
                 // The server reported a problem with the statement itself.
                 // Sync was already sent, so the rest of the answer (ending
@@ -585,6 +815,17 @@ fn pgMessage(gpa: std.mem.Allocator, conn: *const Conn, buf: *std.ArrayList(u8))
     @memcpy(buf.items[0..5], &header);
     try conn.reader.readSliceAll(buf.items[5..]);
     return buf.items;
+}
+
+/// Appends one framed message (type byte, big-endian int32 length
+/// including itself, payload) to `out` without writing, so a whole
+/// request can go out in a single write (see `pgRunOnConn`).
+fn frameInto(out: *std.ArrayList(u8), gpa: std.mem.Allocator, kind: u8, payload: []const u8) !void {
+    var header: [5]u8 = undefined;
+    header[0] = kind;
+    std.mem.writeInt(u32, header[1..5], @intCast(4 + payload.len), .big);
+    try out.appendSlice(gpa, &header);
+    try out.appendSlice(gpa, payload);
 }
 
 /// Write one framed message: one type byte, a big-endian int32 length
@@ -839,8 +1080,13 @@ fn readI16(cursor: *usize, payload: []const u8) !i16 {
 /// optional in the protocol and defaults to none, so a caller may send just
 /// `{"sql":"…"}`.
 pub const QueryRequest = struct {
-    sql: []const u8,
+    sql: []const u8 = "",
     params: ?[]const std.json.Value = null,
+    /// Transaction control for the browser `tx()` helper: "begin",
+    /// "commit" or "rollback" (the last two with `tx_id`). Absent on a
+    /// statement request that carries `tx_id` to run inside that session.
+    tx: ?[]const u8 = null,
+    tx_id: ?[]const u8 = null,
 };
 
 /// The largest `POST /_norsa/query` body accepted. Both servers refuse a
@@ -1067,6 +1313,98 @@ pub fn resultJsonAlloc(allocator: std.mem.Allocator, result: PgResult) ![]u8 {
     return out.toOwnedSlice(allocator);
 }
 
+// ---------------------------------------------------------------------------
+// Browser transactions (`tx()` in page scripts)
+// ---------------------------------------------------------------------------
+
+/// Sessions pinned by `tx()` calls, keyed by an unguessable id the client
+/// echoes back. A session idle too long (its page vanished without commit
+/// or rollback) is swept: rolled back and its connection returned.
+const TxEntry = struct {
+    session: *Session,
+    last_used: i96,
+};
+var tx_mutex: std.Io.Mutex = .init;
+var tx_sessions: std.StringHashMapUnmanaged(TxEntry) = .empty;
+const tx_idle_timeout_ns: i96 = 120 * std.time.ns_per_s;
+
+fn txNow(io: std.Io) i96 {
+    return std.Io.Clock.awake.now(io).nanoseconds;
+}
+
+fn txSweep(io: std.Io) void {
+    const a = std.heap.page_allocator;
+    const now = txNow(io);
+    var expired: std.ArrayList([]const u8) = .empty;
+    tx_mutex.lockUncancelable(io);
+    var it = tx_sessions.iterator();
+    while (it.next()) |entry| {
+        if (now - entry.value_ptr.last_used > tx_idle_timeout_ns) {
+            expired.append(a, entry.key_ptr.*) catch {};
+        }
+    }
+    var sessions: std.ArrayList(*Session) = .empty;
+    for (expired.items) |key| {
+        if (tx_sessions.fetchRemove(key)) |kv| {
+            a.free(kv.key);
+            sessions.append(a, kv.value.session) catch {};
+        }
+    }
+    tx_mutex.unlock(io);
+    expired.deinit(a);
+    for (sessions.items) |session| {
+        session.end();
+        destroySession(session);
+    }
+    sessions.deinit(a);
+}
+
+fn txRegister(io: std.Io, session: *Session) ![]const u8 {
+    const a = std.heap.page_allocator;
+    var raw: [16]u8 = undefined;
+    io.random(&raw);
+    var id_buf: [32]u8 = undefined;
+    const encoded = std.base64.url_safe.Encoder.encode(&id_buf, &raw);
+    const id = try a.dupe(u8, encoded);
+    errdefer a.free(id);
+    tx_mutex.lockUncancelable(io);
+    defer tx_mutex.unlock(io);
+    try tx_sessions.put(a, id, .{ .session = session, .last_used = txNow(io) });
+    return id;
+}
+
+fn txPeek(io: std.Io, id: []const u8) ?*Session {
+    tx_mutex.lockUncancelable(io);
+    defer tx_mutex.unlock(io);
+    const entry = tx_sessions.getPtr(id) orelse return null;
+    entry.last_used = txNow(io);
+    return entry.session;
+}
+
+fn txTake(io: std.Io, id: []const u8) ?*Session {
+    tx_mutex.lockUncancelable(io);
+    defer tx_mutex.unlock(io);
+    const kv = tx_sessions.fetchRemove(id) orelse return null;
+    std.heap.page_allocator.free(kv.key);
+    return kv.value.session;
+}
+
+fn respondDatabaseError(request: *std.http.Server.Request, allocator: std.mem.Allocator, err: anyerror) !void {
+    const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
+    defer allocator.free(message);
+    try respondError(request, .internal_server_error, message);
+}
+
+fn respondJsonOk(request: *std.http.Server.Request, text: []const u8) !void {
+    try request.respond(text, .{
+        .extra_headers = &.{
+            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        },
+    });
+}
+
 /// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
 /// `{"rows":[...]}`. Shared by the development and production servers so both
 /// use the same database settings and the same JSON shape.
@@ -1097,6 +1435,49 @@ pub fn respondQueryRequest(
     };
     defer parsed.deinit();
 
+    // Transaction control (`tx()` in page scripts): begin pins a pooled
+    // session and answers with its id; commit/rollback end it. Statements
+    // carrying `tx_id` below run inside the session instead of checking a
+    // connection out per statement, which is what makes the group atomic.
+    txSweep(io);
+    if (parsed.value.tx) |op| {
+        if (std.mem.eql(u8, op, "begin")) {
+            const session = checkoutSession(io) catch |err| return respondDatabaseError(request, allocator, err);
+            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer arena_state.deinit();
+            session.begin(arena_state.allocator()) catch |err| {
+                session.end();
+                destroySession(session);
+                return respondDatabaseError(request, allocator, err);
+            };
+            const id = txRegister(io, session) catch |err| {
+                session.end();
+                destroySession(session);
+                return respondDatabaseError(request, allocator, err);
+            };
+            const text = try std.fmt.allocPrint(allocator, "{{\"rows\":[],\"tx\":\"{s}\"}}", .{id});
+            defer allocator.free(text);
+            return respondJsonOk(request, text);
+        }
+        if (std.mem.eql(u8, op, "commit") or std.mem.eql(u8, op, "rollback")) {
+            const id = parsed.value.tx_id orelse return respondError(request, .bad_request, "tx_id required\n");
+            const session = txTake(io, id) orelse return respondError(request, .bad_request, "unknown transaction\n");
+            defer {
+                session.end();
+                destroySession(session);
+            }
+            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+            defer arena_state.deinit();
+            if (std.mem.eql(u8, op, "commit")) {
+                session.commit(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err);
+            } else {
+                session.rollback(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err);
+            }
+            return respondJsonOk(request, "{\"rows\":[]}");
+        }
+        return respondError(request, .bad_request, "invalid tx operation\n");
+    }
+
     const sql = std.mem.trim(u8, parsed.value.sql, " \t\r\n");
     if (!isRunnableStatement(sql)) {
         return respondError(request, .bad_request, "query must be a single statement\n");
@@ -1108,23 +1489,24 @@ pub fn respondQueryRequest(
     const params = if (parsed.value.params) |values| values else &[_]std.json.Value{};
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
-    const result = pgQuery(io, arena_state.allocator(), parsed.value.sql, params) catch |err| {
-        const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
-        defer allocator.free(message);
-        return respondError(request, .internal_server_error, message);
-    };
+    const result = if (parsed.value.tx_id) |id| blk: {
+        const session = txPeek(io, id) orelse return respondError(request, .bad_request, "unknown transaction\n");
+        break :blk session.query(arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err);
+    } else pgQuery(io, arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err);
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
     try appendResultJson(allocator, &out, result);
+    if (parsed.value.tx_id) |id| {
+        // Echo the session id so the client knows the statement ran inside
+        // its transaction: {"rows":[...],"tx":"…"}.
+        _ = out.pop();
+        try out.appendSlice(allocator, ",\"tx\":");
+        try appendJsonString(allocator, &out, id);
+        try out.append(allocator, '}');
+    }
 
-    try request.respond(out.items, .{
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
-    });
+    try respondJsonOk(request, out.items);
 }
 
 /// Runs one SQLite statement and reports it in the same shape the Postgres
@@ -1232,6 +1614,29 @@ test "a query request without params is valid" {
     defer parsed.deinit();
     try std.testing.expectEqualStrings("SELECT 1", parsed.value.sql);
     try std.testing.expect(parsed.value.params == null);
+}
+
+test "a query request can carry a transaction operation" {
+    const begun = try std.json.parseFromSlice(
+        QueryRequest,
+        std.testing.allocator,
+        "{\"tx\":\"begin\"}",
+        .{ .ignore_unknown_fields = true },
+    );
+    defer begun.deinit();
+    try std.testing.expectEqualStrings("begin", begun.value.tx.?);
+    try std.testing.expectEqualStrings("", begun.value.sql);
+    try std.testing.expect(begun.value.tx_id == null);
+
+    const stmt = try std.json.parseFromSlice(
+        QueryRequest,
+        std.testing.allocator,
+        "{\"sql\":\"SELECT 1\",\"tx_id\":\"abc\"}",
+        .{ .ignore_unknown_fields = true },
+    );
+    defer stmt.deinit();
+    try std.testing.expect(stmt.value.tx == null);
+    try std.testing.expectEqualStrings("abc", stmt.value.tx_id.?);
 }
 
 test "only a single statement is runnable" {

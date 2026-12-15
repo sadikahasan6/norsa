@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Scale pass over the servers and database layer, no syntax changes:
+  Postgres connections are pooled (`DB_POOL`, default 8) and each query's
+  protocol messages are written in one coalesced write (a local query
+  round trip through the dev server measured ~44 ms → ~2 ms); `dev` and
+  `serve` run on bounded worker pools instead of a thread per connection;
+  `ns build` renders routes in parallel. SQLite commits now rewrite only
+  changed pages through a subset rollback journal (crash recovery
+  included), backup copies are taken at most once per 30 s, and the
+  engine's per-write store clone/re-encode runs on a fast allocator
+  (~29 ms → ~7 ms per insert at 316 rows locally).
+- Transactions and migrations: `tx(fn)` in page scripts groups `query()`
+  calls into one atomic transaction (all commit, or all roll back), and
+  `migrations/*.sql` schema files apply in order at `ns dev`/`ns serve`
+  startup or via the new `ns db:migrate`, each in a transaction and
+  recorded with a checksum in `norsa_migrations` (editing an applied
+  migration is an error). `ns init db` scaffolds the folder.
 - Auth endpoints speak JSON on request: sign-in/sign-up with
   `Accept: application/json` answer `{ok:false,error}` (401 for bad
   credentials) or `{ok:true,redirect}` with the session cookie, so forms

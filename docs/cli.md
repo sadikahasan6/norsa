@@ -20,6 +20,7 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 - ns serve — Serve dist/ without rebuilding it.
 - ns serve --static — Serve dist-static/ as a static site, without dynamic rendering.
 - ns db:studio — Open a local browser for the project database.
+- ns db:migrate — Apply pending migrations from migrations/ (also applied automatically at ns dev / ns serve startup).
 - ns version — Print the installed CLI version.
 
 ## Common workflows

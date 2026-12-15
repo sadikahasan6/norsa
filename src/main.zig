@@ -31,4 +31,10 @@ test {
     _ = @import("studio.zig");
     _ = @import("sqlite_db.zig");
     _ = @import("prompt.zig");
+    _ = @import("migrate.zig");
+    _ = @import("worker_pool.zig");
+    _ = @import("api.zig");
+    _ = @import("data.zig");
+    _ = @import("ws.zig");
+    _ = @import("body.zig");
 }

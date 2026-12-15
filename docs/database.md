@@ -20,6 +20,8 @@ DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
 ```
 
+Writes commit crash-safely through the rollback journal, rewriting only the pages that changed, and the automatic backup copies (`DB_BACKUPS`) are taken at most once every 30 seconds. The engine still re-encodes the whole database in memory per commit, so write cost grows with database size — fine for small projects; choose PostgreSQL for write-heavy or large ones.
+
 ## Configure PostgreSQL
 
 PostgreSQL is the default engine when `DB_ENGINE` is unset.
@@ -35,7 +37,7 @@ DB_PASSWORD=secret
 DB_SSLMODE=require
 ```
 
-Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text.
+Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (`DB_POOL`, default 8, range 1–64), so queries do not pay a fresh handshake each time.
 
 ## Query from a page
 
@@ -92,6 +94,29 @@ QUERY_ALLOW_ANONYMOUS=1
 ```
 
 Without that line a production `ns serve` answers the page's queries with `401 sign in required`. Comment the line out to require a signed-in session again: the endpoint runs only statements written in the project's own sources, so it never runs more than the pages already ask for.
+
+## Transactions
+
+A single statement is atomic on its own. To group several statements so they all commit or none do, wrap them in `tx()`:
+
+```
+<norsa:script>
+  fn placeOrder() {
+    tx(() => {
+      query("INSERT INTO orders (customer_id, total) VALUES ($1, $2) RETURNING id", [customer.id, total]);
+      query("UPDATE stock SET on_hand = on_hand - $1 WHERE sku = $2", [qty, sku]);
+    });
+  }
+</norsa:script>
+```
+
+Inside the callback every `query()` runs on one pinned server session (one pooled connection on PostgreSQL, the engine transaction on SQLite). If the callback throws — a failed query throws — the whole group rolls back and the error propagates; otherwise it commits when the callback returns. A nested `tx()` simply joins the outer transaction. A session left idle for two minutes (its page vanished mid-transaction) is rolled back and its connection returned.
+
+## Migrations
+
+Schema changes live as SQL files in a `migrations/` folder at the project root (`ns init db` creates it with a README). Name them in apply order — `0001_create_invoices.sql`, `0002_add_totals.sql` — and `ns dev` / `ns serve` apply the pending ones at startup, each file in its own transaction. `ns db:migrate` applies them by hand and prints what ran.
+
+Applied files are recorded in a `norsa_migrations` table with a checksum of their contents. Editing a file after it applied fails startup with a checksum mismatch instead of silently drifting from the deployed schema — add a new migration instead. The auth tables (`norsa_users`, `norsa_sessions`) stay framework-managed and are not migrations. A project with no `migrations/` folder is unaffected.
 
 ## Studio
 

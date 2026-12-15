@@ -161,7 +161,11 @@ pub const DatabaseFile = struct {
         const hdr = try journal.JournalHeader.decode(journalBytes);
         // Prefer the journal's page size over the default we were opened with.
         self.pageSize = hdr.pageSize;
-        const needPages: usize = hdr.pageCount;
+        // The restored length is the database size when the transaction
+        // started (dbSize). Subset journals record fewer pages than that;
+        // whole-image ones have dbSize == pageCount. Fall back to the
+        // record count for any journal without a dbSize.
+        const needPages: usize = if (hdr.dbSize > 0) hdr.dbSize else hdr.pageCount;
         const needBytes = needPages * self.pageSize;
         if (needBytes > maxImageBytes) return error.InvalidJournal;
         const stat = try self.file.stat(self.threaded.io());
@@ -188,6 +192,11 @@ pub const DatabaseFile = struct {
     /// 4. delete the journal.
     /// On any failure before step 4 the journal remains for `open` recovery.
     fn commitJournaledImage(self: *DatabaseFile, bytes: []u8, sync: bool) !void {
+        // The common case — both images page-aligned and journalable —
+        // rewrites only the pages that changed (see commitDiffPages);
+        // anything else falls back to the whole-image path below.
+        if (try self.commitDiffPages(bytes, sync)) return;
+
         const io = self.threaded.io();
         // Journal the old image only when there is something to protect.
         const stat = try self.file.stat(io);
@@ -240,6 +249,108 @@ pub const DatabaseFile = struct {
         // from a prior WAL session is now stale and must not overlay this
         // newer base on the next open.
         if (!self.walEnabled) self.deleteWal() catch {};
+    }
+
+    /// The changed-pages commit: journal the old contents of just the
+    /// pages that differ (plus any page the new image truncates away),
+    /// rewrite those pages in place, resize, and delete the journal —
+    /// the same commit point as `commitJournaledImage`, with write volume
+    /// proportional to the change instead of the database size. Returns
+    /// false (writing nothing) when the images are not in the shape this
+    /// path handles, so the caller falls back to the whole-image commit.
+    fn commitDiffPages(self: *DatabaseFile, bytes: []u8, sync: bool) !bool {
+        const io = self.threaded.io();
+        const pageSize = self.pageSize;
+        const stat = self.file.stat(io) catch return false;
+        if (stat.size < @as(i64, @intCast(pageSize))) return false;
+        const oldLen: usize = @intCast(stat.size);
+        if (oldLen % pageSize != 0) return false;
+        if (bytes.len % pageSize != 0 or bytes.len == 0) return false;
+        if (oldLen > journal.maxJournalBytes) return false;
+
+        const oldImage = self.allocator.alloc(u8, oldLen) catch return false;
+        defer self.allocator.free(oldImage);
+        const n = self.file.readPositional(io, &.{oldImage}, 0) catch return false;
+        if (n != oldLen) return false;
+
+        // Stamp the change counter first, so page 1's diff carries it.
+        self.changeCounter +%= 1;
+        if (bytes.len >= 28) std.mem.writeInt(u32, bytes[24..28], self.changeCounter, .big);
+
+        const oldPages = oldLen / pageSize;
+        const newPages = bytes.len / pageSize;
+        var changed: std.ArrayList(u32) = .empty;
+        defer changed.deinit(self.allocator);
+        var journalPages: std.ArrayList(u32) = .empty;
+        defer journalPages.deinit(self.allocator);
+        const maxPages = @max(oldPages, newPages);
+        var p: usize = 1;
+        while (p <= maxPages) : (p += 1) {
+            const inOld = p <= oldPages;
+            const inNew = p <= newPages;
+            var differs = inOld != inNew;
+            if (inOld and inNew) {
+                const off = (p - 1) * pageSize;
+                differs = !std.mem.eql(u8, oldImage[off..][0..pageSize], bytes[off..][0..pageSize]);
+            }
+            if (differs and inNew) try changed.append(self.allocator, @intCast(p));
+            if (differs and inOld) try journalPages.append(self.allocator, @intCast(p));
+        }
+
+        var journalWritten = false;
+        if (journalPages.items.len > 0) {
+            const jb = try journal.encodeJournalPages(
+                self.allocator,
+                oldImage,
+                @intCast(pageSize),
+                self.changeCounter,
+                @intCast(oldPages),
+                journalPages.items,
+            );
+            defer self.allocator.free(jb);
+            const jpath = try self.journalPath();
+            defer self.allocator.free(jpath);
+            // Same discipline as the whole-image path: a journal that
+            // fails partway must not survive for recovery to trip on.
+            var jf = Io.Dir.cwd().openFile(io, jpath, .{ .mode = .read_write }) catch |err| switch (err) {
+                error.FileNotFound => try Io.Dir.cwd().createFile(io, jpath, .{ .read = true, .truncate = true }),
+                else => return err,
+            };
+            errdefer {
+                jf.close(io);
+                Io.Dir.cwd().deleteFile(io, jpath) catch {};
+            }
+            try jf.writePositionalAll(io, jb, 0);
+            try jf.setLength(io, jb.len);
+            if (sync) try jf.sync(io);
+            jf.close(io);
+            journalWritten = true;
+        }
+
+        // Coalesce contiguous changed pages into single writes.
+        var i: usize = 0;
+        while (i < changed.items.len) {
+            const startPage = changed.items[i];
+            var endPage = startPage;
+            while (i + 1 < changed.items.len and changed.items[i + 1] == endPage + 1) {
+                i += 1;
+                endPage = changed.items[i];
+            }
+            const off = @as(u64, startPage - 1) * pageSize;
+            const len = @as(usize, endPage - startPage + 1) * pageSize;
+            try self.file.writePositionalAll(io, bytes[@intCast(off)..][0..len], off);
+            i += 1;
+        }
+        try self.file.setLength(io, bytes.len);
+        if (sync) try self.file.sync(io);
+        // Commit point, as in the whole-image path.
+        if (journalWritten) {
+            const jpath = try self.journalPath();
+            defer self.allocator.free(jpath);
+            Io.Dir.cwd().deleteFile(io, jpath) catch {};
+        }
+        if (!self.walEnabled) self.deleteWal() catch {};
+        return true;
     }
 
     /// Reads page `pageNumber` (1-based) into a fresh caller-owned buffer.
@@ -548,16 +659,19 @@ pub const DatabaseFile = struct {
     /// One copy per second: stamps inside one second would collide.
     fn backupLatest(self: *DatabaseFile, bytes: []const u8) !void {
         if (bytes.len < headerSize) return;
+        const io = self.threaded.io();
+        const now: i64 = @intCast(@divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s));
+        // At most one copy per 30 seconds. This used to decode, copy, and
+        // prune on every single write, which made each write pay several
+        // whole-image passes on top of the commit itself; a safe copy up
+        // to 30 seconds stale serves the restore path just as well.
+        if (self.backupSecond != 0 and now - self.backupSecond < 30) return;
         // Skip the empty first-write state; there is nothing to restore to.
         if (std.mem.eql(u8, bytes[0..16], "SQLite format 3\x00")) {
             var decoded = sqliteImage.decode(self.allocator, bytes) catch return;
             defer decoded.deinit();
             if (decoded.tables.items.len == 0) return;
         } else return;
-        const io = self.threaded.io();
-        const now: i64 = @intCast(@divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s));
-        // One copy per second: a second write inside the same second
-        // overwrites this second's copy with the newer state.
         self.backupSecond = now;
         const dir = try self.backupDirPath();
         defer self.allocator.free(dir);

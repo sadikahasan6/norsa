@@ -111,6 +111,9 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
     }
 
     const port = if (port_value) |value| (parsePort(value) orelse 5432) else 5432;
+    if (try projectValue(init, io, allocator, "DB_POOL")) |pool_value| {
+        db.setPoolMax(io, std.math.clamp(std.fmt.parseInt(usize, pool_value, 10) catch 8, 1, 64));
+    }
     try db.initAddress(
         host orelse "127.0.0.1",
         port,

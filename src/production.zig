@@ -19,6 +19,8 @@ const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
 const api = @import("api.zig");
+const worker_pool_mod = @import("worker_pool.zig");
+const migrate = @import("migrate.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -205,33 +207,125 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         try targets.append(allocator, try routeTargetAlloc(allocator, directory));
     }
 
-    for (targets.items) |target| {
-        const rendered = (renderRoute(io, allocator, target) catch |err| {
+    // Routes render in parallel: each target is independent (its own
+    // sources in, its own dist file out) and the render caches are already
+    // mutex-guarded for the serving threads. Results land in per-target
+    // slots and aggregate afterwards, so counts and error order stay
+    // deterministic; the lowest-indexed failure is the one reported.
+    const BuildSlot = struct {
+        document: ?[]u8 = null,
+        err: ?anyerror = null,
+        is_route: bool = false,
+        is_redirect: bool = false,
+        html_bytes: usize = 0,
+    };
+    const BuildState = struct {
+        io: std.Io,
+        allocator: std.mem.Allocator,
+        options: BuildOptions,
+        output_dir: []const u8,
+        targets: [][]u8,
+        slots: []BuildSlot,
+        next: std.atomic.Value(usize) = .init(0),
+        failed: std.atomic.Value(bool) = .init(false),
+    };
+    const buildWorker = struct {
+        fn run(state: *BuildState) void {
+            const bio = state.io;
+            const balloc = state.allocator;
+            while (!state.failed.load(.acquire)) {
+                const idx = state.next.fetchAdd(1, .monotonic);
+                if (idx >= state.targets.len) return;
+                const target = state.targets[idx];
+                const slot = &state.slots[idx];
+                const rendered = renderRoute(bio, balloc, target) catch |err| {
+                    slot.err = err;
+                    state.failed.store(true, .release);
+                    return;
+                } orelse continue;
+                defer if (rendered.body) |body| balloc.free(body);
+                defer if (rendered.redirect) |location| balloc.free(location);
+                if (rendered.redirect != null) {
+                    // Nothing to write: `ns serve` answers the 302 from the sources.
+                    slot.is_redirect = true;
+                    continue;
+                }
+                const document = finalizeAlloc(balloc, rendered.body.?, state.options.minify_output) catch |err| {
+                    slot.err = err;
+                    state.failed.store(true, .release);
+                    return;
+                };
+                errdefer balloc.free(document);
+                const path = distPathAlloc(balloc, state.output_dir, target) catch |err| {
+                    slot.err = err;
+                    state.failed.store(true, .release);
+                    return;
+                };
+                defer balloc.free(path);
+                // The served bytes are the base-restated form. The
+                // unrewritten copy stays in the slot (and later in
+                // `documents`), so the `public/` narrowing below still
+                // matches references exactly as the project wrote them.
+                const served = staticBaseRewrittenAlloc(balloc, document, state.options) catch |err| {
+                    slot.err = err;
+                    state.failed.store(true, .release);
+                    return;
+                };
+                defer balloc.free(served);
+                writeDistFile(bio, path, served) catch |err| {
+                    slot.err = err;
+                    state.failed.store(true, .release);
+                    return;
+                };
+                slot.document = document;
+                slot.is_route = true;
+                slot.html_bytes = served.len;
+            }
+        }
+    }.run;
+
+    const slots = try allocator.alloc(BuildSlot, targets.items.len);
+    for (slots) |*slot| slot.* = .{};
+    defer {
+        for (slots) |*slot| {
+            if (slot.document) |document| allocator.free(document);
+        }
+        allocator.free(slots);
+    }
+    var state = BuildState{
+        .io = io,
+        .allocator = allocator,
+        .options = options,
+        .output_dir = output_dir,
+        .targets = targets.items,
+        .slots = slots,
+    };
+    const worker_total: usize = if (targets.items.len < 2)
+        1
+    else
+        std.math.clamp(std.Thread.getCpuCount() catch 1, 1, 16);
+    var threads: [15]std.Thread = undefined;
+    var spawned: usize = 0;
+    while (spawned + 1 < worker_total) : (spawned += 1) {
+        threads[spawned] = std.Thread.spawn(.{}, buildWorker, .{&state}) catch break;
+    }
+    buildWorker(&state);
+    for (threads[0..spawned]) |thread| thread.join();
+
+    for (slots, targets.items) |*slot, target| {
+        if (slot.err) |err| {
             // The build stops here: print the route and the source line before
             // the error leaves, so the CLI can stay a one-line status.
             reportBuildFailure(io, allocator, err, target);
             return err;
-        }) orelse continue;
-        defer if (rendered.body) |body| allocator.free(body);
-        defer if (rendered.redirect) |location| allocator.free(location);
-        if (rendered.redirect != null) {
-            // Nothing to write: `ns serve` answers the 302 from the sources.
-            report.redirects += 1;
-            continue;
         }
-        const document = try finalizeAlloc(allocator, rendered.body.?, options.minify_output);
-        errdefer allocator.free(document);
-        const path = try distPathAlloc(allocator, output_dir, target);
-        defer allocator.free(path);
-        // The served bytes are the base-restated form. The unrewritten copy
-        // stays in `documents`, so the `public/` narrowing below still
-        // matches references exactly as the project wrote them.
-        const served = try staticBaseRewrittenAlloc(allocator, document, options);
-        defer allocator.free(served);
-        try writeDistFile(io, path, served);
-        try documents.append(allocator, document);
-        report.routes += 1;
-        report.html_bytes += served.len;
+        if (slot.document) |document| {
+            try documents.append(allocator, document);
+            slot.document = null;
+        }
+        if (slot.is_route) report.routes += 1;
+        if (slot.is_redirect) report.redirects += 1;
+        report.html_bytes += slot.html_bytes;
     }
 
     // The 404 document `ns serve` falls back to for anything not built.
@@ -892,6 +986,26 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         );
     }
 
+    // Pending schema migrations apply before the first request (a missing
+    // migrations/ folder is a no-op); failures are loud but not fatal,
+    // matching how the auth schema is ensured by the callers.
+    if (options.dynamic and db.configured) {
+        if (migrate.applyAll(io, allocator)) |report| {
+            _ = report;
+        } else |err| std.debug.print("\x1b[31mmigrations: {}\x1b[0m\n", .{err});
+    }
+
+    // Bounded worker pool: past its queue the accept loop blocks instead of
+    // spawning unbounded threads. Thread-per-connection below stays as the
+    // fallback for when no worker could start at all.
+    const worker_count = worker_pool_mod.defaultWorkerCount();
+    const worker_pool = worker_pool_mod.Pool(ServeContext, serveStream).init(
+        io,
+        @constCast(&context),
+        worker_count,
+        worker_pool_mod.defaultQueueCapacity(worker_count),
+    ) catch null;
+
     while (true) {
         const stream = server.accept(io) catch |err| {
             // The signal handler shut the listening socket down, which is how a
@@ -901,6 +1015,10 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
             if (err == error.Canceled and stop_requested.load(.acquire)) break;
             return err;
         };
+        if (worker_pool) |pool| {
+            pool.submit(stream) catch stream.close(io);
+            continue;
+        }
         const thread = std.Thread.spawn(.{}, serveConnection, .{ &context, stream }) catch {
             serveConnection(&context, stream);
             continue;
@@ -913,6 +1031,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // about to close and the kernel may hand out again.
     listener_handle.store(0, .release);
     drain(io);
+    if (worker_pool) |pool| pool.shutdown();
 }
 
 /// Everything one connection needs, shared by its thread.
@@ -985,6 +1104,10 @@ const ConnectionGuard = struct {
         }
     }
 };
+
+fn serveStream(context: *ServeContext, stream: std.Io.net.Stream) void {
+    serveConnection(context, stream);
+}
 
 fn serveConnection(context: *const ServeContext, stream: std.Io.net.Stream) void {
     serveAssetConnection(context, stream) catch |err| switch (err) {

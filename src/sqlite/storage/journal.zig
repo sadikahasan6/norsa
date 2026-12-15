@@ -79,22 +79,48 @@ pub fn encodeJournal(
     if (oldImage.len < pageSize) return error.InvalidJournal;
     const pageCount: u32 = @intCast(@divFloor(oldImage.len, pageSize));
     if (pageCount == 0) return error.InvalidJournal;
+    var pages: std.ArrayList(u32) = .empty;
+    defer pages.deinit(allocator);
+    var pageNo: u32 = 1;
+    while (pageNo <= pageCount) : (pageNo += 1) try pages.append(allocator, pageNo);
+    return encodeJournalPages(allocator, oldImage, pageSize, nonce, pageCount, pages.items);
+}
+
+/// Builds a rollback journal holding only `pages` (1-based numbers into
+/// `oldImage`), for commits that rewrite just the changed pages.
+/// `dbSizePages` is the database size in pages when the transaction
+/// started — recovery truncates the restored image to it, so pages that
+/// only exist in the new image need (and get) no record.
+pub fn encodeJournalPages(
+    allocator: std.mem.Allocator,
+    oldImage: []const u8,
+    pageSize: u32,
+    nonce: u32,
+    dbSizePages: u32,
+    pages: []const u32,
+) ![]u8 {
+    if (pageSize < 512 or pageSize > limits.max_page_size or (pageSize & (pageSize - 1)) != 0) return error.InvalidJournal;
+    if (oldImage.len < pageSize) return error.InvalidJournal;
     const recordSize = pageRecordHeaderSize + pageSize;
-    const total = headerSize + @as(usize, pageCount) * recordSize;
+    const total = headerSize + pages.len * recordSize;
     if (total > maxJournalBytes) return error.InvalidJournal;
+    for (pages) |pageNo| {
+        if (pageNo == 0) return error.InvalidJournal;
+        const pageStart = @as(usize, pageNo - 1) * pageSize;
+        if (pageStart + pageSize > oldImage.len) return error.InvalidJournal;
+    }
     var out = try allocator.alloc(u8, total);
     errdefer allocator.free(out);
     const hdr = JournalHeader{
-        .pageCount = pageCount,
+        .pageCount = @intCast(pages.len),
         .nonce = nonce,
-        .dbSize = pageCount,
+        .dbSize = dbSizePages,
         .sectorSize = 512,
         .pageSize = pageSize,
     };
     hdr.encode(out[0..headerSize]);
     var offset: usize = headerSize;
-    var pageNo: u32 = 1;
-    while (pageNo <= pageCount) : (pageNo += 1) {
+    for (pages) |pageNo| {
         std.mem.writeInt(u32, out[offset .. offset + 4][0..4], pageNo, .big);
         const pageStart = @as(usize, pageNo - 1) * pageSize;
         // Full page image including page 1's database header (pager.c
@@ -111,16 +137,19 @@ pub const PageRecord = struct { pageNumber: u32, data: []const u8 };
 
 /// Applies journal page records onto `image` (in place), restoring the
 /// pre-transaction state. `image` must already be large enough for every
-/// journaled page.
+/// journaled page. The record count comes from the body length (as in
+/// `pager.c`), so subset journals holding only the changed pages apply
+/// the same way whole-image ones do.
 pub fn applyJournal(image: []u8, bytes: []const u8) error{InvalidJournal}!void {
     const header = try JournalHeader.decode(bytes);
     const pageSize: usize = header.pageSize;
     const recordSize = pageRecordHeaderSize + pageSize;
     const body = bytes[headerSize..];
-    if (body.len != @as(usize, header.pageCount) * recordSize) return error.InvalidJournal;
+    if (body.len % recordSize != 0) return error.InvalidJournal;
+    const recordCount = body.len / recordSize;
     var offset: usize = 0;
-    var i: u32 = 0;
-    while (i < header.pageCount) : (i += 1) {
+    var i: usize = 0;
+    while (i < recordCount) : (i += 1) {
         const pageNo = std.mem.readInt(u32, body[offset .. offset + 4][0..4], .big);
         if (pageNo == 0) return error.InvalidJournal;
         const pageStart = @as(usize, pageNo - 1) * pageSize;
@@ -128,4 +157,43 @@ pub fn applyJournal(image: []u8, bytes: []const u8) error{InvalidJournal}!void {
         @memcpy(image[pageStart .. pageStart + pageSize], body[offset + 4 .. offset + 4 + pageSize]);
         offset += recordSize;
     }
+}
+
+test "a subset journal restores only its pages" {
+    const allocator = std.testing.allocator;
+    const pageSize = 512;
+    var old: [pageSize * 3]u8 = undefined;
+    @memset(old[0..pageSize], 1);
+    @memset(old[pageSize..][0..pageSize], 2);
+    @memset(old[pageSize * 2 ..], 3);
+
+    const jb = try encodeJournalPages(allocator, &old, pageSize, 7, 3, &.{ 1, 3 });
+    defer allocator.free(jb);
+    const hdr = try JournalHeader.decode(jb);
+    try std.testing.expectEqual(@as(u32, 2), hdr.pageCount);
+    try std.testing.expectEqual(@as(u32, 3), hdr.dbSize);
+
+    var image = old;
+    @memset(image[0..pageSize], 9);
+    @memset(image[pageSize * 2 ..], 9);
+    try applyJournal(&image, jb);
+    try std.testing.expectEqual(@as(u8, 1), image[0]);
+    try std.testing.expectEqual(@as(u8, 2), image[pageSize]);
+    try std.testing.expectEqual(@as(u8, 3), image[pageSize * 2]);
+}
+
+test "the whole-image journal still round-trips" {
+    const allocator = std.testing.allocator;
+    const pageSize = 512;
+    var old: [pageSize * 2]u8 = undefined;
+    @memset(old[0..pageSize], 4);
+    @memset(old[pageSize..], 5);
+
+    const jb = try encodeJournal(allocator, &old, pageSize, 1);
+    defer allocator.free(jb);
+
+    var image = old;
+    @memset(&image, 0);
+    try applyJournal(&image, jb);
+    try std.testing.expectEqualSlices(u8, &old, &image);
 }
