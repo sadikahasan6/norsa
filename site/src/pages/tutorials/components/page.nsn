@@ -2,8 +2,15 @@
     <title>Components, props, and slots — Norsa</title>
 </norsa:head>
 
-<section class="mx-auto max-w-3xl px-6 py-20">
-    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+<norsa:script>
+    let demoClicks = 0;
+
+    fn demoTap() {
+        demoClicks = demoClicks + 1;
+    }
+</norsa:script>
+
+<section class="mx-auto max-w-3xl pt-6 pb-16">
     <h1 class="mt-4 text-4xl font-bold tracking-tight">Components, props, and slots</h1>
     <p class="mt-3 text-slate-600 dark:text-slate-400">About 15 minutes. You need a project from <a href="/tutorials/first-page" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Your first page</a> — <code class="font-mono">ns init</code> already added the component library.</p>
 
@@ -69,8 +76,15 @@
         Component names are file names without the extension, matched case-insensitively anywhere under <code class="font-mono">src/</code> — except <code class="font-mono">src/pages</code>, where files are routes. If two folders hold a <code class="font-mono">Header.nsn</code>, the tag is ambiguous and render fails; add <code class="font-mono">nsnsrc</code> to pick a file, for example <code class="font-mono">&lt;Header nsnsrc="/components/one" /&gt;</code>.
     </p>
 
-    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
-    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
-        Move around the app without full page loads: <a href="/tutorials/navigation" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Navigation, redirects, and dynamic routes</a>.
-    </p>
+<div class="mt-10 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 dark:border-emerald-900 dark:bg-emerald-950/30">
+        <div class="font-mono text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">Try it live — on this page</div>
+        <p class="mt-3 text-sm leading-6 text-slate-700 dark:text-slate-300">Real norsa-components, no imports. Every variant below wires the same handler:</p>
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+            <Button onclick={demoTap}>Default</Button>
+            <Button variant="secondary" onclick={demoTap}>Secondary</Button>
+            <Button variant="outline" onclick={demoTap}>Outline</Button>
+            <Button variant="ghost" onclick={demoTap}>Ghost</Button>
+            <Badge variant="success">{demoClicks} clicks</Badge>
+        </div>
+    </div>
 </section>

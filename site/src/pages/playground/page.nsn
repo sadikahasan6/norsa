@@ -156,7 +156,8 @@
     }
 
     onMount(() => {
-        loadPreset("greeting");
+        const wanted = new URLSearchParams(location.search).get("preset");
+        loadPreset(wanted && presets[wanted] ? wanted : "greeting");
         // The Run button has a keyboard twin: Ctrl+Enter, or Cmd+Enter on a Mac.
         document.addEventListener("keydown", (event) => {
             if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {

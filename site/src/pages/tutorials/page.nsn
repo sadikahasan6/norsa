@@ -2,75 +2,166 @@
     <title>Tutorials — Norsa</title>
 </norsa:head>
 
-<section class="mx-auto max-w-4xl px-6 py-20">
+<norsa:script>
+    const tutorialSteps = [
+        { slug: "first-page", title: "Your first page" },
+        { slug: "counter", title: "State and events" },
+        { slug: "layouts", title: "Layouts and routes" },
+        { slug: "forms", title: "Forms and actions" },
+        { slug: "database", title: "A todo list with SQLite" },
+        { slug: "components", title: "Components, props, and slots" },
+        { slug: "navigation", title: "Navigation and dynamic routes" },
+        { slug: "auth", title: "Logins and protected pages" },
+        { slug: "deploy", title: "Ship your app" },
+        { slug: "postgres", title: "PostgreSQL and server data" },
+        { slug: "realtime", title: "Transactions and realtime" },
+        { slug: "api", title: "API routes" },
+    ];
+
+    let doneTotal = 0;
+    let nextSlug = "first-page";
+    let nextTitle = "Your first page";
+
+    fn barStyle() {
+        return "width:" + Math.round(doneTotal * 100 / tutorialSteps.length) + "%";
+    }
+
+    fn continueLabel() {
+        if (doneTotal === 0) return "Start the tutorial";
+        if (doneTotal >= tutorialSteps.length) return "Review from the top";
+        return "Continue: " + nextTitle;
+    }
+
+    let indexBase = "";
+
+    fn contHref() {
+        return indexBase + "/tutorials/" + nextSlug;
+    }
+
+    onMount(() => {
+        const link = document.querySelector('link[href$="_norsa.css"]');
+        if (link) {
+            indexBase = link.getAttribute("href").replace(/\/_norsa\.css$/, "");
+        }
+        let done = {};
+        try {
+            done = JSON.parse(localStorage.getItem("norsa-tutorials-done") || "{}");
+        } catch (error) {}
+        doneTotal = 0;
+        for (const step of tutorialSteps) {
+            if (done[step.slug]) doneTotal++;
+            const badge = document.querySelector('[data-check="' + step.slug + '"]');
+            if (badge && done[step.slug]) badge.classList.remove("hidden");
+        }
+        const next = tutorialSteps.find((step) => !done[step.slug]);
+        if (next) {
+            nextSlug = next.slug;
+            nextTitle = next.title;
+        }
+    });
+</norsa:script>
+
+<section class="mx-auto max-w-4xl px-0 pt-10 pb-16">
     <Badge variant="secondary">Learn by doing</Badge>
     <h1 class="mt-4 text-4xl font-bold tracking-tight">Tutorials</h1>
     <p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
-        Nine short tutorials that take you from an empty folder to a shipped app. Each builds on the project from the first one — work through them in order, or skip to the step you need. The first three need no database.
+        Twelve short tutorials that take you from an empty folder to a shipped app — nine basics, then three advanced lessons. Each builds on the project from the first one — work through them in order, or skip to the step you need. The first three need no database.
     </p>
+
+    <div class="mt-8 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-slate-600 dark:text-slate-300"><span class="font-semibold text-slate-900 dark:text-white">{doneTotal} of 12</span> tutorials complete</p>
+            <a href={contHref()} class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white">{continueLabel()}</a>
+        </div>
+        <div class="mt-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            <div class="h-full rounded-full bg-emerald-500 transition-all" style={barStyle()}></div>
+        </div>
+        <p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Mark steps complete from the check at the bottom of each tutorial. Progress is saved in this browser only.</p>
+    </div>
 
     <div class="mt-10 grid gap-5 sm:grid-cols-1 md:grid-cols-3">
         <a href="/tutorials/first-page" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">01 · 5 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>01 · 5 min</span><span data-check="first-page" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Your first page</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Create a project, write one page, and open it in the browser.
             </p>
         </a>
         <a href="/tutorials/counter" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">02 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>02 · 10 min</span><span data-check="counter" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">State and events</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Add a counter. Change state from a button and watch the text update.
             </p>
         </a>
         <a href="/tutorials/layouts" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">03 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>03 · 10 min</span><span data-check="layouts" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Layouts and routes</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Share a header between pages, and add a page in a folder.
             </p>
         </a>
         <a href="/tutorials/forms" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">04 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>04 · 10 min</span><span data-check="forms" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Forms and actions</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Post a form to a named action and read its fields back with formData().
             </p>
         </a>
         <a href="/tutorials/database" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">05 · 15 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>05 · 15 min</span><span data-check="database" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">A todo list with SQLite</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Add a database, read the generated CRUD page, and query safely with parameters.
             </p>
         </a>
         <a href="/tutorials/components" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">06 · 15 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>06 · 15 min</span><span data-check="components" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Components, props, and slots</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Style with the 55 shipped components, then write one of your own.
             </p>
         </a>
         <a href="/tutorials/navigation" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">07 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>07 · 10 min</span><span data-check="navigation" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Navigation and dynamic routes</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Client-side navigation, goto and redirect, [slug] pages, and your own 404.
             </p>
         </a>
         <a href="/tutorials/auth" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">08 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>08 · 10 min</span><span data-check="auth" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Logins and protected pages</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Add accounts, guard folders with a plus prefix, and show the signed-in user.
             </p>
         </a>
         <a href="/tutorials/deploy" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
-            <div class="font-mono text-xs text-emerald-700 dark:text-emerald-400">09 · 10 min</div>
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>09 · 10 min</span><span data-check="deploy" class="hidden font-semibold">✓ done</span></div>
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Ship your app</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Build a standalone binary, a bundle, or a static site — and confirm production is clean.
+            </p>
+        </a>
+        <a href="/tutorials/postgres" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>10 · 15 min</span><span data-check="postgres" class="hidden font-semibold">✓ done</span></div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">PostgreSQL and server data</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Point .env at PostgreSQL, read with &lt;norsa:data&gt;, and version your schema with migrations.
+            </p>
+        </a>
+        <a href="/tutorials/realtime" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>11 · 15 min</span><span data-check="realtime" class="hidden font-semibold">✓ done</span></div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Transactions and realtime</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Group writes with tx(), then push live updates over WebSocket rooms.
+            </p>
+        </a>
+        <a href="/tutorials/api" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>12 · 10 min <span class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">0.2.0</span></span><span data-check="api" class="hidden font-semibold">✓ done</span></div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">API routes</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Declare JSON endpoints as SQL under src/api/** — parameters, session gates, and webhook signatures.
             </p>
         </a>
     </div>
@@ -78,5 +169,9 @@
     <div class="mt-12 rounded-xl border border-slate-200 p-5 text-sm leading-6 text-slate-600 dark:border-slate-800 dark:text-slate-400">
         Want the full picture first? Read <a href="/docs" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">the docs</a>,
         or try the bindings in the <a href="/playground" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">playground</a>.
+        Reference: the <a href="/docs/cli" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CLI reference</a>,
+        the <a href="/docs/devtools" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">development toolbar</a>, environment
+        variables in <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production</a>, and all 55 components
+        in the <a href="/components" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">component gallery</a>.
     </div>
 </section>

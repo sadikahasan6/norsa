@@ -2,8 +2,7 @@
     <title>Logins and protected pages — Norsa</title>
 </norsa:head>
 
-<section class="mx-auto max-w-3xl px-6 py-20">
-    <a href="/tutorials" class="text-sm text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← All tutorials</a>
+<section class="mx-auto max-w-3xl pt-6 pb-16">
     <h1 class="mt-4 text-4xl font-bold tracking-tight">Logins and protected pages</h1>
     <p class="mt-3 text-slate-600 dark:text-slate-400">About 10 minutes. You need the database from <a href="/tutorials/database" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">A todo list with SQLite</a> — auth stores users and sessions there.</p>
 
@@ -43,8 +42,4 @@ src/pages/+account/settings/page.nsn   →  /account/settings</code></pre>
         The database tutorial left <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code> in <code class="font-mono">.env</code> so the demo page works without an account. With auth in place, remove that line: browser <code class="font-mono">query(...)</code> calls then need a session, and protected pages keep working because the same cookie rides along.
     </p>
 
-    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Next</h2>
-    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
-        Ship what you built: <a href="/tutorials/deploy" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Ship your app</a>.
-    </p>
 </section>

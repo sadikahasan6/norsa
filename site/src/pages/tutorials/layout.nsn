@@ -1,0 +1,252 @@
+<norsa:script>
+    const steps = [
+        { slug: "first-page", title: "Your first page", mins: 5 },
+        { slug: "counter", title: "State and events", mins: 10 },
+        { slug: "layouts", title: "Layouts and routes", mins: 10 },
+        { slug: "forms", title: "Forms and actions", mins: 10 },
+        { slug: "database", title: "A todo list with SQLite", mins: 15 },
+        { slug: "components", title: "Components, props, and slots", mins: 15 },
+        { slug: "navigation", title: "Navigation and dynamic routes", mins: 10 },
+        { slug: "auth", title: "Logins and protected pages", mins: 10 },
+        { slug: "deploy", title: "Ship your app", mins: 10 },
+        { slug: "postgres", title: "PostgreSQL and server data", mins: 15 },
+        { slug: "realtime", title: "Transactions and realtime", mins: 15 },
+        { slug: "api", title: "API routes", mins: 10, badge: "0.2.0" },
+    ];
+
+    const storageKey = "norsa-tutorials-done";
+
+    fn slugFromPath(path) {
+        const clean = String(path || "").replace(/\/+$/, "");
+        const parts = clean.split("/");
+        return parts[parts.length - 1] || "";
+    }
+
+    let tutBase = "";
+
+    fn currentSlug() {
+        try {
+            if (typeof location !== "undefined" && location.pathname) {
+                return slugFromPath(location.pathname);
+            }
+        } catch (error) {}
+        return "";
+    }
+
+    fn readDone() {
+        try {
+            if (typeof localStorage === "undefined") return {};
+            return JSON.parse(localStorage.getItem(storageKey) || "{}");
+        } catch (error) {
+            return {};
+        }
+    }
+
+    fn tutHref(slug) {
+        return tutBase + "/tutorials/" + slug;
+    }
+
+    fn deriveBase() {
+        const link = document.querySelector('link[href$="_norsa.css"]');
+        if (link) {
+            tutBase = link.getAttribute("href").replace(/\/_norsa\.css$/, "");
+        }
+    }
+
+    fn stepIndex() {
+        const slug = currentSlug();
+        for (let i = 0; i < steps.length; i++) {
+            if (steps[i].slug === slug) return i;
+        }
+        return -1;
+    }
+
+    fn currentStep() {
+        const i = stepIndex();
+        return i >= 0 ? steps[i] : null;
+    }
+
+    fn prevStep() {
+        const i = stepIndex();
+        return i > 0 ? steps[i - 1] : null;
+    }
+
+    fn nextStep() {
+        const i = stepIndex();
+        return i >= 0 && i < steps.length - 1 ? steps[i + 1] : null;
+    }
+
+    fn prevLinkSlug() {
+        const step = prevStep();
+        return step ? step.slug : "";
+    }
+
+    fn prevLinkTitle() {
+        const step = prevStep();
+        return step ? step.title : "";
+    }
+
+    fn nextLinkSlug() {
+        const step = nextStep();
+        return step ? step.slug : "";
+    }
+
+    fn nextLinkTitle() {
+        const step = nextStep();
+        return step ? step.title : "";
+    }
+
+    fn stepLabel() {
+        const i = stepIndex();
+        if (i < 0) return "";
+        return "Step " + (i + 1) + " of " + steps.length + " · " + steps[i].title + " · ~" + steps[i].mins + " min";
+    }
+
+    fn doneCount() {
+        const done = readDone();
+        let n = 0;
+        for (const step of steps) if (done[step.slug]) n++;
+        return n;
+    }
+
+    fn progressStyle() {
+        return "width:" + Math.round(doneCount() * 100 / steps.length) + "%";
+    }
+
+    fn itemClass(slug) {
+        const base = "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ";
+        if (slug === currentSlug()) return base + "bg-emerald-50 font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300";
+        return base + "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white";
+    }
+
+    fn checkClass(slug) {
+        return readDone()[slug] ? "ml-auto text-emerald-600 dark:text-emerald-400" : "hidden";
+    }
+
+    fn completeLabel() {
+        return readDone()[currentSlug()] ? "✓ Completed — click to undo" : "Mark as complete";
+    }
+
+    fn toggleDone() {
+        const slug = currentSlug();
+        if (!slug) return;
+        const done = readDone();
+        if (done[slug]) {
+            delete done[slug];
+        } else {
+            done[slug] = true;
+        }
+        try {
+            localStorage.setItem(storageKey, JSON.stringify(done));
+        } catch (error) {}
+    }
+
+    fn addCopyButtons() {
+        const blocks = document.querySelectorAll("pre");
+        for (const pre of blocks) {
+            if (pre.getAttribute("data-norsa-copy")) continue;
+            pre.setAttribute("data-norsa-copy", "1");
+            pre.style.position = "relative";
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "Copy";
+            btn.style.cssText = "position:absolute;top:8px;right:8px;padding:2px 9px;border-radius:6px;border:1px solid rgba(128,128,128,.4);background:rgba(128,128,128,.12);font-size:11px;font-family:inherit;cursor:pointer;color:inherit;";
+            btn.onclick = () => {
+                const code = pre.querySelector("code");
+                const text = code ? code.innerText : pre.innerText;
+                const done = () => {
+                    btn.textContent = "Copied";
+                    setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+                };
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(done, () => {});
+                }
+            };
+            pre.appendChild(btn);
+        }
+    }
+
+    onMount(() => {
+        deriveBase();
+        addCopyButtons();
+        // Client-side navigation evaluates this layout before the URL is
+        // updated, so location-derived state (current step, progress) is
+        // stale during that first flush. Re-flush on the next tick, when
+        // pushState has landed.
+        setTimeout(() => {
+            try {
+                if (window.Norsa && window.Norsa.flush) window.Norsa.flush();
+            } catch (error) {}
+        }, 0);
+    });
+</norsa:script>
+
+<div class="mx-auto flex w-full max-w-6xl gap-10 px-4 sm:px-6">
+    <aside class="sticky top-24 hidden h-fit w-60 shrink-0 py-10 lg:block">
+        <div class="font-mono text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">Tutorial</div>
+        <nav class="mt-3 space-y-1" aria-label="Tutorial steps">
+            {#each steps as step}
+                <a href={tutHref(step.slug)} class={itemClass(step.slug)}>
+                    <span class="font-mono text-xs text-slate-400 dark:text-slate-500">{steps.indexOf(step) + 1}</span>
+                    <span>{step.title}</span>
+                    {#if step.badge}
+                        <span class="ml-auto rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">{step.badge}</span>
+                    {:else}
+                        <span class="ml-auto font-mono text-[11px] text-slate-400 dark:text-slate-500">{step.mins}m</span>
+                    {/if}
+                    <span class={checkClass(step.slug)}>✓</span>
+                </a>
+            {/each}
+        </nav>
+        <p class="mt-4 px-3 text-xs leading-5 text-slate-500 dark:text-slate-400">
+            {doneCount()} of {steps.length} complete. Progress is saved in this browser only.
+        </p>
+        <a href="/tutorials" class="mt-2 block px-3 text-xs font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">All tutorials →</a>
+    </aside>
+
+    <div class="min-w-0 flex-1">
+        {#if currentStep()}
+            <div class="pt-8">
+                <div class="flex flex-wrap items-baseline justify-between gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <span>{stepLabel()}</span>
+                    <span class="font-mono text-slate-500 dark:text-slate-400">{doneCount()}/{steps.length} done</span>
+                </div>
+                <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                    <div class="h-full rounded-full bg-emerald-500 transition-all" style={progressStyle()}></div>
+                </div>
+                <div class="mt-3 flex gap-1 overflow-x-auto pb-1 lg:hidden">
+                    {#each steps as step}
+                        <a href={tutHref(step.slug)} aria-label={step.title} class={itemClass(step.slug) + " shrink-0 px-2.5"}>{steps.indexOf(step) + 1}</a>
+                    {/each}
+                </div>
+            </div>
+        {/if}
+
+        <slot />
+
+        {#if currentStep()}
+            <div class="mx-auto max-w-3xl px-6 pb-20">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 dark:border-slate-800">
+                    <p class="text-sm text-slate-600 dark:text-slate-400">Finished this step?</p>
+                    <button type="button" onclick={toggleDone} class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white">{completeLabel()}</button>
+                </div>
+                <div class="mt-6 grid gap-3 sm:grid-cols-2">
+                    {#if prevStep()}
+                        <a href={tutHref(prevLinkSlug())} class="group rounded-2xl border border-slate-200 p-5 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+                            <span class="block text-xs font-medium text-slate-500 dark:text-slate-400">← Previous</span>
+                            <span class="mt-1 block font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">{prevLinkTitle()}</span>
+                        </a>
+                    {:else}
+                        <span></span>
+                    {/if}
+                    {#if nextStep()}
+                        <a href={tutHref(nextLinkSlug())} class="group rounded-2xl border border-slate-200 p-5 text-right transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+                            <span class="block text-xs font-medium text-slate-500 dark:text-slate-400">Next →</span>
+                            <span class="mt-1 block font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">{nextLinkTitle()}</span>
+                        </a>
+                    {/if}
+                </div>
+            </div>
+        {/if}
+    </div>
+</div>
