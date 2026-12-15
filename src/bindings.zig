@@ -153,6 +153,18 @@ pub const runtime_js =
     \\};
     \\const owns = (item, id) => item.scope !== null && item.scope.indexOf(id) >= 0;
     \\const dropScope = (id) => {
+    \\// Loop-scope teardown: destroying a loop scope (its clones are about
+    \\// to be replaced) fires per-instance onDestroy callbacks registered
+    \\// inside those clones before anything else drops.
+    \\for (const list of [destroyQueues.page, destroyQueues.layout]) {
+    \\    for (let i = list.length - 1; i >= 0; i--) {
+    \\        const entry = list[i];
+    \\        if (entry && typeof entry === 'object' && entry.scope && entry.scope.indexOf(id) >= 0) {
+    \\            list.splice(i, 1);
+    \\            runDestroy(entry.fn);
+    \\        }
+    \\    }
+    \\}
     \\for (const item of texts) if (owns(item, id)) cache.delete('data-n-t=' + item.id);
     \\for (const item of attrs) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
     \\for (const item of titles) if (owns(item, id)) cache.delete('data-n-tt=' + item.id);
@@ -244,7 +256,7 @@ pub const runtime_js =
     \\const onDestroy = (target) => {
     \\const add = (fn) => {
     \\if (typeof fn !== 'function') return;
-    \\(destroyScope === 'layout' ? destroyQueues.layout : destroyQueues.page).push(fn);
+    \\(destroyScope === 'layout' ? destroyQueues.layout : destroyQueues.page).push({ fn: fn, scope: scope ? scope.slice() : null });
     \\};
     \\if (typeof target === 'function') add(target);
     \\else if (Array.isArray(target)) { for (const fn of target) add(fn); }
@@ -252,7 +264,7 @@ pub const runtime_js =
     \\};
     \\const fireDestroy = (which) => {
     \\const lists = which === 'layout' ? [destroyQueues.layout] : which === 'all' ? [destroyQueues.page, destroyQueues.layout] : [destroyQueues.page];
-    \\for (const list of lists) { while (list.length > 0) runDestroy(list.pop()); }
+    \\for (const list of lists) { while (list.length > 0) { const entry = list.pop(); runDestroy(typeof entry === 'function' ? entry : entry.fn); } }
     \\};
     \\globalThis.__norsaDestroy = fireDestroy;
     \\if (typeof addEventListener === 'function' && !globalThis.__norsaDestroyWired) {
@@ -2654,6 +2666,8 @@ test "runtime registers the redirect and goto navigation helpers" {
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__n_withBase") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "new URL(__n_withBase(target), location.href)") != null);
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "document.currentScript") != null);
+    // per-instance loop teardown: destroy entries carry their loop scope
+    try std.testing.expect(std.mem.indexOf(u8, runtime_js, "entry.scope") != null);
     // after a client-side body swap the cache must not hand back detached
     // nodes from the previous document
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "cached.isConnected") != null);

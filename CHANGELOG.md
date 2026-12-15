@@ -35,6 +35,10 @@
   replaced the document, so layout bindings (and any re-registered marker
   ids) kept writing into the previous document's tree. `lookup` now
   re-queries when the cached node is disconnected.
+- `onDestroy` now fires per component instance inside loops: callbacks
+  registered by a loop clone's instance run when that clone is replaced
+  (list re-render drops its scope), not only on page navigation. Page and
+  layout scopes keep their existing semantics.
 - The shared runtime asset tag now rides in <head> instead of <body>:
   body swaps were removing and re-appending it on every navigation,
   re-executing the runtime into a fresh instance that raced the inline
