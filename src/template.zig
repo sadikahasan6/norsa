@@ -324,7 +324,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
     // document over for binding attribution, and a component tag that cannot
     // be found has to be reported at the page that wrote it.
     if (usage) |u| try u.mark(io, allocator, "Expand page components", "Template");
-    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "", usage);
+    const expanded_page = try expandComponentsAlloc(io, allocator, page_extracted.source, page_file, 0, &component_scripts, &component_segments, &component_id, &.{}, "", &.{}, usage);
     defer allocator.free(expanded_page);
     const page_parts = try extractHeadAlloc(allocator, expanded_page);
     defer allocator.free(page_parts.body);
@@ -378,7 +378,7 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         defer allocator.free(extracted.script);
         defer allocator.free(extracted.blocks);
 
-        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id, &.{}, "", usage);
+        const expanded_layout = try expandComponentsAlloc(io, allocator, extracted.source, layouts[layout_index].path, 0, &component_scripts, &component_segments, &component_id, &.{}, "", &.{}, usage);
         defer allocator.free(expanded_layout);
         const layout_parts = try extractHeadAlloc(allocator, expanded_layout);
         defer allocator.free(layout_parts.body);
@@ -1296,10 +1296,98 @@ const ComponentTemplate = struct {
     contents: []u8,
 };
 
+fn isIdentChar(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_' or c == '$';
+}
+
+fn isLoopIdent(text: []const u8) bool {
+    if (text.len == 0) return false;
+    if (!std.ascii.isAlphabetic(text[0]) and text[0] != '_' and text[0] != '$') return false;
+    for (text) |c| {
+        if (!isIdentChar(c)) return false;
+    }
+    return true;
+}
+
+/// Tracks `{#each … as var}` / `{/each}` tokens in a text segment between
+/// tags, pushing/popping loop variable names (borrowed from the segment).
+/// Mirrors the header parse in bindings.zig: whitespace after `{#each`,
+/// last ` as ` separates the expression, an optional `(key)` follows the
+/// identifier. Text inside tags never reaches here (segments end at `<`).
+fn scanLoopTokens(allocator: std.mem.Allocator, chunk: []const u8, stack: *std.ArrayList([]const u8)) !void {
+    var i: usize = 0;
+    while (i < chunk.len) {
+        if (std.mem.startsWith(u8, chunk[i..], "{#each") and i + "{#each".len < chunk.len and std.ascii.isWhitespace(chunk[i + "{#each".len])) {
+            const close = std.mem.indexOfScalarPos(u8, chunk, i, '}') orelse break;
+            const header = chunk[i + "{#each".len .. close];
+            if (std.mem.lastIndexOf(u8, header, " as ")) |sep| {
+                const binding = header[sep + " as ".len ..];
+                const ident_end = std.mem.indexOfScalar(u8, binding, '(') orelse binding.len;
+                const ident = std.mem.trim(u8, binding[0..ident_end], " \t\r\n");
+                if (isLoopIdent(ident)) try stack.append(allocator, ident);
+            }
+            i = close + 1;
+            continue;
+        }
+        if (std.mem.startsWith(u8, chunk[i..], "{/each}")) {
+            if (stack.items.len > 0) _ = stack.pop();
+            i += "{/each}".len;
+            continue;
+        }
+        i += 1;
+    }
+}
+
+/// True when any `{...}` binding or control-header expression in `text`
+/// mentions `var_name` as a whole identifier. Loop headers themselves are
+/// skipped (their expressions belong to the loop, which the factory
+/// handles). Brace matching is depth-counted and string-unaware — good
+/// enough for a guard, whose cost of a rare false positive is a rename.
+fn bindingRefsVar(text: []const u8, var_name: []const u8) bool {
+    var i: usize = 0;
+    while (i < text.len) {
+        if (text[i] != '{') {
+            i += 1;
+            continue;
+        }
+        var depth: usize = 0;
+        var j = i;
+        while (j < text.len) {
+            if (text[j] == '{') {
+                depth += 1;
+            } else if (text[j] == '}') {
+                depth -= 1;
+                if (depth == 0) break;
+            }
+            j += 1;
+        }
+        if (j >= text.len) break;
+        const inner = text[i + 1 .. j];
+        const trimmed = std.mem.trim(u8, inner, " \t\r\n");
+        if (!std.mem.startsWith(u8, trimmed, "#each") and !std.mem.startsWith(u8, trimmed, "/each")) {
+            if (containsIdent(inner, var_name)) return true;
+        }
+        i = j + 1;
+    }
+    return false;
+}
+
+fn containsIdent(haystack: []const u8, needle: []const u8) bool {
+    var start: usize = 0;
+    while (std.mem.indexOfPos(u8, haystack, start, needle)) |at| {
+        const before_ok = at == 0 or !isIdentChar(haystack[at - 1]);
+        const after = at + needle.len;
+        const after_ok = after >= haystack.len or !isIdentChar(haystack[after]);
+        if (before_ok and after_ok) return true;
+        start = at + 1;
+    }
+    return false;
+}
+
 /// Expands every component tag in `source`, which came from `file` (empty
 /// when unknown: the caller's context is left alone then). Naming the file on
 /// the way in is what lets a failure inside this source name it back.
-fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize, scope_exports: []const []const u8, scope_instance: []const u8, usage: ?*Usage) anyerror![]u8 {
+fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []const u8, file: []const u8, depth: usize, component_scripts: *std.ArrayList(u8), component_segments: *std.ArrayList(ScriptSeg), component_id: *usize, scope_exports: []const []const u8, scope_instance: []const u8, loop_vars: []const []const u8, usage: ?*Usage) anyerror![]u8 {
     diagnostic.setFile(file);
     if (depth > 64) return error.ComponentNestingTooDeep;
     var output: std.ArrayList(u8) = .empty;
@@ -1314,12 +1402,21 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
     var pending_segments: std.ArrayList(ScriptSeg) = .empty;
     defer pending_segments.deinit(allocator);
 
+    // Loop variables enclosing the scan point (`{#each … as item}`), seeded
+    // from the caller for slot children and tracked across this source's own
+    // loop tokens. A component tag met while this is non-empty may not read
+    // any of them (see the guard at the tag below).
+    var loop_stack: std.ArrayList([]const u8) = .empty;
+    defer loop_stack.deinit(allocator);
+    try loop_stack.appendSlice(allocator, loop_vars);
+
     var cursor: usize = 0;
     while (cursor < source.len) {
         const open = std.mem.indexOfScalarPos(u8, source, cursor, '<') orelse {
             try output.appendSlice(allocator, source[cursor..]);
             break;
         };
+        try scanLoopTokens(allocator, source[cursor..open], &loop_stack);
         try output.appendSlice(allocator, source[cursor..open]);
 
         if (std.mem.startsWith(u8, source[open..], "<!--")) {
@@ -1349,7 +1446,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         }
 
         const children_source = if (closing) |span| source[tag.end..span.start] else "";
-        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, &pending_scripts, &pending_segments, component_id, scope_exports, scope_instance, usage);
+        const expanded_children = try expandComponentsAlloc(io, allocator, children_source, file, depth + 1, &pending_scripts, &pending_segments, component_id, scope_exports, scope_instance, loop_stack.items, usage);
         defer allocator.free(expanded_children);
 
         // `nsnsrc` chooses which file a component name refers to when several
@@ -1368,6 +1465,27 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
         else
             try allocator.dupe(u8, remaining_attrs);
         defer allocator.free(scoped_attrs);
+
+        // A component inside {#each} whose props or children read the loop
+        // variable cannot work today: expansion creates one top-level
+        // instance, while loops clone per item at runtime inside the loop
+        // factory's scope — the clones would render empty (and SSR pre-fill
+        // leaks the first item's values). Fail loudly at the tag instead.
+        if (loop_stack.items.len > 0) {
+            var guard_var: ?[]const u8 = null;
+            for (loop_stack.items) |loop_var| {
+                if (bindingRefsVar(remaining_attrs, loop_var) or bindingRefsVar(children_source, loop_var)) {
+                    guard_var = loop_var;
+                    break;
+                }
+            }
+            if (guard_var) |loop_var| {
+                diagnostic.setFile(file);
+                diagnostic.at(source, open);
+                diagnostic.hintComponentLoopVariable(tag.name, loop_var);
+                return error.ComponentLoopVariable;
+            }
+        }
 
         const template = readComponentTemplateAlloc(io, allocator, tag.name, location) catch |err| {
             // A duplicate name is reported at the tag that is ambiguous.
@@ -1414,7 +1532,7 @@ fn expandComponentsAlloc(io: std.Io, allocator: std.mem.Allocator, source: []con
             for (info_props.items) |prop| try appendUniqueName(allocator, &template_exports, prop.name);
         }
         defer if (template_instance.len > 0) allocator.free(template_instance);
-        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, &pending_scripts, &pending_segments, component_id, template_exports.items, template_instance, usage);
+        const expanded_template = try expandComponentsAlloc(io, allocator, component.source, template.path, depth + 1, &pending_scripts, &pending_segments, component_id, template_exports.items, template_instance, &.{}, usage);
         defer allocator.free(expanded_template);
         var rendered = try replaceAllSlotsAlloc(allocator, expanded_template, expanded_children);
         defer allocator.free(rendered);
@@ -2320,6 +2438,72 @@ test "a missing component is reported at the tag that names it" {
     try std.testing.expectEqualStrings("src/pages/missing/page.nsn", report.file());
     try std.testing.expectEqual(@as(usize, 2), report.where.line);
     try std.testing.expectEqual(@as(usize, 1), report.where.col);
+}
+
+test "a component inside {#each} reading the loop variable is a compile error" {
+    const allocator = std.testing.allocator;
+    diagnostic.beginDocument("src/pages/users/page.nsn");
+    defer diagnostic.reset();
+
+    const index = "<!DOCTYPE html>\n<html><head></head><body><Norsa /></body></html>";
+    // Slot children reading the loop variable.
+    const page = "{#each users as user}<Badge>{user.name}</Badge>{/each}";
+    if (composeDocumentAlloc(std.testing.io, allocator, index, null, page)) |document| {
+        allocator.free(document);
+        return error.TestUnexpectedResult;
+    } else |err| {
+        try std.testing.expectEqual(error.ComponentLoopVariable, err);
+    }
+    const report = diagnostic.capture(std.testing.io, error.ComponentLoopVariable, "/users");
+    try std.testing.expectEqualStrings("src/pages/users/page.nsn", report.file());
+    try std.testing.expectEqual(@as(usize, 1), report.where.line);
+    try std.testing.expect(std.mem.indexOf(u8, report.hint(), "'user'") != null);
+
+    // A prop reading the loop variable fails the same way.
+    const attr_page = "{#each users as user}<Badge text={user.name} />{/each}";
+    if (composeDocumentAlloc(std.testing.io, allocator, index, null, attr_page)) |document| {
+        allocator.free(document);
+        return error.TestUnexpectedResult;
+    } else |err| {
+        try std.testing.expectEqual(error.ComponentLoopVariable, err);
+    }
+
+    // Outer loop variables are guarded inside nested loops too.
+    const nested_page = "{#each groups as group}{#each group.members as member}<Badge>{group.title}</Badge>{/each}{/each}";
+    if (composeDocumentAlloc(std.testing.io, allocator, index, null, nested_page)) |document| {
+        allocator.free(document);
+        return error.TestUnexpectedResult;
+    } else |err| {
+        try std.testing.expectEqual(error.ComponentLoopVariable, err);
+    }
+}
+
+test "loop token scanning tracks nested {#each} variables" {
+    const allocator = std.testing.allocator;
+    var stack: std.ArrayList([]const u8) = .empty;
+    defer stack.deinit(allocator);
+
+    try scanLoopTokens(allocator, "{#each groups as group}text{#each group.members as member (member.id)}x", &stack);
+    try std.testing.expectEqual(@as(usize, 2), stack.items.len);
+    try std.testing.expectEqualStrings("group", stack.items[0]);
+    try std.testing.expectEqualStrings("member", stack.items[1]);
+
+    try scanLoopTokens(allocator, "{/each}y{/each}z{/each}", &stack);
+    try std.testing.expectEqual(@as(usize, 0), stack.items.len);
+}
+
+test "binding reference scan finds whole-identifier loop variable uses" {
+    try std.testing.expect(bindingRefsVar("<Badge text={user.name} />", "user"));
+    try std.testing.expect(bindingRefsVar("<Badge>{user.name}</Badge>", "user"));
+    try std.testing.expect(!bindingRefsVar("<Badge>static</Badge>", "user"));
+    try std.testing.expect(!bindingRefsVar("<Badge>{other}</Badge>", "user"));
+    // Whole identifiers only: longer names sharing the prefix do not count.
+    try std.testing.expect(!bindingRefsVar("<Badge>{username}</Badge>", "user"));
+    try std.testing.expect(!bindingRefsVar("<Badge>{myuser}</Badge>", "user"));
+    // Loop headers belong to the loop itself, not to a component guard.
+    try std.testing.expect(!bindingRefsVar("{#each group.members as member}", "group"));
+    // Control headers inside children count as references.
+    try std.testing.expect(bindingRefsVar("{#if user.active}yes{/if}", "user"));
 }
 
 test "nsnsrc picks a component location and is stripped from the markup" {

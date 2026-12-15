@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Components inside `{#each}` that read the loop variable as a prop or
+  through slot children now fail compilation with a clear error naming the
+  component and variable, instead of rendering empty clones (and leaking
+  the first item's values through SSR pre-fill). Loop-scoped props are
+  handled by expanding components per loop item; until then use plain
+  elements in loops.
+
+- Security hardening: the production server and auth/query/API responses now
+  send `Content-Security-Policy`, `X-Frame-Options`, `Referrer-Policy`
+  and, over HTTPS, `Strict-Transport-Security`. HSTS and
+  `Secure` cookies need `TRUST_PROXY_PROTO=1` behind a TLS proxy. API write
+  routes (`src/api/**`) now require a same-origin request and an
+  `X-CSRF-Token` header that matches the `norsa_csrf` cookie, answering 403
+  otherwise. The auth rate limiter now applies a shared global limit and
+  fails closed when its bucket map is full.
 - Fixed a segfault in optimized (`ReleaseSmall`/`ReleaseSafe`) builds when
   reading a bodyless request — API GET routes hit it on the first request
   under `ns serve`: std's shared `ending` reader is read-only there, and

@@ -205,6 +205,20 @@ pub fn hintDuplicateComponent(name: []const u8, first: []const u8, second: []con
     where.hint.set(short);
 }
 
+/// `<Name> inside {#each} cannot read loop variable '<var>' yet`.
+pub fn hintComponentLoopVariable(name: []const u8, var_name: []const u8) void {
+    var buffer: [400]u8 = undefined;
+    const text = std.fmt.bufPrint(
+        &buffer,
+        "<{s}> inside {{#each}} cannot read loop variable '{s}' yet: use plain elements in the loop, or pass the value to a component outside it (loop-scoped props are on the roadmap)",
+        .{ name, var_name },
+    ) catch {
+        where.hint.set("a component inside {#each} cannot read the loop variable yet");
+        return;
+    };
+    where.hint.set(text);
+}
+
 /// `<div> is opened here and never closed`, or with a closer, the element the
 /// closer interrupted.
 pub fn hintUnclosedTag(name: []const u8, closer: []const u8) void {
