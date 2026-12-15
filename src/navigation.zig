@@ -190,11 +190,22 @@ pub const runtime_js =
     \\}
     \\renderedPath = page.url.pathname + page.url.search;
     \\applyScroll(page.url, mode, keepScroll);
+    \\// The script block's mount flush ran inside apply(), before this
+    \\// navigation's bindings had a chance to settle (loop renders register
+    \\// their per-item bindings mid-flush). One flush on the next frame —
+    \\// after pushState and the view transition commit — applies everything
+    \\// registered during the swap with the new location already in effect.
     \\};
     \\if (mode !== 'refresh' && typeof document.startViewTransition === 'function' && !reducedMotion()) {
     \\try {
-    \\const transition = document.startViewTransition(apply);
-    \\if (transition && transition.finished && typeof transition.finished.catch === 'function') transition.finished.catch(logError);
+    \\let vtApplied = false;
+    \\const runApply = () => { if (vtApplied) return; vtApplied = true; apply(); };
+    \\const transition = document.startViewTransition(runApply);
+    \\if (transition && transition.finished && typeof transition.finished.then === 'function') transition.finished.then(runApply, runApply);
+    \\// A stalled transition (hidden tab, interrupted frame production)
+    \\// may never invoke its callback: apply directly after a beat so
+    \\// the URL and the DOM can never disagree for long.
+    \\setTimeout(runApply, 300);
     \\return;
     \\} catch (err) { logError(err); }
     \\}
