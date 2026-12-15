@@ -17,10 +17,13 @@ It prints:
 - Dev render time (median `renderMs` on `/components/button`), hot-reload
   poll latency, and production serve throughput (`ns serve`, 20-way
   concurrent)
+- Concurrent load percentiles (p50/p95/p99) via `benchmarks/load.py`
+  against the same production server, persistent connections
 - A SQLite micro-benchmark — CPython's `sqlite3` in memory, kept as a
   storage-format reference only. It does **not** measure Norsa's vendored
-  engine (whose writes rewrite the whole database image; see the root
-  CHANGELOG's known limitations)
+  engine (whose commits rewrite only changed pages but still clone the
+  target table and re-encode the image per write; `NORSA_SQLITE_TIMING=1`
+  on `ns dev` prints that clone/encode split)
 - `ns version`
 
 ## Latest results

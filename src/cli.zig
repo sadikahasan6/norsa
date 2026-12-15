@@ -354,6 +354,9 @@ const DbSettings = struct {
     /// `DB_POOL`: how many Postgres connections the pool may open
     /// (clamped 1..64, default 8). Ignored on SQLite.
     pool: usize = 8,
+    /// `NORSA_SQLITE_TIMING`: per-write clone/encode timing report on
+    /// SQLite (diagnostics for write latency). Off by default.
+    sqlite_timing: bool = false,
 };
 
 fn defaultDbSettings() DbSettings {
@@ -486,7 +489,10 @@ fn runDbRestore(init: std.process.Init) !void {
 /// Points the process at the configured database: a SQLite file when the
 /// project asked for one, Postgres otherwise.
 fn applyDbSettings(io: std.Io, settings: DbSettings) !void {
-    if (settings.engine == .sqlite) return db.initSqlite(io, settings.database, dbBackupsWantedFromEnv(io));
+    if (settings.engine == .sqlite) {
+        db.setSqliteTimingEnabled(settings.sqlite_timing);
+        return db.initSqlite(io, settings.database, dbBackupsWantedFromEnv(io));
+    }
     db.setPoolMax(io, settings.pool);
     return db.initAddress(
         settings.host,
@@ -558,6 +564,10 @@ fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allo
             std.math.clamp(std.fmt.parseInt(usize, value, 10) catch defaults.pool, 1, 64)
         else
             defaults.pool,
+        .sqlite_timing = if (try envSetting(init, io, allocator, "NORSA_SQLITE_TIMING")) |value|
+            !(value.len == 1 and value[0] == '0')
+        else
+            false,
     };
 }
 
@@ -2909,6 +2919,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     // session cookie Secure; see `resolveTrustProxyProto`.
     const trust_proxy_proto = try resolveTrustProxyProto(init, io, allocator);
     const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator, false);
+    api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -2964,6 +2975,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
     query_allow_anonymous = try resolveQueryAllowAnonymous(init, io, allocator, true);
+    api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
 
     const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
         std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
@@ -3031,7 +3043,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     // stays as the fallback when no worker could start.
     var dev_ctx = DevServeCtx{ .io = io };
     const worker_count = worker_pool_mod.defaultWorkerCount();
-    const worker_pool = worker_pool_mod.Pool(DevServeCtx, serveStreamCtx).init(
+    const worker_pool = worker_pool_mod.Pool(DevServeCtx, DevConnJob, serveDevStep).init(
         io,
         &dev_ctx,
         worker_count,
@@ -3040,17 +3052,21 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
 
     while (true) {
         const stream = try server.accept(io);
-        if (worker_pool) |pool| {
-            pool.submit(stream) catch stream.close(io);
-            continue;
-        }
-        const thread = std.Thread.spawn(.{}, serveConnection, .{ io, stream }) catch |err| {
-            // Out of threads: still answer the connection rather than drop it.
-            std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
-            serveConnection(io, stream);
+        const job = std.heap.page_allocator.create(DevConnJob) catch {
+            stream.close(io);
             continue;
         };
-        thread.detach();
+        job.* = .{ .stream = stream };
+        if (worker_pool) |pool| {
+            pool.submit(job) catch {
+                stream.close(io);
+                std.heap.page_allocator.destroy(job);
+            };
+            continue;
+        }
+        // No worker could start: serve this connection inline, one
+        // request at a time, until it ends (the pool is the norm).
+        while (serveDevStep(&dev_ctx, job) == .again) {}
     }
 }
 
@@ -3058,47 +3074,122 @@ const DevServeCtx = struct {
     io: std.Io,
 };
 
-fn serveStreamCtx(ctx: *DevServeCtx, stream: std.Io.net.Stream) void {
-    serveConnection(ctx.io, stream);
+/// One accepted dev connection's state, heap-held so any worker thread
+/// can serve its next request (see worker_pool.zig). The reader buffer
+/// is also the largest WebSocket message a client may send (std's
+/// WebSocket reads into it), so it matches production's 8 KiB.
+const DevConnJob = struct {
+    stream: std.Io.net.Stream,
+    reader_buf: [8192]u8 = undefined,
+    writer_buf: [4096]u8 = undefined,
+    reader_impl: std.Io.net.Stream.Reader = undefined,
+    writer_impl: std.Io.net.Stream.Writer = undefined,
+    http_server: std.http.Server = undefined,
+    guard: DevIdleGuard = undefined,
+    started: bool = false,
+};
+
+fn devConnFinish(ctx: *DevServeCtx, job: *DevConnJob) void {
+    job.guard.stop();
+    job.stream.close(ctx.io);
+    std.heap.page_allocator.destroy(job);
 }
 
-/// Runs one connection to completion on its own thread.
-fn serveConnection(io: std.Io, stream: std.Io.net.Stream) void {
-    handleConnection(io, stream) catch |err| {
-        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
-    };
+fn devConnFail(ctx: *DevServeCtx, job: *DevConnJob, err: anyerror) worker_pool_mod.Step {
+    std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    devConnFinish(ctx, job);
+    return .done;
 }
 
-fn handleConnection(io: std.Io, stream: std.Io.net.Stream) !void {
-    defer stream.close(io);
-
-    // The reader buffer is also the largest WebSocket message a client may
-    // send (std's WebSocket reads into it), so it matches production's 8 KiB.
-    var reader_buf: [8192]u8 = undefined;
-    var writer_buf: [4096]u8 = undefined;
-    var reader_impl = stream.reader(io, &reader_buf);
-    var writer_impl = stream.writer(io, &writer_buf);
-
-    var http_server = std.http.Server.init(
-        &reader_impl.interface,
-        &writer_impl.interface,
-    );
-
-    // One connection can carry many requests: the responses advertise
-    // keep-alive, so serve heads until the client hangs up. That hang-up is
-    // `HttpConnectionClosing`, a normal end rather than a fault.
-    while (true) {
-        var request = http_server.receiveHead() catch |err| {
-            if (err == error.HttpConnectionClosing) return;
-            return err;
-        };
-        std.debug.print("Received request: {s} {s}\n", .{ @tagName(request.head.method), request.head.target });
-
-        const persistent = request.head.keep_alive;
-        try respondToRequest(io, &request);
-        if (!persistent) return;
+/// Serves one request from `job`'s connection (see `serveConnStep` in
+/// production.zig for the shape). One connection can carry many
+/// requests: the responses advertise keep-alive, so a persistent head
+/// requeues the job for its next request instead of parking a worker.
+fn serveDevStep(ctx: *DevServeCtx, job: *DevConnJob) worker_pool_mod.Step {
+    const io = ctx.io;
+    if (!job.started) {
+        job.started = true;
+        job.guard.start(io, job.stream);
+        job.reader_impl = job.stream.reader(io, &job.reader_buf);
+        job.writer_impl = job.stream.writer(io, &job.writer_buf);
+        job.http_server = std.http.Server.init(&job.reader_impl.interface, &job.writer_impl.interface);
     }
+
+    var request = job.http_server.receiveHead() catch |err| {
+        if (err == error.HttpConnectionClosing) {
+            devConnFinish(ctx, job);
+            return .done;
+        }
+        return devConnFail(ctx, job, err);
+    };
+    std.debug.print("Received request: {s} {s}\n", .{ @tagName(request.head.method), request.head.target });
+    job.guard.touch();
+
+    const persistent = request.head.keep_alive;
+    // A WebSocket upgrade owns the connection for its whole life: the
+    // idle watchdog stops (it would shut the socket mid-conversation)
+    // and the job ends with the conversation.
+    if (ws.isWsTarget(request.head.target)) {
+        job.guard.stop();
+        respondToRequest(io, &request) catch |err| return devConnFail(ctx, job, err);
+        devConnFinish(ctx, job);
+        return .done;
+    }
+    respondToRequest(io, &request) catch |err| return devConnFail(ctx, job, err);
+    if (!persistent) {
+        devConnFinish(ctx, job);
+        return .done;
+    }
+    return .again;
 }
+
+/// Shuts a dev connection socket down after 30 s without a new request,
+/// so a browser's speculative idle sockets don't park worker threads
+/// forever (production's ConnectionGuard covers the same ground there).
+/// Stopped before a WebSocket upgrade, which owns the connection for its
+/// whole life.
+const DevIdleGuard = struct {
+    io: std.Io = undefined,
+    stream: std.Io.net.Stream = undefined,
+    last_activity_ns: std.atomic.Value(i64) = .init(0),
+    done: std.atomic.Value(bool) = .init(false),
+    thread: ?std.Thread = null,
+
+    fn nowNs(io: std.Io) i64 {
+        return @intCast(std.Io.Clock.awake.now(io).nanoseconds);
+    }
+
+    fn start(self: *DevIdleGuard, io: std.Io, stream: std.Io.net.Stream) void {
+        self.* = .{ .io = io, .stream = stream };
+        self.last_activity_ns.store(nowNs(io), .release);
+        self.thread = std.Thread.spawn(.{}, watch, .{self}) catch null;
+    }
+
+    fn touch(self: *DevIdleGuard) void {
+        if (self.thread == null) return;
+        self.last_activity_ns.store(nowNs(self.io), .release);
+    }
+
+    fn stop(self: *DevIdleGuard) void {
+        if (self.thread) |thread| {
+            self.done.store(true, .release);
+            thread.join();
+            self.thread = null;
+        }
+    }
+
+    fn watch(self: *DevIdleGuard) void {
+        while (!self.done.load(.acquire)) {
+            std.Io.sleep(self.io, .{ .nanoseconds = 250 * std.time.ns_per_ms }, .awake) catch return;
+            if (self.done.load(.acquire)) return;
+            const idle = nowNs(self.io) - self.last_activity_ns.load(.acquire);
+            if (idle > 30 * std.time.ns_per_s) {
+                self.stream.shutdown(self.io, .both) catch {};
+                return;
+            }
+        }
+    }
+};
 
 fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     const allocator = std.heap.page_allocator;
@@ -5577,7 +5668,13 @@ fn serveOneConnection(io: std.Io, listener: *std.Io.net.Server) void {
         std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
         return;
     };
-    serveConnection(io, stream);
+    var ctx = DevServeCtx{ .io = io };
+    const job = std.heap.page_allocator.create(DevConnJob) catch {
+        stream.close(io);
+        return;
+    };
+    job.* = .{ .stream = stream };
+    while (serveDevStep(&ctx, job) == .again) {}
 }
 
 test "one connection answers repeated requests" {

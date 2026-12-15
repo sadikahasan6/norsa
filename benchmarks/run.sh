@@ -164,6 +164,7 @@ echo "dev_render_ms=${DEV_RENDER_MS}"
 echo "poll_avg_ms=${POLL_AVG_MS}"
 
 SERVE_REQ_S=NA
+LOAD_P95_MS=NA
 (cd site && ../zig-out/bin/ns serve --port $SERVE_PORT >/tmp/ns_bench_serve.log 2>&1 & echo $! >/tmp/ns_bench_serve.pid)
 SERVE_PID=$(cat /tmp/ns_bench_serve.pid)
 if wait_for_port $SERVE_PORT; then
@@ -187,6 +188,12 @@ ok = sum(results)
 print(round(ok / elapsed) if elapsed > 0 and ok == len(results) else "NA")
 PY
 )
+    # Concurrent load with percentiles against the same production server
+    # (benchmarks/load.py; persistent connections, worker-pool backed).
+    LOAD_OUT=$(python3 "$ROOT/benchmarks/load.py" --url "http://127.0.0.1:$SERVE_PORT/components/button" --concurrency 20 --requests 400 2>/dev/null || true)
+    echo "$LOAD_OUT"
+    LOAD_P95_MS=$(echo "$LOAD_OUT" | sed -n 's/^load_p95_ms=//p')
+    [ -n "$LOAD_P95_MS" ] || LOAD_P95_MS=NA
 fi
 kill "$SERVE_PID" 2>/dev/null || true
 SERVE_PID=""
@@ -195,8 +202,11 @@ echo "serve_req_s=${SERVE_REQ_S}"
 echo
 
 # 6. SQLite micro-benchmark (CPython's sqlite3 in memory — a reference
-# number for the storage format, NOT the vendored Norsa engine; engine
-# write latency is dominated by whole-image persists, see CHANGELOG).
+# number for the storage format, NOT the vendored Norsa engine. Engine
+# write latency is dominated by the per-statement store snapshot and the
+# whole-image re-encode on commit — commits rewrite only changed pages,
+# but the encode is still O(database); NORSA_SQLITE_TIMING=1 on `ns dev`
+# prints the clone/encode split per write. See CHANGELOG.)
 echo "--- SQLite micro-benchmark (CPython sqlite3 reference) ---"
 SQLITE_OUT=$(python3 "$ROOT/benchmarks/sqlite_bench.py")
 echo "$SQLITE_OUT"
@@ -226,6 +236,7 @@ echo "dyn_html_files=${DYN_HTML}"
 echo "dev_render_ms=${DEV_RENDER_MS}"
 echo "poll_avg_ms=${POLL_AVG_MS}"
 echo "serve_req_s=${SERVE_REQ_S}"
+echo "load_p95_ms=${LOAD_P95_MS}"
 echo "sqlite_insert_s=${SQLITE_INSERT_S}"
 echo "sqlite_query_s=${SQLITE_QUERY_S}"
 echo "Done."

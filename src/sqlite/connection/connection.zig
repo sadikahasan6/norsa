@@ -39,6 +39,10 @@ const maxTriggerDepth: usize = 64;
 const Savepoint = struct { name: []u8, schema: Schema, tempSchema: Schema, attached: std.ArrayList(AttachedBackup) };
 const AttachedDb = struct { name: []u8, file: DatabaseFile, store: Schema };
 const AttachedBackup = struct { name: []u8, store: Schema };
+/// One table's pre-statement image (plus sqlite_sequence's), for the
+/// scoped statement snapshot. `table`/`sequence` are owned clones whose
+/// ownership moves back into the store on restore.
+const ScopedBackup = struct { table: *Table, sequence: ?*Table = null };
 const SchemaRef = union(enum) { main, temp, attached: usize };
 const OuterRow = struct { table: *const Table, alias: ?[]const u8 = null, values: []const Value, prev: ?*const OuterRow = null };
 const JoinSegment = struct { table: *const Table, alias: ?[]const u8, values: []const Value };
@@ -76,6 +80,20 @@ pub const Connection = struct {
     tempStatementBackup: ?Schema = null,
     attachedStatementBackup: std.ArrayList(AttachedBackup) = .empty,
     inAtomicStatement: bool = false,
+    /// Optional scoped statement snapshot: just the one table a statement
+    /// writes (plus sqlite_sequence), cloned before it runs and put back
+    /// on abort — the cheap path when `statementBackup` is null but this
+    /// is set. See `beginStatementAtomicTable`.
+    statementScopedBackup: ?ScopedBackup = null,
+    /// Cumulative nanoseconds spent cloning stores for snapshots, and
+    /// encoding images for persist. Diagnostic counters for the
+    /// `NORSA_SQLITE_TIMING` report in sqlite_db; always maintained
+    /// (two clock reads per snapshot/persist) because they are the only
+    /// way to see where write latency goes.
+    timing_clone_ns: i64 = 0,
+    timing_encode_ns: i64 = 0,
+    timing_clone_calls: usize = 0,
+    timing_persist_calls: usize = 0,
     /// Active CTE names (recursion guard); trigger recursion state follows.
     activeCtes: std.ArrayList([]const u8) = .empty,
     recursiveTriggers: bool = false,
@@ -182,6 +200,7 @@ pub const Connection = struct {
         if (self.backup) |*backup| backup.deinit();
         if (self.tempBackup) |*backup| backup.deinit();
         self.deinitAttachedBackup(&self.attachedBackup);
+        self.freeScopedBackup();
         if (self.statementBackup) |*backup| backup.deinit();
         if (self.tempStatementBackup) |*backup| backup.deinit();
         self.deinitAttachedBackup(&self.attachedStatementBackup);
@@ -209,7 +228,10 @@ pub const Connection = struct {
     }
 
     fn persistSchema(self: *Connection, file: *DatabaseFile, store: *Schema) !void {
+        const encode_start = std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds;
         const bytes = try sqliteImage.encodeWithPageSize(self.allocator, store, file.pageSize);
+        self.timing_encode_ns += @intCast(std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds - encode_start);
+        self.timing_persist_calls += 1;
         defer self.allocator.free(bytes);
         if (self.synchronousLevel >= 2) try file.syncImage(bytes) else try file.writeImage(bytes);
         if (self.synchronousLevel >= 3) try file.file.sync(file.threaded.io());
@@ -251,6 +273,11 @@ pub const Connection = struct {
     }
 
     fn snapshotSchemas(self: *Connection) !void {
+        const clone_start = std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds;
+        defer {
+            self.timing_clone_ns += @intCast(std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds - clone_start);
+            self.timing_clone_calls += 1;
+        }
         self.backup = try self.store.clone();
         errdefer {
             if (self.backup) |*backup| backup.deinit();
@@ -283,6 +310,11 @@ pub const Connection = struct {
     }
 
     fn snapshotStatementSchemas(self: *Connection) !void {
+        const clone_start = std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds;
+        defer {
+            self.timing_clone_ns += @intCast(std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds - clone_start);
+            self.timing_clone_calls += 1;
+        }
         self.statementBackup = try self.store.clone();
         errdefer {
             if (self.statementBackup) |*backup| backup.deinit();
@@ -296,7 +328,67 @@ pub const Connection = struct {
         try self.snapshotAttached(&self.attachedStatementBackup);
     }
 
+    /// Whether a statement snapshot may clone only `target`: that
+    /// table's writes (and therefore its rollback needs) stay within it
+    /// when it has no triggers, is not a foreign-key child, and is not
+    /// referenced as a foreign-key parent — triggers and FKs elsewhere
+    /// in the schema cannot fire from a statement that writes only this
+    /// table, so they don't block scoping. Temp/attached stores must be
+    /// empty so no cross-store write is possible either.
+    fn scopedSnapshotEligible(self: *Connection, target: []const u8) bool {
+        if (self.statementBackup != null or self.statementScopedBackup != null) return false;
+        if (self.tempStore.tables.items.len > 0) return false;
+        if (self.attached.items.len > 0) return false;
+        for (self.store.triggers.items) |trigger| {
+            if (std.ascii.eqlIgnoreCase(trigger.table, target)) return false;
+        }
+        for (self.store.tables.items) |entry| {
+            const is_target = std.ascii.eqlIgnoreCase(entry.name, target);
+            for (entry.columns) |column| {
+                const fk_parent = column.foreignTable orelse continue;
+                if (is_target) return false;
+                if (std.ascii.eqlIgnoreCase(fk_parent, target)) return false;
+            }
+            for (entry.constraints) |constraint| {
+                if (constraint.kind != .foreignKey) continue;
+                if (is_target) return false;
+                if (constraint.foreignTable) |fk_parent| {
+                    if (std.ascii.eqlIgnoreCase(fk_parent, target)) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Moves a cloned table back into the store slot of the same name
+    /// (position preserved), freeing the live version it replaces. The
+    /// clone's ownership transfers to the store.
+    fn restoreScopedTable(self: *Connection, cloned: *Table) void {
+        for (self.store.tables.items) |*slot| {
+            if (std.ascii.eqlIgnoreCase(slot.*.name, cloned.name)) {
+                self.store.deinitOwnedTable(slot.*);
+                slot.* = cloned;
+                return;
+            }
+        }
+        self.store.tables.append(self.allocator, cloned) catch {
+            self.store.deinitOwnedTable(cloned);
+        };
+    }
+
+    fn freeScopedBackup(self: *Connection) void {
+        const scoped = self.statementScopedBackup orelse return;
+        self.statementScopedBackup = null;
+        self.store.deinitOwnedTable(scoped.table);
+        if (scoped.sequence) |sequence| self.store.deinitOwnedTable(sequence);
+    }
+
     fn restoreStatementSchemas(self: *Connection) void {
+        if (self.statementScopedBackup) |*scoped| {
+            self.restoreScopedTable(scoped.table);
+            if (scoped.sequence) |sequence| self.restoreScopedTable(sequence);
+            self.statementScopedBackup = null;
+        }
         if (self.statementBackup != null) {
             self.store.deinit();
             self.store = self.statementBackup.?;
@@ -311,6 +403,7 @@ pub const Connection = struct {
     }
 
     fn clearStatementBackups(self: *Connection) void {
+        self.freeScopedBackup();
         if (self.statementBackup) |*backup| backup.deinit();
         self.statementBackup = null;
         if (self.tempStatementBackup) |*backup| backup.deinit();
@@ -1270,6 +1363,41 @@ pub const Connection = struct {
         self.inAtomicStatement = true;
     }
 
+    /// `beginStatementAtomic` for DML with a known target table: when the
+    /// store makes cross-table writes impossible (see
+    /// `scopedSnapshotEligible`), snapshot just that table (plus
+    /// sqlite_sequence) instead of deep-cloning every table — the clone
+    /// otherwise dominates write latency on multi-table databases.
+    /// Anything ineligible keeps the full snapshot.
+    fn beginStatementAtomicTable(self: *Connection, table_name: ?[]const u8) !void {
+        if (self.inAtomicStatement) return;
+        if (table_name) |raw_name| {
+            const bare: ?[]const u8 = blk: {
+                if (std.mem.indexOfScalar(u8, raw_name, '.')) |dot| {
+                    if (!std.ascii.eqlIgnoreCase(raw_name[0..dot], "main")) break :blk null;
+                    break :blk raw_name[dot + 1 ..];
+                }
+                break :blk raw_name;
+            };
+            if (bare) |name| {
+                if (self.scopedSnapshotEligible(name)) {
+                    const clone_start = std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds;
+                    if (try self.store.cloneSingleTable(name)) |cloned| {
+                        errdefer self.store.deinitOwnedTable(cloned);
+                        const sequence = try self.store.cloneSequenceTable();
+                        self.timing_clone_ns += @intCast(std.Io.Clock.awake.now(self.file.threaded.io()).nanoseconds - clone_start);
+                        self.timing_clone_calls += 1;
+                        self.statementScopedBackup = .{ .table = cloned, .sequence = sequence };
+                        self.clearStatementTriggersFired();
+                        self.inAtomicStatement = true;
+                        return;
+                    }
+                }
+            }
+        }
+        try self.beginStatementAtomic();
+    }
+
     fn endStatementAtomic(self: *Connection) void {
         if (!self.inAtomicStatement) return;
         self.clearStatementTriggersFired();
@@ -1312,7 +1440,7 @@ pub const Connection = struct {
 
     fn executeInsertAtomic(self: *Connection, value: anytype, parameters: []const Value) !Result {
         const nested = self.inAtomicStatement;
-        if (!nested) try self.beginStatementAtomic();
+        if (!nested) try self.beginStatementAtomicTable(value.table);
         const result = self.insertInto(value, parameters) catch |err| {
             if (!nested) self.resolveStatementError(effectiveConflict(value.conflict, self.store.lastConstraintConflict));
             return err;
@@ -1326,7 +1454,7 @@ pub const Connection = struct {
 
     fn executeUpdateAtomic(self: *Connection, value: anytype, parameters: []const Value) !Result {
         const nested = self.inAtomicStatement;
-        if (!nested) try self.beginStatementAtomic();
+        if (!nested) try self.beginStatementAtomicTable(value.table);
         const result = self.update(value, parameters) catch |err| {
             if (!nested) self.resolveStatementError(effectiveConflict(value.conflict, self.store.lastConstraintConflict));
             return err;
@@ -1340,7 +1468,7 @@ pub const Connection = struct {
 
     fn executeDeleteAtomic(self: *Connection, value: anytype, parameters: []const Value) !Result {
         const nested = self.inAtomicStatement;
-        if (!nested) try self.beginStatementAtomic();
+        if (!nested) try self.beginStatementAtomicTable(value.table);
         const result = self.delete(value, parameters) catch |err| {
             if (!nested) self.abortStatementAtomic();
             return err;

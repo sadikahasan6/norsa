@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Hardening from the first load measurements: worker pools now dispatch
+  per request (a keep-alive connection no longer parks a worker thread,
+  which had starved queued connections for up to 30 s in local load
+  tests — 400 requests at concurrency 20 now run at p95 ≈ 25 ms with no
+  timeouts); `ns dev` closes connections idle for 30 s. Postgres
+  connections cache prepared statements per connection (evicted and
+  retried on server errors). The SQLite engine snapshots only the
+  written table per statement (structural clone; full snapshot when
+  triggers/FKs participate) instead of deep-cloning the whole store,
+  with `NORSA_SQLITE_TIMING=1` reporting the clone/encode split.
+  `benchmarks/load.py` adds concurrent percentile load measurement.
+- API routes gain `$verify.hmac`: 1 when the `x-signature` (or
+  `x-hub-signature-256`) header is the hex HMAC-SHA256 of the raw body
+  under `NORSA_SIGNING_SECRET`, for webhook receivers; fail-closed.
 - Scale pass over the servers and database layer, no syntax changes:
   Postgres connections are pooled (`DB_POOL`, default 8) and each query's
   protocol messages are written in one coalesced write (a local query

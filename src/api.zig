@@ -12,7 +12,10 @@
 //! HTML anywhere in an API response: the matching declaration executes
 //! server-side (same binder/engine as `<norsa:data>`, extended with
 //! `$body.*` JSON fields, `$query.*`, and `$header.*` parameters — header
-//! names use underscores, `$header.x_api_key` for `X-Api-Key`) and the rows
+//! names use underscores, `$header.x_api_key` for `X-Api-Key` — plus
+//! `$verify.hmac` (1 when the `x-signature`/`x-hub-signature-256` header
+//! is the hex HMAC-SHA256 of the raw body under `NORSA_SIGNING_SECRET`,
+//! for webhook receivers) and the rows
 //! come back as `{"rows":[...]}` — 200 for reads/updates, 201 for POST,
 //! 204 for a DELETE that matched nothing. A `+` folder segment
 //! (`src/api/+v1/…`) requires a session and answers 401 JSON instead.
@@ -266,17 +269,46 @@ fn urlDecode(a: std.mem.Allocator, text: []const u8) []const u8 {
 /// `$user.username`, flattened `$body.*` / `$query.*`, and `$header.*`
 /// (header names lowercased with `-` folded to `_`, so `$header.x_api_key`
 /// reads `X-Api-Key`). All strings are arena-owned for the call's span.
+/// The webhook signing secret (`NORSA_SIGNING_SECRET`), set once at
+/// startup by the CLI/standalone entry points. Null (unset) makes
+/// `$verify.hmac` always 0 — fail closed.
+pub var signing_secret: ?[]const u8 = null;
+
+pub fn setSigningSecret(secret: ?[]const u8) void {
+    signing_secret = secret;
+}
+
+/// True when the `x-signature` (or GitHub-style `x-hub-signature-256`)
+/// header holds the hex HMAC-SHA256 of the raw body under the signing
+/// secret. Timing-safe compare; missing pieces are false, never errors.
+fn verifyWebhookHmac(raw_body: []const u8, headers: *const std.StringHashMapUnmanaged([]const u8)) bool {
+    const secret = signing_secret orelse return false;
+    if (secret.len == 0) return false;
+    const provided_raw = headers.get("x_signature") orelse headers.get("x_hub_signature_256") orelse return false;
+    var provided = std.mem.trim(u8, provided_raw, " \t");
+    if (std.mem.startsWith(u8, provided, "sha256=")) provided = provided["sha256=".len..];
+    var mac: [32]u8 = undefined;
+    std.crypto.auth.hmac.sha2.HmacSha256.create(&mac, raw_body, secret);
+    const expected = std.fmt.bytesToHex(&mac, .lower);
+    if (provided.len != expected.len) return false;
+    var lowered: [64]u8 = undefined;
+    for (provided, 0..) |c, idx| lowered[idx] = std.ascii.toLower(c);
+    return std.crypto.timing_safe.eql([64]u8, lowered, expected);
+}
+
 fn buildParamValues(
     a: std.mem.Allocator,
     values: *std.StringHashMapUnmanaged(std.json.Value),
     slug: []const u8,
     username: []const u8,
     body_json: ?std.json.Value,
+    raw_body: []const u8,
     query_string: []const u8,
     headers: *const std.StringHashMapUnmanaged([]const u8),
 ) void {
     values.put(a, "slug", .{ .string = slug }) catch return;
     values.put(a, "user.username", .{ .string = username }) catch return;
+    values.put(a, "verify.hmac", .{ .integer = if (verifyWebhookHmac(raw_body, headers)) 1 else 0 }) catch return;
     flattenValue(a, values, "body", body_json orelse .{ .object = .empty });
     var pairs = std.mem.splitScalar(u8, query_string, '&');
     while (pairs.next()) |pair| {
@@ -402,7 +434,7 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
 
     var values: std.StringHashMapUnmanaged(std.json.Value) = .empty;
     defer values.deinit(arena);
-    buildParamValues(arena, &values, resolved.slug, if (user) |u| u.username else "", body_json, query_string, &headers);
+    buildParamValues(arena, &values, resolved.slug, if (user) |u| u.username else "", body_json, body, query_string, &headers);
 
     const bound = data.bindWithValues(arena, decl.sql, &values) catch {
         std.debug.print("\x1b[31mapi {s}: invalid parameter\x1b[0m\n", .{resolved.path});
@@ -511,7 +543,7 @@ test "api parameters flatten body, query and headers" {
         try inner.put(a, "b", .{ .integer = 2 });
         try map.put(a, "customer", .{ .object = inner });
         break :blk map;
-    } }, "status=paid&note=a+b%20c", &headers);
+    } }, "", "status=paid&note=a+b%20c", &headers);
 
     try std.testing.expectEqual(@as(i64, 42), values.get("body.total").?.integer);
     try std.testing.expectEqual(@as(i64, 2), values.get("body.customer.b").?.integer);
@@ -520,4 +552,39 @@ test "api parameters flatten body, query and headers" {
     try std.testing.expectEqualStrings("secret", values.get("header.x_api_key").?.string);
     try std.testing.expectEqualStrings("7", values.get("slug").?.string);
     try std.testing.expectEqualStrings("ada", values.get("user.username").?.string);
+    // No signing secret configured: the webhook check fails closed.
+    try std.testing.expectEqual(@as(i64, 0), values.get("verify.hmac").?.integer);
+}
+
+test "verify.hmac checks the signature header against the raw body" {
+    const allocator = std.testing.allocator;
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // HMAC-SHA256(key="key", msg="The quick brown fox jumps over the lazy
+    // dog") — the well-known published test vector.
+    const body = "The quick brown fox jumps over the lazy dog";
+    const good_hex = "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8";
+
+    const saved = signing_secret;
+    defer setSigningSecret(saved);
+    setSigningSecret("key");
+
+    var headers: std.StringHashMapUnmanaged([]const u8) = .empty;
+    try headers.put(a, "x_signature", good_hex);
+    try std.testing.expect(verifyWebhookHmac(body, &headers));
+
+    // GitHub-style prefixed header, uppercase hex: same acceptance.
+    var gh_headers: std.StringHashMapUnmanaged([]const u8) = .empty;
+    try gh_headers.put(a, "x_hub_signature_256", "sha256=F7BC83F430538424B13298E6AA6FB143EF4D59A14946175997479DBC2D1A3CD8");
+    try std.testing.expect(verifyWebhookHmac(body, &gh_headers));
+
+    // Wrong body, wrong signature, and missing secret all fail closed.
+    try std.testing.expect(!verifyWebhookHmac("tampered", &headers));
+    var bad_headers: std.StringHashMapUnmanaged([]const u8) = .empty;
+    try bad_headers.put(a, "x_signature", "0000000000000000000000000000000000000000000000000000000000000000");
+    try std.testing.expect(!verifyWebhookHmac(body, &bad_headers));
+    setSigningSecret(null);
+    try std.testing.expect(!verifyWebhookHmac(body, &headers));
 }

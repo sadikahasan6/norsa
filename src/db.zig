@@ -66,6 +66,12 @@ pub fn sqlitePath() []const u8 {
     return sqlite_db.databasePath();
 }
 
+/// Turns on sqlite_db's per-write clone/encode timing report
+/// (`NORSA_SQLITE_TIMING`), for diagnosing SQLite write latency.
+pub fn setSqliteTimingEnabled(on: bool) void {
+    sqlite_db.setTimingEnabled(on);
+}
+
 /// Switches the process to a SQLite database file, with automatic safe
 /// copies on (`backups=true`, the default) or off.
 pub fn initSqlite(io: std.Io, path: []const u8, backups: bool) !void {
@@ -200,6 +206,11 @@ const PooledConn = struct {
     conn: Conn = undefined,
     tx_status: TxStatus = .idle,
     busy: bool = false,
+    /// Prepared statement names this connection holds (`norsa_<hash>` of
+    /// the SQL), so repeat queries skip Parse. Mirrors server-side state;
+    /// entries are evicted on any server error and the set is cleared
+    /// (with DEALLOCATE ALL) when full.
+    stmt_names: std.StringHashMapUnmanaged(void) = .empty,
 };
 
 /// Process-wide Postgres connection pool. Connections open lazily up to
@@ -227,6 +238,9 @@ fn pgCloseConn(io: std.Io, pooled: *PooledConn) void {
     }
     pooled.stream.close(io);
     pooled.ca_bundle.deinit(a);
+    var stmt_keys = pooled.stmt_names.keyIterator();
+    while (stmt_keys.next()) |key| a.free(key.*);
+    pooled.stmt_names.deinit(a);
     if (pooled.socket_read_buf) |buf| a.free(buf);
     if (pooled.socket_write_buf) |buf| a.free(buf);
     if (pooled.plain_buf) |buf| a.free(buf);
@@ -499,12 +513,81 @@ pub fn pgScript(io: std.Io, gpa: std.mem.Allocator, sql: []const u8) !PgResult {
     return pgRun(io, gpa, sql, &.{}, .simple);
 }
 
+/// The prepared-statement name for `sql`: `norsa_` plus the first 8
+/// bytes of its SHA-256 as hex. Deterministic, so a connection's cache
+/// is a plain name set.
+fn stmtNameFor(sql: []const u8, buf: *[23]u8) []const u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(sql, &digest, .{});
+    @memcpy(buf[0..6], "norsa_");
+    const hex = std.fmt.bytesToHex(digest[0..8], .lower);
+    @memcpy(buf[6..][0..16], &hex);
+    return buf[0..22];
+}
+
+const max_cached_statements: usize = 128;
+
+/// Runs one statement on a pooled connection, reusing a cached prepared
+/// statement when this connection already holds one for the SQL. A server
+/// error evicts the name and (when idle) retries once after DEALLOCATE,
+/// which covers cache/server divergence such as a rollback discarding a
+/// statement the cache still believes in.
 fn pgRunOnConn(
     gpa: std.mem.Allocator,
     pooled: *PooledConn,
     sql: []const u8,
     params: []const std.json.Value,
     wire: Wire,
+) !PgResult {
+    if (wire == .simple) return pgRunOnConnInner(gpa, pooled, sql, params, wire, null, true);
+
+    var name_buf: [23]u8 = undefined;
+    const name = stmtNameFor(sql, &name_buf);
+    const a = std.heap.page_allocator;
+
+    var attempt: usize = 0;
+    while (true) : (attempt += 1) {
+        const cached = pooled.stmt_names.contains(name);
+        if (!cached and pooled.stmt_names.count() >= max_cached_statements and pooled.tx_status == .idle) {
+            // Cache full: drop every prepared statement server-side (only
+            // safe to do in autocommit) and start the cache over.
+            _ = pgRunOnConnInner(gpa, pooled, "DEALLOCATE ALL", &.{}, .simple, null, true) catch {};
+            var keys = pooled.stmt_names.keyIterator();
+            while (keys.next()) |key| a.free(key.*);
+            pooled.stmt_names.clearRetainingCapacity();
+        }
+        const use_name: ?[]const u8 = if (cached or pooled.stmt_names.count() < max_cached_statements or pooled.tx_status != .idle) name else null;
+        const result = pgRunOnConnInner(gpa, pooled, sql, params, wire, use_name, !cached) catch |err| {
+            if (err != error.ServerError) return err;
+            if (use_name) |n| {
+                if (pooled.stmt_names.fetchRemove(n)) |kv| a.free(kv.key);
+            }
+            if (attempt > 0 or pooled.tx_status != .idle) return err;
+            if (use_name) |n| {
+                var dealloc_buf: [64]u8 = undefined;
+                const dealloc = std.fmt.bufPrint(&dealloc_buf, "DEALLOCATE {s}", .{n}) catch null;
+                if (dealloc) |d| _ = pgRunOnConnInner(gpa, pooled, d, &.{}, .simple, null, true) catch {};
+            }
+            continue;
+        };
+        if (use_name) |n| {
+            if (!cached) {
+                const owned = a.dupe(u8, n) catch null;
+                if (owned) |owned_name| pooled.stmt_names.put(a, owned_name, {}) catch a.free(owned_name);
+            }
+        }
+        return result;
+    }
+}
+
+fn pgRunOnConnInner(
+    gpa: std.mem.Allocator,
+    pooled: *PooledConn,
+    sql: []const u8,
+    params: []const std.json.Value,
+    wire: Wire,
+    stmt_name: ?[]const u8,
+    need_parse: bool,
 ) !PgResult {
     const conn = &pooled.conn;
 
@@ -525,21 +608,28 @@ fn pgRunOnConn(
         try query.append(gpa, 0);
         try frameInto(&send_buf, gpa, 'Q', query.items);
     } else {
-        // Parse once (an unnamed statement, types inferred), Bind the
-        // parameters as text values, Describe the portal to learn the columns,
-        // Execute it, then Sync: one round trip, one statement.
-        var parse: std.ArrayList(u8) = .empty;
-        defer parse.deinit(gpa);
-        if (std.mem.indexOfScalar(u8, sql, 0) != null) return error.Protocol;
-        try parse.append(gpa, 0); // unnamed statement
-        try parse.appendSlice(gpa, sql);
-        try parse.appendSlice(gpa, &.{ 0, 0, 0 }); // terminator + 0 parameter types
-        try frameInto(&send_buf, gpa, 'P', parse.items);
+        // Parse (named when the connection cache holds this SQL, unnamed
+        // otherwise; types inferred), Bind the parameters as text values,
+        // Describe the portal to learn the columns, Execute it, then
+        // Sync: one round trip, one statement.
+        if (need_parse) {
+            var parse: std.ArrayList(u8) = .empty;
+            defer parse.deinit(gpa);
+            if (std.mem.indexOfScalar(u8, sql, 0) != null) return error.Protocol;
+            if (stmt_name) |n| try parse.appendSlice(gpa, n);
+            try parse.append(gpa, 0); // statement name terminator (empty = unnamed)
+            try parse.appendSlice(gpa, sql);
+            try parse.appendSlice(gpa, &.{ 0, 0, 0 }); // terminator + 0 parameter types
+            try frameInto(&send_buf, gpa, 'P', parse.items);
+        }
+        // Cache hit: no Parse — Bind to the named statement directly.
 
         if (params.len > std.math.maxInt(i16)) return error.InvalidParameter;
         var bind: std.ArrayList(u8) = .empty;
         defer bind.deinit(gpa);
-        try bind.appendSlice(gpa, &.{ 0, 0 }); // unnamed portal, unnamed statement
+        try bind.append(gpa, 0); // unnamed portal
+        if (stmt_name) |n| try bind.appendSlice(gpa, n);
+        try bind.append(gpa, 0); // statement name terminator
         try appendI16(&bind, gpa, if (params.len == 0) 0 else 1);
         if (params.len != 0) try appendI16(&bind, gpa, 0); // text format for all
         try appendI16(&bind, gpa, @intCast(params.len));
@@ -1614,6 +1704,18 @@ test "a query request without params is valid" {
     defer parsed.deinit();
     try std.testing.expectEqualStrings("SELECT 1", parsed.value.sql);
     try std.testing.expect(parsed.value.params == null);
+}
+
+test "prepared statement names are deterministic per SQL" {
+    var buf1: [23]u8 = undefined;
+    var buf2: [23]u8 = undefined;
+    const a = stmtNameFor("SELECT 1", &buf1);
+    const b = stmtNameFor("SELECT 1", &buf2);
+    try std.testing.expectEqualStrings(a, b);
+    try std.testing.expect(std.mem.startsWith(u8, a, "norsa_"));
+    try std.testing.expectEqual(@as(usize, 22), a.len);
+    var buf3: [23]u8 = undefined;
+    try std.testing.expect(!std.mem.eql(u8, a, stmtNameFor("SELECT 2", &buf3)));
 }
 
 test "a query request can carry a transaction operation" {

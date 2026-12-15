@@ -14,6 +14,7 @@ const std = @import("std");
 const db = @import("db.zig");
 const port_owner = @import("port.zig");
 const production = @import("production.zig");
+const api = @import("api.zig");
 
 fn valueAfter(args: []const []const u8, index: *usize, flag: []const u8) ?[]const u8 {
     const name = args[index.*];
@@ -97,6 +98,7 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
     const user = try projectValue(init, io, allocator, "DB_USERNAME");
     const password = try projectValue(init, io, allocator, "DB_PASSWORD");
     if (engine_value == null and host == null and port_value == null and database == null and user == null and password == null) return;
+    api.setSigningSecret(try projectValue(init, io, allocator, "NORSA_SIGNING_SECRET"));
 
     const sqlite = if (engine_value) |value|
         std.ascii.eqlIgnoreCase(value, "sqlite") or std.ascii.eqlIgnoreCase(value, "sqlite3")
@@ -106,6 +108,9 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
         false;
 
     if (sqlite) {
+        if (try projectValue(init, io, allocator, "NORSA_SQLITE_TIMING")) |timing| {
+            db.setSqliteTimingEnabled(!(timing.len == 1 and timing[0] == '0'));
+        }
         try db.initSqlite(io, database orelse "db/app.db", true);
         return;
     }

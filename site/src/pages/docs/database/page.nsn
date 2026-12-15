@@ -35,7 +35,7 @@ DB_USERNAME=postgres
 DB_PASSWORD=secret
 DB_SSLMODE=require</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    Connections use TLS by default: <code class="font-mono">require</code> encrypts the connection without verifying the server certificate, <code class="font-mono">verify-full</code> verifies it against the system CA bundle (or <code class="font-mono">DB_SSLROOTCERT</code>), and <code class="font-mono">disable</code> is plain TCP, only for a trusted local socket — a local server with <code class="font-mono">ssl = off</code> needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (<code class="font-mono">DB_POOL</code>, default 8, range 1–64), so queries do not pay a fresh handshake each time.
+    Connections use TLS by default: <code class="font-mono">require</code> encrypts the connection without verifying the server certificate, <code class="font-mono">verify-full</code> verifies it against the system CA bundle (or <code class="font-mono">DB_SSLROOTCERT</code>), and <code class="font-mono">disable</code> is plain TCP, only for a trusted local socket — a local server with <code class="font-mono">ssl = off</code> needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (<code class="font-mono">DB_POOL</code>, default 8, range 1–64), so queries do not pay a fresh handshake each time, and repeat statements reuse a prepared statement cached on their connection.
 </p>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Query from a page</h2>

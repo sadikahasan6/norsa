@@ -115,6 +115,19 @@ fn openLocked() !*sqlite.Connection {
     return conn;
 }
 
+var timing_on: bool = false;
+
+/// Turns on the per-write clone/encode report in `query` (see the
+/// counters on sqlite.Connection). Set from `NORSA_SQLITE_TIMING` in the
+/// project settings at startup; off by default.
+pub fn setTimingEnabled(on: bool) void {
+    timing_on = on;
+}
+
+fn timingEnabled() bool {
+    return timing_on;
+}
+
 /// Runs one or more SQL statements. `params` fill `$1`-style placeholders and
 /// bare `?` placeholders, in order, as SQL literals — the same contract the
 /// Postgres client offers.
@@ -126,6 +139,15 @@ pub fn query(arena: std.mem.Allocator, sql: []const u8, params: []const std.json
     const text = if (params.len == 0) sql else try interpolate(arena, sql, params);
     var raw = try conn.exec(text);
     defer raw.deinit();
+
+    if (timingEnabled() and raw.changes > 0) {
+        std.debug.print("sqlite-timing clone={d:.2}ms encode={d:.2}ms clone_calls={d} persists={d}\n", .{
+            @as(f64, @floatFromInt(conn.timing_clone_ns)) / 1e6,
+            @as(f64, @floatFromInt(conn.timing_encode_ns)) / 1e6,
+            conn.timing_clone_calls,
+            conn.timing_persist_calls,
+        });
+    }
 
     const columns = try arena.alloc([]const u8, raw.columns.len);
     for (raw.columns, 0..) |name, index| {
@@ -630,3 +652,4 @@ test "creating enough tables to overflow the schema page still works" {
     try std.testing.expectEqual(@as(usize, 1), first.rows.len);
     try std.testing.expectEqual(@as(i64, 0), first.rows[0][0].integer);
 }
+

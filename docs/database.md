@@ -37,7 +37,7 @@ DB_PASSWORD=secret
 DB_SSLMODE=require
 ```
 
-Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (`DB_POOL`, default 8, range 1–64), so queries do not pay a fresh handshake each time.
+Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (`DB_POOL`, default 8, range 1–64), so queries do not pay a fresh handshake each time, and repeat statements reuse a prepared statement cached on their connection.
 
 ## Query from a page
 

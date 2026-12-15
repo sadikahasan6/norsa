@@ -999,7 +999,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // spawning unbounded threads. Thread-per-connection below stays as the
     // fallback for when no worker could start at all.
     const worker_count = worker_pool_mod.defaultWorkerCount();
-    const worker_pool = worker_pool_mod.Pool(ServeContext, serveStream).init(
+    const worker_pool = worker_pool_mod.Pool(ServeContext, ConnJob, serveConnStep).init(
         io,
         @constCast(&context),
         worker_count,
@@ -1015,15 +1015,21 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
             if (err == error.Canceled and stop_requested.load(.acquire)) break;
             return err;
         };
-        if (worker_pool) |pool| {
-            pool.submit(stream) catch stream.close(io);
-            continue;
-        }
-        const thread = std.Thread.spawn(.{}, serveConnection, .{ &context, stream }) catch {
-            serveConnection(&context, stream);
+        const job = std.heap.page_allocator.create(ConnJob) catch {
+            stream.close(io);
             continue;
         };
-        thread.detach();
+        job.* = .{ .stream = stream };
+        if (worker_pool) |pool| {
+            pool.submit(job) catch {
+                stream.close(io);
+                std.heap.page_allocator.destroy(job);
+            };
+            continue;
+        }
+        // No worker could start: serve this connection inline, one
+        // request at a time, until it ends (the pool is the norm).
+        while (serveConnStep(@constCast(&context), job) == .again) {}
     }
 
     // No new connection is accepted past this point. Clearing the handle first
@@ -1105,71 +1111,93 @@ const ConnectionGuard = struct {
     }
 };
 
-fn serveStream(context: *ServeContext, stream: std.Io.net.Stream) void {
-    serveConnection(context, stream);
+/// One accepted connection's state, heap-held so any worker thread can
+/// serve its next request: workers take one request at a time (see
+/// worker_pool.zig), so the socket buffers and HTTP server state travel
+/// with the job across threads. Buffers are fields (not stack) because
+/// the HTTP server borrows them between requests.
+const ConnJob = struct {
+    stream: std.Io.net.Stream,
+    reader_buf: [8192]u8 = undefined,
+    writer_buf: [64 * 1024]u8 = undefined,
+    reader_impl: std.Io.net.Stream.Reader = undefined,
+    writer_impl: std.Io.net.Stream.Writer = undefined,
+    http_server: std.http.Server = undefined,
+    guard: ConnectionGuard = undefined,
+    started: bool = false,
+};
+
+fn connJobFinish(context: *const ServeContext, job: *ConnJob) void {
+    job.guard.stop();
+    job.stream.close(context.io);
+    std.heap.page_allocator.destroy(job);
 }
 
-fn serveConnection(context: *const ServeContext, stream: std.Io.net.Stream) void {
-    serveAssetConnection(context, stream) catch |err| switch (err) {
-        // The client went away, or the deadline guard shut the socket down
-        // under a stalled request. Closing the connection is the whole
-        // handling for that, so it is not reported as a server fault.
-        error.EndOfStream => {},
-        else => std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err}),
-    };
+fn connJobFail(context: *const ServeContext, job: *ConnJob, err: anyerror) worker_pool_mod.Step {
+    // The client went away, or the deadline guard shut the socket down
+    // under a stalled request: closing the connection is the whole
+    // handling for that, so it is not reported as a server fault.
+    if (err != error.EndOfStream) std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    connJobFinish(context, job);
+    return .done;
 }
 
-fn serveAssetConnection(context: *const ServeContext, stream: std.Io.net.Stream) !void {
+/// Serves one request from `job`'s connection. `.again` means keep-alive:
+/// the pool requeues the job for its next request (possibly on another
+/// worker); `.done` means the job is finished, closed, and freed here.
+fn serveConnStep(context: *ServeContext, job: *ConnJob) worker_pool_mod.Step {
     const io = context.io;
-
-    // The deadline covers every wait in this connection, from the first request
-    // head to the last response. The guard is joined before the close below.
-    var guard: ConnectionGuard = undefined;
-    guard.start(io, stream, context.timeout_seconds);
-    defer {
-        guard.stop();
-        stream.close(io);
+    if (!job.started) {
+        job.started = true;
+        // The deadline covers every wait in this connection, from the
+        // first request head to the last response.
+        job.guard.start(io, job.stream, context.timeout_seconds);
+        // The writer holds a whole minified page plus its headers, so a
+        // response leaves in one write instead of a syscall per 4 KiB.
+        job.reader_impl = job.stream.reader(io, &job.reader_buf);
+        job.writer_impl = job.stream.writer(io, &job.writer_buf);
+        job.http_server = std.http.Server.init(&job.reader_impl.interface, &job.writer_impl.interface);
     }
 
-    // The writer holds a whole minified page plus its headers, so a response
-    // leaves in one write instead of a syscall per 4 KiB.
-    var reader_buf: [8192]u8 = undefined;
-    var writer_buf: [64 * 1024]u8 = undefined;
-    var reader_impl = stream.reader(io, &reader_buf);
-    var writer_impl = stream.writer(io, &writer_buf);
-    var http_server = std.http.Server.init(&reader_impl.interface, &writer_impl.interface);
+    var request = job.http_server.receiveHead() catch |err| {
+        if (err == error.HttpConnectionClosing) {
+            connJobFinish(context, job);
+            return .done;
+        }
+        return connJobFail(context, job, err);
+    };
+    const persistent = request.head.keep_alive;
 
-    while (true) {
-        var request = http_server.receiveHead() catch |err| {
-            if (err == error.HttpConnectionClosing) return;
-            return err;
+    // A WebSocket room request never comes back: the upgrade turns this
+    // thread into the socket's reader for the connection's whole life.
+    // The deadline guard would shut an idle socket down at the timeout,
+    // so it stops here (the finish below stops it again, a no-op).
+    // Upgraded connections stay out of `in_flight` so they cannot hold a
+    // graceful shutdown open.
+    if (ws.isWsTarget(request.head.target)) {
+        job.guard.stop();
+        _ = ws.handleWebSocket(io, &request, .{ .trust_proxy_proto = context.trust_proxy_proto }) catch |err| {
+            return connJobFail(context, job, err);
         };
-        const persistent = request.head.keep_alive;
-
-        // A WebSocket room request never comes back: the upgrade turns this
-        // thread into the socket's reader for the connection's whole life.
-        // The deadline guard would shut an idle socket down at the timeout,
-        // so it stops here; the defer below still joins it (a second stop is
-        // a no-op) and closes the stream. Upgraded connections stay out of
-        // `in_flight` so they cannot hold a graceful shutdown open.
-        if (ws.isWsTarget(request.head.target)) {
-            guard.stop();
-            _ = try ws.handleWebSocket(io, &request, .{ .trust_proxy_proto = context.trust_proxy_proto });
-            return;
-        }
-
-        // Counted only around the request itself, so a signal lets the process
-        // leave as soon as the response in progress is written. Idle keep-alive
-        // connections are not work and do not hold shutdown open.
-        {
-            _ = in_flight.fetchAdd(1, .acq_rel);
-            defer _ = in_flight.fetchSub(1, .acq_rel);
-            try serveOneRequest(context, &request);
-        }
-
-        if (!persistent or http_server.reader.state != .ready) return;
-        guard.requestDone();
+        connJobFinish(context, job);
+        return .done;
     }
+
+    // Counted only around the request itself, so a signal lets the process
+    // leave as soon as the response in progress is written. Idle keep-alive
+    // connections are not work and do not hold shutdown open.
+    {
+        _ = in_flight.fetchAdd(1, .acq_rel);
+        defer _ = in_flight.fetchSub(1, .acq_rel);
+        serveOneRequest(context, &request) catch |err| return connJobFail(context, job, err);
+    }
+
+    if (!persistent or job.http_server.reader.state != .ready) {
+        connJobFinish(context, job);
+        return .done;
+    }
+    job.guard.requestDone();
+    return .again;
 }
 
 /// Answers one request whose head has been read. Kept separate so the caller

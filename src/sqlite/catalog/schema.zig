@@ -144,7 +144,7 @@ pub const Schema = struct {
         // Canonical value free lives in sql/expr.zig; do not duplicate it here.
         exprEvaluator.freeValue(allocator, value);
     }
-    fn copyValue(self: *Schema, value: Value) !Value {
+    fn copyValue(self: *const Schema, value: Value) !Value {
         return switch (value) {
             .text => |v| .{ .text = try self.allocator.dupe(u8, v) },
             .blob => |v| .{ .blob = try self.allocator.dupe(u8, v) },
@@ -1445,7 +1445,7 @@ pub const Schema = struct {
         self.allocator.destroy(table);
     }
 
-    fn deinitTable(self: *Schema, table: *Table) void {
+    fn deinitTable(self: *const Schema, table: *Table) void {
         for (table.rows.items) |row| {
             for (row.values) |value| freeValue(self.allocator, value);
             self.allocator.free(row.values);
@@ -1865,35 +1865,7 @@ pub const Schema = struct {
                 try result.createVirtualTable(table.name, module, table.virtualArguments);
                 continue;
             }
-            const definitions = try self.allocator.alloc(ast.ColumnDef, table.columns.len);
-            defer self.allocator.free(definitions);
-            for (table.columns, 0..) |column, index| definitions[index] = .{
-                .name = column.name,
-                .typeName = column.typeName,
-                .primaryKey = column.primaryKey,
-                .notNull = column.notNull,
-                .unique = column.unique,
-                .autoincrement = column.autoincrement,
-                .defaultValue = column.defaultValue,
-                .defaultExpr = column.defaultExpr,
-                .collate = column.collate,
-                .conflict = column.conflict,
-                .foreignKey = if (column.foreignTable != null) .{ .table = column.foreignTable.?, .column = column.foreignColumn orelse "", .onDelete = column.onDelete, .onUpdate = column.onUpdate, .deferrable = column.fkDeferrable, .initiallyDeferred = column.fkInitiallyDeferred } else null,
-                .checkExpr = column.checkExpr,
-                .generatedExpr = column.generatedExpr,
-                .generatedStored = column.generatedStored,
-            };
-            const constraintDefinitions = try self.allocator.alloc(ast.TableConstraint, table.constraints.len);
-            defer self.allocator.free(constraintDefinitions);
-            for (table.constraints, 0..) |constraint, index| constraintDefinitions[index] = switch (constraint.kind) {
-                .primaryKey => .{ .primaryKey = .{ .columns = constraint.columns, .conflict = constraint.conflict } },
-                .unique => .{ .unique = .{ .columns = constraint.columns, .conflict = constraint.conflict } },
-                .foreignKey => .{ .foreignKey = .{ .columns = constraint.columns, .table = constraint.foreignTable.?, .referencedColumns = constraint.referencedColumns, .onDelete = constraint.onDelete, .onUpdate = constraint.onUpdate, .deferrable = constraint.deferrable, .initiallyDeferred = constraint.initiallyDeferred } },
-                .check => .{ .check = .{ .expr = constraint.checkExpr orelse .{ .literal = .null }, .conflict = constraint.conflict } },
-            };
-            try result.createTableWithOptions(table.name, definitions, constraintDefinitions, .{ .strict = table.strict, .withoutRowid = table.withoutRowid });
-            const target = result.find(table.name).?;
-            for (table.rows.items) |row| try result.appendRow(target, row.values);
+            try self.cloneTableInto(&result, table);
         }
         if (self.findConst("sqlite_sequence")) |sequence| {
             try result.ensureSequenceTable();
@@ -1913,6 +1885,157 @@ pub const Schema = struct {
         result.foreignKeysEnabled = self.foreignKeysEnabled;
         result.deferForeignKeys = self.deferForeignKeys;
         return result;
+    }
+
+    /// Clones one regular table (descriptor + rows) into `result`, the
+    /// per-table step of `clone` above. Indexes on the table are rebuilt
+    /// by the caller when it wants them; autoindexes come with the table.
+    fn cloneTableInto(self: *const Schema, result: *Schema, table: *const Table) !void {
+        const definitions = try self.allocator.alloc(ast.ColumnDef, table.columns.len);
+        defer self.allocator.free(definitions);
+        for (table.columns, 0..) |column, index| definitions[index] = .{
+            .name = column.name,
+            .typeName = column.typeName,
+            .primaryKey = column.primaryKey,
+            .notNull = column.notNull,
+            .unique = column.unique,
+            .autoincrement = column.autoincrement,
+            .defaultValue = column.defaultValue,
+            .defaultExpr = column.defaultExpr,
+            .collate = column.collate,
+            .conflict = column.conflict,
+            .foreignKey = if (column.foreignTable != null) .{ .table = column.foreignTable.?, .column = column.foreignColumn orelse "", .onDelete = column.onDelete, .onUpdate = column.onUpdate, .deferrable = column.fkDeferrable, .initiallyDeferred = column.fkInitiallyDeferred } else null,
+            .checkExpr = column.checkExpr,
+            .generatedExpr = column.generatedExpr,
+            .generatedStored = column.generatedStored,
+        };
+        const constraintDefinitions = try self.allocator.alloc(ast.TableConstraint, table.constraints.len);
+        defer self.allocator.free(constraintDefinitions);
+        for (table.constraints, 0..) |constraint, index| constraintDefinitions[index] = switch (constraint.kind) {
+            .primaryKey => .{ .primaryKey = .{ .columns = constraint.columns, .conflict = constraint.conflict } },
+            .unique => .{ .unique = .{ .columns = constraint.columns, .conflict = constraint.conflict } },
+            .foreignKey => .{ .foreignKey = .{ .columns = constraint.columns, .table = constraint.foreignTable.?, .referencedColumns = constraint.referencedColumns, .onDelete = constraint.onDelete, .onUpdate = constraint.onUpdate, .deferrable = constraint.deferrable, .initiallyDeferred = constraint.initiallyDeferred } },
+            .check => .{ .check = .{ .expr = constraint.checkExpr orelse .{ .literal = .null }, .conflict = constraint.conflict } },
+        };
+        try result.createTableWithOptions(table.name, definitions, constraintDefinitions, .{ .strict = table.strict, .withoutRowid = table.withoutRowid });
+        const target = result.find(table.name).?;
+        for (table.rows.items) |row| try result.appendRow(target, row.values);
+    }
+
+    /// Deep-clones the single named regular table (descriptor + rows) out
+    /// of this schema, for statement snapshots that only need to roll
+    /// back one table. Returns null when there is no such regular table
+    /// (missing, a view, virtual, or sqlite_sequence — cloned separately
+    /// by `cloneSequenceTable`). Caller owns the result; free it with
+    /// `deinitOwnedTable` on any Schema sharing this allocator, or move
+    /// it into a store's table list on restore.
+    ///
+    /// This is a structural copy (duplicate every owned slice/row), not
+    /// `cloneTableInto`'s rebuild-through-create+validated-appendRows:
+    /// snapshots are taken before every write statement, and the rebuild
+    /// path's per-row constraint/index work made each snapshot cost
+    /// milliseconds on modest tables. Indexes are not copied: they are
+    /// derived from rows (and the live store keeps its own index list,
+    /// which a restore leaves untouched).
+    pub fn cloneSingleTable(self: *const Schema, name: []const u8) !?*Table {
+        const table = self.findConst(name) orelse return null;
+        if (table.virtualModule != null) return null;
+        if (std.ascii.eqlIgnoreCase(table.name, "sqlite_sequence")) return null;
+        const a = self.allocator;
+        const copy = try a.create(Table);
+        copy.* = .{
+            .name = &.{},
+            .columns = &.{},
+            .constraints = &.{},
+            .rows = .empty,
+            .virtualModule = null,
+            .virtualArguments = &.{},
+            .strict = table.strict,
+            .withoutRowid = table.withoutRowid,
+        };
+        errdefer self.deinitOwnedTable(copy);
+
+        copy.name = try a.dupe(u8, table.name);
+
+        const columns = try a.alloc(Column, table.columns.len);
+        copy.columns = columns;
+        for (table.columns, 0..) |column, index| {
+            columns[index] = .{ .name = &.{}, .typeName = &.{}, .primaryKey = false, .notNull = false };
+            columns[index].name = try a.dupe(u8, column.name);
+            columns[index].typeName = try a.dupe(u8, column.typeName);
+            columns[index].primaryKey = column.primaryKey;
+            columns[index].notNull = column.notNull;
+            columns[index].unique = column.unique;
+            columns[index].autoincrement = column.autoincrement;
+            if (column.defaultValue) |value| columns[index].defaultValue = try self.copyValue(value);
+            if (column.defaultExpr) |expr| columns[index].defaultExpr = try ast.cloneOwnedExpr(a, expr);
+            if (column.collate) |collate| columns[index].collate = try a.dupe(u8, collate);
+            columns[index].conflict = column.conflict;
+            if (column.foreignTable) |foreign| columns[index].foreignTable = try a.dupe(u8, foreign);
+            if (column.foreignColumn) |foreign| columns[index].foreignColumn = try a.dupe(u8, foreign);
+            columns[index].onDelete = column.onDelete;
+            columns[index].onUpdate = column.onUpdate;
+            columns[index].fkDeferrable = column.fkDeferrable;
+            columns[index].fkInitiallyDeferred = column.fkInitiallyDeferred;
+            if (column.checkExpr) |expr| columns[index].checkExpr = try ast.cloneOwnedExpr(a, expr);
+            if (column.generatedExpr) |expr| columns[index].generatedExpr = try ast.cloneOwnedExpr(a, expr);
+            columns[index].generatedStored = column.generatedStored;
+        }
+
+        const constraints = try a.alloc(Constraint, table.constraints.len);
+        copy.constraints = constraints;
+        for (table.constraints, 0..) |constraint, index| {
+            constraints[index] = .{ .kind = .check, .columns = &.{} };
+            const cols = try a.alloc([]u8, constraint.columns.len);
+            constraints[index].columns = cols;
+            for (constraint.columns, 0..) |col_name, col_idx| cols[col_idx] = try a.dupe(u8, col_name);
+            if (constraint.foreignTable) |foreign| constraints[index].foreignTable = try a.dupe(u8, foreign);
+            const refs = try a.alloc([]u8, constraint.referencedColumns.len);
+            constraints[index].referencedColumns = refs;
+            for (constraint.referencedColumns, 0..) |col_name, col_idx| refs[col_idx] = try a.dupe(u8, col_name);
+            constraints[index].kind = constraint.kind;
+            constraints[index].onDelete = constraint.onDelete;
+            constraints[index].onUpdate = constraint.onUpdate;
+            constraints[index].deferrable = constraint.deferrable;
+            constraints[index].initiallyDeferred = constraint.initiallyDeferred;
+            if (constraint.checkExpr) |expr| constraints[index].checkExpr = try ast.cloneOwnedExpr(a, expr);
+            constraints[index].conflict = constraint.conflict;
+        }
+
+        try copy.rows.ensureTotalCapacity(a, table.rows.items.len);
+        for (table.rows.items) |row| {
+            const values = try a.alloc(Value, row.values.len);
+            errdefer a.free(values);
+            for (row.values, 0..) |value, idx| values[idx] = try self.copyValue(value);
+            var new_row = row;
+            new_row.values = values;
+            try copy.rows.append(a, new_row);
+        }
+        return copy;
+    }
+
+    /// Clones the sqlite_sequence table (AUTOINCREMENT counters) the way
+    /// `clone` does, for scoped snapshots alongside their target table.
+    pub fn cloneSequenceTable(self: *const Schema) !?*Table {
+        const sequence = self.findConst("sqlite_sequence") orelse return null;
+        var result = Schema.init(self.allocator);
+        errdefer result.deinit();
+        try result.ensureSequenceTable();
+        try result.truncateTable("sqlite_sequence");
+        const target = result.find("sqlite_sequence").?;
+        for (sequence.rows.items) |row| try result.appendRow(target, row.values);
+        const stolen = result.tables.items[0];
+        result.tables.items.len = 0;
+        result.deinit();
+        return stolen;
+    }
+
+    /// Frees a table's contents and the table object itself: the disposal
+    /// for clones made by `cloneSingleTable`/`cloneSequenceTable` when
+    /// they are not moved into a store. Uses this schema's allocator.
+    pub fn deinitOwnedTable(self: *const Schema, table: *Table) void {
+        self.deinitTable(table);
+        self.allocator.destroy(table);
     }
 };
 
