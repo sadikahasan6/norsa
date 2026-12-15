@@ -5,7 +5,12 @@ let texts = [], attrs = [], chains = [], titles = [], loops = [];
 let scope = null;
 const lookup = (attr, id) => {
 const key = attr + '=' + id;
-if (cache.has(key)) return cache.get(key);
+const cached = cache.get(key);
+// Client-side navigation swaps the whole body, so a cached node can be
+// detached from the previous document while a new element with the
+// same marker id now lives in its place. Re-query instead of writing
+// bindings (and chain displays) into the dead tree.
+if (cached && cached.isConnected) return cached;
 const el = document.querySelector('[' + attr + '~="' + id + '"]');
 cache.set(key, el);
 return el;
@@ -251,6 +256,18 @@ onDestroy: onDestroy,
 setScope: (name) => { destroyScope = name; },
 mount: drainMounts,
 flush: flush,
+// Drops every registration and cached element from the PREVIOUS
+// document. The compiler emits this at the top of each script block:
+// client-side navigation swaps the body and re-evaluates the block,
+// and without the reset the old document's getters (closing over its
+// script state) would keep flushing alongside the new ones — stale
+// values winning for layouts that persist across navigations.
+reset: () => {
+texts = []; attrs = []; chains = []; titles = []; loops = [];
+cache.clear();
+mountQueue.length = 0;
+mountsRun = false;
+},
 };
 })();
 // Navigation helpers available to every Norsa script: `goto` adds a
@@ -264,6 +281,26 @@ flush: flush,
 // page stay on screen ("saving…", "signed out") before it leaves. A call
 // with a delay is always the browser's: the server only answers a plain
 // one-argument call, so a delayed redirect still renders the page first.
+// The static build restates HTML attributes under its `--base`, but it
+// leaves script strings alone (they are code). A root-absolute target
+// handed to goto/redirect is therefore resolved against the base here:
+// the base is this asset's own directory (`/norsa/_norsa.<hash>.js` →
+// `/norsa`), and an inlined or root-hosted runtime gets ''.
+const __n_base = (() => {
+try {
+if (typeof document === 'undefined') return '';
+const script = document.currentScript;
+if (!script || !script.src) return '';
+const path = new URL(script.src).pathname;
+return path.replace(/\/_norsa\.[^/]*\.js$/, '');
+} catch (err) { return ''; }
+})();
+const __n_withBase = (target) => {
+const text = String(target);
+if (!__n_base || text.charAt(0) !== '/' || text.charAt(1) === '/') return text;
+if (text === __n_base || text.indexOf(__n_base + '/') === 0) return text;
+return __n_base + text;
+};
 let nav_timer = 0;
 const __n_delay = (options) => {
 if (typeof options === 'number') return options > 0 ? options : 0;
@@ -274,7 +311,7 @@ return typeof wait === 'number' && wait > 0 ? wait : 0;
 const __n_navigate = (target, replace, options) => {
 if (target === null || target === undefined || typeof location === 'undefined') return;
 let url;
-try { url = new URL(String(target), location.href); } catch (err) { return; }
+try { url = new URL(__n_withBase(target), location.href); } catch (err) { return; }
 const wait = __n_delay(options);
 // The newest navigation is the one that happens: a queued delay is
 // dropped when another goto/redirect takes over, so a page cannot be sent
