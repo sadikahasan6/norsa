@@ -1,6 +1,6 @@
 {
   "name": "norsa",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Norsa language support for VS Code.",
   "publisher": "sadikahasan6",
   "main": "./extension.js",

@@ -1,12 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - Scoped `onDestroy(fn)` teardown hooks: registrations from a page script
   fire before client-side navigation swaps the body; registrations from a
   layout script fire only on unload (layouts persist across navigations
   while their scripts re-evaluate). Clear timers, sockets, and listeners
   there instead of leaking them across navigations.
+- Server pre-rendering of static bindings: text, title, and attribute
+  bindings the compiler can prove static (literals, literal-initialized
+  variables, seeded `__norsaData` paths) ship filled in the HTML, `{#if}`
+  branches pre-decide, and `{#each}` over static arrays ships pre-filled
+  clones for first paint and no-JS readers. Anything unevaluable keeps
+  client-side rendering; no syntax change.
+- The shared bindings runtime ships as one content-hashed asset
+  (`/_norsa.<hash>.js`, immutable caching) instead of inline in every
+  page; client navigation now uses HTTP caching and hover prefetch.
+- Postgres parameters encode booleans as `1`/`0` (accepted for both
+  boolean and integer columns) instead of `true`/`false` text, which
+  Postgres rejects for integer parameters.
+- `ns upgrade` falls back to `fetch(1)` where `curl` is absent, and the
+  install scripts verify downloads against the published
+  `dist/checksums.txt` before installing.
 - `ns upgrade` falls back to `fetch(1)` where `curl` is absent (FreeBSD),
   and the install scripts verify the downloaded archive against the
   published `dist/checksums.txt` before installing.
