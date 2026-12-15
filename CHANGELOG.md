@@ -5,7 +5,8 @@
 - Auth endpoints speak JSON on request: sign-in/sign-up with
   `Accept: application/json` answer `{ok:false,error}` (401 for bad
   credentials) or `{ok:true,redirect}` with the session cookie, so forms
-  can show "wrong username or password" inline without reloading.
+  can show "wrong username or password" inline without reloading. The
+  demo page written by `ns init auth` submits this way out of the box.
 - Declarative JSON API routes (planned for 0.2.0): `<norsa:api>` blocks under
   `src/api/**` declare method + SQL endpoints answered directly as JSON —
   no page involved. Parameters bind from `$slug`, `$query.*`, `$body.*`,

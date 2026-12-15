@@ -1,22 +1,37 @@
 <!--
   Auth demo.
 
-  Both forms post to the dev server's auth routes. The server inserts the
-  norsa_users row, opens a norsa_sessions row, sets the HttpOnly
-  `norsa_session` cookie and redirects to /protected. `norsa.signedIn` is
-  resolved from that cookie on every request, so a page never has to trust
-  the browser about who is signed in.
+  Both forms post to the dev server's auth routes by fetch, asking for JSON
+  (`Accept: application/json`): the server inserts the norsa_users row,
+  opens a norsa_sessions row, sets the HttpOnly `norsa_session` cookie and
+  answers `{ ok: true, redirect: "/protected" }`, which this page follows
+  client-side. A failure answers `{ ok: false, error }` and the message is
+  shown inline below — a wrong password never reloads the page.
+  `norsa.signedIn` is resolved from that cookie on every request, so a page
+  never has to trust the browser about who is signed in.
 -->
 
 <norsa:script>
     // The server hands over the query string: no URLSearchParams needed.
-    // A failure redirect names the form that failed, so the error shows on
-    // the tab the visitor was using.
+    // A failure redirect from a plain (non-fetch) post names the form that
+    // failed, so the error shows on the tab the visitor was using.
     let authError = "";
     let mode = page.query.mode === "signin" ? "signin" : "signup";
 
     onMount(async () => {
         if (page.query && page.query.error) authError = page.query.error;
+        // Enter in a field submits the form natively; route it through the
+        // same handlers so it answers JSON too instead of reloading.
+        const onSubmit = (event) => {
+            const form = event.target;
+            if (!form || !form.getAttribute) return;
+            const action = form.getAttribute('action') || '';
+            if (action !== '/_norsa/auth/signin' && action !== '/_norsa/auth/signup') return;
+            event.preventDefault();
+            if (action === '/_norsa/auth/signup') handleSignup(event); else handleSignin(event);
+        };
+        document.addEventListener('submit', onSubmit);
+        onDestroy(() => { document.removeEventListener('submit', onSubmit); });
         // Already signed in: there is nothing left to ask here. `norsa.signedIn`
         // cannot answer that on its own: `ns build` prerenders this page once
         // with no request, so its markup carries `signedIn: false` even for a
@@ -43,6 +58,35 @@
         authError = "";
     }
 
+    // Posts the form by fetch with `Accept: application/json`, so the auth
+    // endpoint answers JSON instead of redirecting: a wrong password comes
+    // back as { ok: false, error } and is shown inline above, no reload.
+    // The body is urlencoded (URLSearchParams) — the same fields a native
+    // submit would send, CSRF field and sign-up picture data URL included.
+    fn submitAuth(form) {
+        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+        if (m) {
+            const i = form.querySelector('input[name=_csrf]');
+            if (i) i.value = decodeURIComponent(m[1]);
+        }
+        authError = '';
+        fetch(form.getAttribute('action'), {
+            method: 'POST',
+            body: new URLSearchParams(new FormData(form)),
+            headers: { accept: 'application/json' },
+        }).then((response) => response.json().catch(() => null).then((data) => {
+            if (response.ok && data && data.ok) {
+                goto(data.redirect || '/protected');
+                return;
+            }
+            authError = (data && data.error) || 'Could not sign in. Please try again.';
+            flush();
+        })).catch(() => {
+            authError = 'Could not reach the server. Please try again.';
+            flush();
+        });
+    }
+
     fn handleSignin(event) {
         const btn = event.target;
         const form = btn ? btn.closest('form') : null;
@@ -51,12 +95,7 @@
         const password = form.querySelector('[name=password]');
         if (!username || !username.value.trim()) { authError = 'Please enter your username.'; return; }
         if (!password || !password.value) { authError = 'Please enter your password.'; return; }
-        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
-        if (m) {
-            const i = form.querySelector('input[name=_csrf]');
-            if (i) i.value = decodeURIComponent(m[1]);
-        }
-        form.submit();
+        submitAuth(form);
     }
 
     fn handleSignup(event) {
@@ -69,11 +108,6 @@
         if (!name || !name.value.trim()) { authError = 'Please enter your name.'; return; }
         if (!username || !username.value.trim()) { authError = 'Please enter a username.'; return; }
         if (!password || password.value.length < 8) { authError = 'Password must be at least 8 characters.'; return; }
-        const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
-        if (m) {
-            const i = form.querySelector('input[name=_csrf]');
-            if (i) i.value = decodeURIComponent(m[1]);
-        }
         const pic = form.querySelector('#signup-picture');
         const hid = form.querySelector('input[name=_picture]');
         if (pic && pic.files && pic.files[0] && hid) {
@@ -89,15 +123,15 @@
             }
             const r = new FileReader();
             r.onload = function() {
-                if (!r.result) { authError = 'Could not read the picture.'; return; }
+                if (!r.result) { authError = 'Could not read the picture.'; flush(); return; }
                 hid.value = r.result;
-                form.submit();
+                submitAuth(form);
             };
-            r.onerror = function() { authError = 'Could not read the picture.'; };
+            r.onerror = function() { authError = 'Could not read the picture.'; flush(); };
             r.readAsDataURL(file);
             return;
         }
-        form.submit();
+        submitAuth(form);
     }
 </norsa:script>
 
