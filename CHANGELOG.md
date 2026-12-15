@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed a segfault in optimized (`ReleaseSmall`/`ReleaseSafe`) builds when
+  reading a bodyless request — API GET routes hit it on the first request
+  under `ns serve`: std's shared `ending` reader is read-only there, and
+  even a zero-byte read writes its seek field. `body.zig` now returns an
+  empty body without touching the request reader when there is none.
 - Hardening from the first load measurements: worker pools now dispatch
   per request (a keep-alive connection no longer parks a worker thread,
   which had starved queued connections for up to 30 s in local load
