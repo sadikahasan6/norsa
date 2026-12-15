@@ -482,21 +482,29 @@ fn composeInnerAlloc(io: std.Io, allocator: std.mem.Allocator, index: []const u8
         // The seed rides in its own script element immediately before the
         // runtime block, so layout scripts (which run first inside it) and
         // every binding after them can already read `__norsaData`.
-        const payload = payload_blk: {
+        const document_with_payload = payload_blk: {
             // The shared runtime ships once as a hashed asset (see
-            // bindings.runtimeAssetName); this block only carries the
-            // per-page bindings and user scripts, which read `__n` global.
+            // bindings.runtimeAssetName) and its tag rides in <head>: body
+            // swaps replace every body script, so a body-hosted tag would
+            // be removed and re-appended on each navigation, re-executing
+            // the runtime into a fresh instance whose registries race the
+            // outgoing instance's listeners. In <head> it executes exactly
+            // once (before any body script reads the `__n` global) and
+            // survives every swap untouched (mergeHead skips scripts).
             const asset_name = try bindings.runtimeAssetName(allocator);
             defer allocator.free(asset_name);
             const tag = try std.fmt.allocPrint(allocator, "<script src=\"/{s}\"></script>\n", .{asset_name});
             defer allocator.free(tag);
+            const with_tag = try insertBeforeCloseTagAlloc(allocator, document_with_head, "</head>", tag);
+            defer allocator.free(with_tag);
             if (data_seed_json) |seed| {
-                break :payload_blk try std.fmt.allocPrint(allocator, "{s}<script>globalThis.__norsaData = {s};</script>\n{s}", .{ tag, seed, block });
+                const seeded = try std.fmt.allocPrint(allocator, "<script>globalThis.__norsaData = {s};</script>\n{s}", .{ seed, block });
+                defer allocator.free(seeded);
+                break :payload_blk try insertBeforeCloseTagAlloc(allocator, with_tag, "</body>", seeded);
             }
-            break :payload_blk try std.fmt.allocPrint(allocator, "{s}{s}", .{ tag, block });
+            break :payload_blk try insertBeforeCloseTagAlloc(allocator, with_tag, "</body>", block);
         };
-        defer allocator.free(payload);
-        break :blk try insertBeforeCloseTagAlloc(allocator, document_with_head, "</body>", payload);
+        break :blk document_with_payload;
     } else try allocator.dupe(u8, document_with_head);
     defer allocator.free(document_with_script);
 

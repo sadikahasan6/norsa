@@ -7,6 +7,15 @@
   replaced the document, so layout bindings (and any re-registered marker
   ids) kept writing into the previous document's tree. `lookup` now
   re-queries when the cached node is disconnected.
+- The shared runtime asset tag now rides in <head> instead of <body>:
+  body swaps were removing and re-appending it on every navigation,
+  re-executing the runtime into a fresh instance that raced the inline
+  block's evaluation (registrations and flushes landing in different
+  instances — loop items and search results stayed unpainted after
+  client-side navigation). It now executes exactly once per document
+  load. The navigation runtime also flushes on the next frame after a
+  swap and falls back to applying directly if a view transition stalls
+  without invoking its callback, so URL and DOM can never disagree.
 - Client-side navigation no longer leaves the previous document's
   bindings registered: each script block now starts by resetting the
   runtime's registries, so layout state (search query/results, tutorial
