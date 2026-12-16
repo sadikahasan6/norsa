@@ -328,6 +328,37 @@ test "the engine opens a file and runs statements" {
     try std.testing.expectEqualStrings("b", rows.rows[1][1].text);
 }
 
+test "ALTER TABLE ADD COLUMN keeps existing rows across reopen" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-alter-rows.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        _ = try query(a, "CREATE TABLE profiles (id INTEGER PRIMARY KEY, email TEXT, role TEXT DEFAULT 'customer')", &.{});
+        _ = try query(a, "INSERT INTO profiles (email, role) VALUES ('admin@x.test', 'admin'), ('custom@x.test', 'staff')", &.{});
+        _ = try query(a, "ALTER TABLE profiles ADD COLUMN extra TEXT NOT NULL DEFAULT ''", &.{});
+        _ = try query(a, "ALTER TABLE profiles ADD COLUMN level INTEGER NOT NULL DEFAULT 0", &.{});
+    }
+    close();
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        const rows = try query(a, "SELECT email, role, extra, level FROM profiles ORDER BY id", &.{});
+        try std.testing.expectEqual(@as(usize, 2), rows.rows.len);
+        try std.testing.expectEqualStrings("admin@x.test", rows.rows[0][0].text);
+        try std.testing.expectEqualStrings("custom@x.test", rows.rows[1][0].text);
+        try std.testing.expectEqualStrings("staff", rows.rows[1][1].text);
+    }
+}
+
 test "a query reloads a newer image written by another connection" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
