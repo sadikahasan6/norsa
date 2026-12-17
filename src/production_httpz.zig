@@ -8,6 +8,7 @@
 const std = @import("std");
 const httpz = @import("httpz/httpz.zig");
 const posix = @import("httpz/posix.zig");
+const port_owner = @import("port.zig");
 const production = @import("production.zig");
 
 pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u16, options: production.ServeOptions) !void {
@@ -119,8 +120,20 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     // Handle every request directly in Context.handle, bypassing httpz's
     // router and executor for the lowest per-request overhead.
 
+    // Refuse to share a port with a server that is already running. httpz
+    // may set SO_REUSEPORT, so without this check a second server could bind
+    // and silently split traffic.
+    if (port_owner.find(io, allocator, port) catch null) |_| {
+        return error.AddressInUse;
+    }
+
     std.debug.print("Norsa production (httpz): serving at http://{s}:{d}/\n", .{ host, port });
-    try server.listen();
+    server.listen() catch |err| {
+        if (err == error.AddressInUse) return error.AddressInUse;
+        // A listener may have appeared between the check and bind.
+        if (port_owner.find(io, allocator, port) catch null) |_| return error.AddressInUse;
+        return err;
+    };
 }
 
 const Context = struct {
