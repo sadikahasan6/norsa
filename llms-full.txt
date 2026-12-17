@@ -772,7 +772,7 @@ ns build --binary
 HOST=0.0.0.0 PORT=8080 ./norsa-server
 ```
 
-The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 442 KiB.
+The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 5.0 MiB (5,205,728 B) in the current build.
 
 Portable
 
