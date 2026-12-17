@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.1.1. Site: https://sadikahasan6.github.io/norsa
+Version 0.1.4. Site: https://sadikahasan6.github.io/norsa
 
 
 ---
@@ -753,6 +753,17 @@ ns serve --port 8080
 
 `dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
 
+## Class and id mangling
+
+Production builds shorten CSS class and id names to compact codes (`n0`, `n1`, …) and rewrite the same names across HTML, CSS, and JavaScript. The result is a smaller bundle with the same behavior.
+
+```
+ns build            # minify + mangle (default)
+ns build --no-minify # keep original names/readable output
+```
+
+The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: only names present in the mapping are changed, and JavaScript is rewritten by context (class/id access, selectors, attributes, markup strings) rather than by blind string replacement. Dynamic routes rendered at request time use the same mapping.
+
 ## Emit a standalone binary
 
 ```
@@ -834,35 +845,32 @@ Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Ever
 
 ## Results
 
-Median of 3 runs (50 connections, 10 s each, autocannon). Zero errors in all 72 runs. Norsa rows are from the later re-run after precompressed responses; all other rows are from the full-suite run.
+Median of 3 runs (50 connections, 10 s each, autocannon). 30 successful runs, zero errors. This run used the current httpz-based Norsa build (working tree) rebuilt with `ns build --binary`; Django was skipped because its bench venv was stale on this machine.
 
-- Framework — Endpoint — Median req/s — Avg latency — p99 latency — Bytes/resp
+- Place — Framework — Endpoint — Median req/s — Avg latency — p99 latency — Bytes/resp
 
-- axum — /plaintext — 23,294 — 1.61 ms — 4 ms — 130
-- axum — /html — 23,184 — 1.62 ms — 4 ms — 387
-- ziex — /plaintext — 18,859 — 2.17 ms — 5 ms — 70
-- ziex — /html — 22,533 — 1.76 ms — 4 ms — 287
-- norsa — /plaintext — 18,599 — 2.21 ms — 5 ms — 6,384
-- norsa — /html — 16,308 — 2.55 ms — 6 ms — 16,950
-- sveltekit — /plaintext — 6,389 — 7.34 ms — 18 ms — 136
-- sveltekit — /html — 2,577 — 18.89 ms — 36 ms — 4,201
-- laravel — /plaintext — 3,705 — 12.99 ms — 40 ms — 1,078
-- laravel — /html — 2,232 — 21.85 ms — 72 ms — 1,336
-- django — /plaintext — 2,199 — 22.21 ms — 42 ms — 189
-- django — /html — 1,521 — 32.32 ms — 43 ms — 517
+- 1st — ziex — /plaintext — 12,456 — 3.52 ms — 13 ms — 70
+- 2nd — axum — /plaintext — 12,358 — 3.53 ms — 10 ms — 130
+- 3rd — norsa — /plaintext — 11,173 — 4.00 ms — 13 ms — 202
+- 4th — sveltekit — /plaintext — 4,224 — 11.32 ms — 34 ms — 136
+- 5th — laravel — /plaintext — 2,170 — 22.98 ms — 83 ms — 1,078
+- 1st — ziex — /html — 12,322 — 3.57 ms — 12 ms — 287
+- 2nd — norsa — /html — 11,358 — 3.92 ms — 12 ms — 459
+- 3rd — axum — /html — 10,931 — 4.06 ms — 13 ms — 387
+- 4th — laravel — /html — 2,120 — 23.43 ms — 78 ms — 1,336
+- 5th — sveltekit — /html — 1,548 — 31.84 ms — 85 ms — 4,201
 
 ## When and where
-- Run A (full suite): 2026-12-13 23:45 – 2026-12-14 00:06 (+06:00), clean machine.
-- Run B (Norsa only, after precompressed responses): 2026-12-14 ~00:20 (+06:00).
-- Where: loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (kernel 7.3.7-2-cachyos, x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are modest; treat comparisons as relative.
+- Run (this page): 2026-12-17 (+06:00), clean machine, full suite (Django skipped: stale local venv path).
+- Where: loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are modest; treat comparisons as relative.
 
 ## Versions and sizes
 
 - Framework — Version built — Server binary — Notes
 
-- Norsa — 0.0.8-dev tree (see repo) — 1,817,896 B (A) / 1,818,944 B (B) — ReleaseSmall, linux-musl x86_64 standalone; Zig 0.17.1
-- Axum — 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) — 1,867,840 B — Release build; Rust 1.100.1
-- Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10
+- Norsa — 0.1.4 working tree (httpz) — 5,205,728 B — ReleaseSmall, linux-musl x86_64 standalone; Zig 0.17.1
+- Axum — 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) — 1,844,728 B — Release build; Rust 1.100.1
+- Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10 (not measured this run)
 - SvelteKit — 3.5.2 — — (interpreter) — adapter-node build on Bun 1.4.5
 - Ziex — 0.2.0-dev — 16,544,568 B — Release-fast bundle; SQLite/KV features compiled in
 - Laravel Rust — framework 0.3.0 — 40,837,816 B — Release build; SQLite, memory session/cache
@@ -880,9 +888,8 @@ Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bu
 
 ## Reading the numbers
 - `/plaintext` mostly measures framework + HTTP-stack overhead per request; `/html` adds template/render work.
-- Bytes/resp counts headers (autocannon throughput), which is why bare-text endpoints show ~70–190 bytes. Norsa’s per-response bytes are dominated by the client runtimes shipped inline in every document head: the navigation runtime (~5.8 KB, always) plus the bindings runtime (~10 KB, only on pages that use bindings or scripts — binding-free pages skip it).
-- The production server gzips when the client sends `Accept-Encoding: gzip` (the 6.1 KB plaintext response goes out as 2,207 bytes); autocannon does not send that header, so the bench table’s bytes are identity sizes. Gzipped variants are precomputed once — bundle assets at startup, dynamic entries on first render — so a gzip response costs the same per-request CPU as identity.
-- Run-to-run spread: most pairs are tight (±5%) on a clean machine; Laravel /plaintext and Ziex /plaintext vary most on this shared, throttling-prone CPU.
+- Bytes/resp counts headers (autocannon throughput). Norsa’s larger response size comes from security headers and a CSRF cookie on HTML; the other bare handlers send minimal headers.
+- Rank is per endpoint by median req/s (1st = highest). Absolute numbers vary by machine/load; treat comparisons as relative.
 
 [← Development toolbar](/docs/devtools) [Production →](/docs/production)
 
