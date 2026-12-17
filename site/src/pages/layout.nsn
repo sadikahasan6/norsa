@@ -44,6 +44,7 @@
             const on = el === button;
             el.classList.toggle("install-tab-active", on);
             el.setAttribute("aria-selected", on ? "true" : "false");
+            el.setAttribute("tabindex", on ? "0" : "-1");
         });
         root.querySelectorAll("[data-install-panel]").forEach((el) => {
             el.classList.toggle("hidden", el.getAttribute("data-install-panel") !== name);

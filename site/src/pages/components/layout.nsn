@@ -43,6 +43,7 @@
                     const on = views[i] === viewButton;
                     views[i].classList.toggle("preview-tab-active", on);
                     views[i].setAttribute("aria-selected", on ? "true" : "false");
+                    views[i].setAttribute("tabindex", on ? "0" : "-1");
                 }
                 const panels = root.querySelectorAll("[data-panel]");
                 for (let i = 0; i < panels.length; i++) {
@@ -56,6 +57,25 @@
                 }
                 if (filename) filename.classList.toggle("hidden", view === "code");
             }
+        });
+
+        document.addEventListener("keydown", (event) => {
+            const tab = event.target && event.target.closest ? event.target.closest('[role="tab"]') : null;
+            if (!tab) return;
+            const tablist = tab.closest('[role="tablist"]');
+            if (!tablist) return;
+            const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+            const idx = tabs.indexOf(tab);
+            if (idx < 0) return;
+            let next = -1;
+            if (event.key === "ArrowRight") next = (idx + 1) % tabs.length;
+            else if (event.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+            else if (event.key === "Home") next = 0;
+            else if (event.key === "End") next = tabs.length - 1;
+            if (next < 0) return;
+            event.preventDefault();
+            tabs[next].focus();
+            tabs[next].click();
         });
     }
 
@@ -163,3 +183,24 @@
         </article>
     </div>
 </div>
+
+<script>
+document.addEventListener("keydown", function (event) {
+    var tab = event.target && event.target.closest ? event.target.closest('[role="tab"]') : null;
+    if (!tab) return;
+    var tablist = tab.closest('[role="tablist"]');
+    if (!tablist) return;
+    var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+    var idx = tabs.indexOf(tab);
+    if (idx < 0) return;
+    var next = -1;
+    if (event.key === "ArrowRight") next = (idx + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") next = (idx - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    tabs[next].focus();
+    tabs[next].click();
+});
+</script>
