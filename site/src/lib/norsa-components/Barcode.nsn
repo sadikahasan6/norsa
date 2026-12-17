@@ -2,6 +2,11 @@
 	type value = default("https://norsa.dev");
 	type format = default("2dqr"); // "2dqr" | "linear-128"
 	type size = default("160");
+	type width = default("");
+	type height = default("");
+	type color = default("");
+	type bg = default("");
+	type logo = default("");
 	type label = default("");
 	type className = default("");
 
@@ -9,11 +14,14 @@
 	let uid = "bc-" + Math.random().toString(36).slice(2, 10);
 
 	onMount(() => {
-		const px = Number(size) || 160;
 		const el = document.getElementById(uid);
 		if (!el) return;
 		const t = String(value || "");
 		const f = String(format || "2dqr");
+		const w = Math.max(16, Number(width) || Number(size) || 160);
+		const h = Math.max(0, Number(height) || 0);
+		const fg = String(color || "currentColor");
+		const bgc = String(bg || "");
 
 		const esc = (s) => {
 			return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -40,13 +48,20 @@
 			for (let i = 1; i < codes.length; i++) checksum += codes[i] * i;
 			codes.push(checksum % 103); codes.push(stop);
 			let bits = ""; for (let i = 0; i < codes.length; i++) bits += patterns[codes[i]];
-			let x = 0; let rects = ""; const barH = Math.max(40, Math.round(px * 0.45)); const quiet = 10;
-			for (let i = 0; i < bits.length; i++) { const w = Number(bits[i]); if (i % 2 === 0) rects += '<rect x="' + (quiet + x) + '" y="0" width="' + w + '" height="' + barH + '" fill="currentColor"/>'; x += w; }
-			const totalW = x + quiet * 2; const textY = barH + 14;
+			const quiet = 10;
+			let bitsWidth = 0; for (let i = 0; i < bits.length; i++) bitsWidth += Number(bits[i]);
+			const totalW = bitsWidth + quiet * 2;
 			const show = label === "show" || label === "true";
-			const labelSvg = show ? '<text x="' + (totalW / 2) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="currentColor">' + esc(text) + '</text>' : "";
-			const totalH = barH + (show ? 18 : 0);
-			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + Math.round(totalH * (px / totalW)) + '" viewBox="0 0 ' + totalW + ' ' + totalH + '" role="img" aria-label="Barcode: ' + esc(text) + '" shape-rendering="crispEdges">' + rects + labelSvg + '</svg>';
+			// With an explicit height the viewBox matches the requested w x h so
+			// the bars fill it; otherwise the height follows the bar width.
+			const totalH = h ? Math.round((totalW * h) / w) : Math.max(40, Math.round(w * 0.45)) + (show ? 18 : 0);
+			const barH = Math.max(8, totalH - (show ? 18 : 0));
+			const textY = barH + 14;
+			let x = 0; let rects = "";
+			for (let i = 0; i < bits.length; i++) { const bw = Number(bits[i]); if (i % 2 === 0) rects += '<rect x="' + (quiet + x) + '" y="0" width="' + bw + '" height="' + barH + '" fill="' + fg + '"/>'; x += bw; }
+			const labelSvg = show ? '<text x="' + (totalW / 2) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + esc(text) + '</text>' : "";
+			const back = bgc ? '<rect x="0" y="0" width="' + totalW + '" height="' + totalH + '" fill="' + bgc + '"/>' : "";
+			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || Math.round(totalH * (w / totalW))) + '" viewBox="0 0 ' + totalW + ' ' + totalH + '" role="img" aria-label="Barcode: ' + esc(text) + '" shape-rendering="crispEdges">' + back + rects + labelSvg + '</svg>';
 		}
 
 		const qrSvg = (text) => {
@@ -59,10 +74,10 @@
 			const gp = (n) => { let g = [1]; for (let i = 0; i < n; i++) g = pm(g, [1, GF_EXP[i]]); return g; }
 			const rs = (data, ecLen) => { const gen = gp(ecLen); const msg = data.slice().concat(new Array(ecLen).fill(0)); for (let i = 0; i < data.length; i++) { const coef = msg[i]; if (coef !== 0) { for (let j = 0; j < gen.length; j++) msg[i + j] ^= gm(gen[j], coef); } } return msg.slice(data.length); }
 
-			const bytes = []; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 128) bytes.push(c); else return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff" stroke="#e2e8f0"/><text x="50" y="54" text-anchor="middle" font-size="7" fill="#64748b" font-family="sans-serif">ASCII only</text></svg>'; }
+			const bytes = []; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 128) bytes.push(c); else return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="' + (bgc || "#fff") + '" stroke="#e2e8f0"/><text x="50" y="54" text-anchor="middle" font-size="7" fill="' + fg + '" font-family="sans-serif">ASCII only</text></svg>'; }
 			const caps = [0,17,32,53,78,106,134]; const ecPer = [0,7,10,15,20,26,18]; const nBlocks = [0,1,1,1,1,1,2]; const dcw = [0,19,34,55,80,108,68];
 			let ver = 0; for (let v = 1; v <= 6; v++) { if (bytes.length <= caps[v]) { ver = v; break; } }
-			if (ver === 0) return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff" stroke="#e2e8f0"/><text x="50" y="46" text-anchor="middle" font-size="8" fill="#64748b" font-family="sans-serif">QR</text><text x="50" y="60" text-anchor="middle" font-size="5" fill="#94a3b8" font-family="sans-serif">data too long</text></svg>';
+			if (ver === 0) return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="' + (bgc || "#fff") + '" stroke="#e2e8f0"/><text x="50" y="46" text-anchor="middle" font-size="8" fill="' + fg + '" font-family="sans-serif">QR</text><text x="50" y="60" text-anchor="middle" font-size="5" fill="' + fg + '" font-family="sans-serif">data too long</text></svg>';
 			const n = 17 + ver * 4;
 			const bits = []; const pb = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); }
 			pb(4, 4); pb(bytes.length, ver < 10 ? 8 : 16); for (let i = 0; i < bytes.length; i++) pb(bytes[i], 8);
@@ -104,7 +119,15 @@
 			for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(grid[r][c]===null) grid[r][c]=0;
 			const quiet=4; const full=n+quiet*2; let cells="";
 			for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(grid[r][c]) cells += '<rect x="' + (c+quiet) + '" y="' + (r+quiet) + '" width="1" height="1"/>';
-			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + px + '" height="' + px + '" viewBox="0 0 ' + full + ' ' + full + '" role="img" aria-label="QR code: ' + esc(text) + '" shape-rendering="crispEdges"><rect width="' + full + '" height="' + full + '" fill="#fff"/><g fill="#111">' + cells + '</g></svg>';
+			let logoMarkup = "";
+			if (logo) {
+				const ls = Math.max(4, Math.round(full * 0.2));
+				const lx = (full - ls) / 2;
+				const lp = Math.max(1, Math.round(ls * 0.1));
+				logoMarkup = '<rect x="' + (lx - lp) + '" y="' + (lx - lp) + '" width="' + (ls + lp * 2) + '" height="' + (ls + lp * 2) + '" rx="' + lp + '" fill="' + (bgc || "#ffffff") + '"/>' +
+					'<image href="' + esc(String(logo)) + '" x="' + lx + '" y="' + lx + '" width="' + ls + '" height="' + ls + '" preserveAspectRatio="xMidYMid meet"/>';
+			}
+			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 ' + full + ' ' + full + '" role="img" aria-label="QR code: ' + esc(text) + '" shape-rendering="crispEdges"><rect width="' + full + '" height="' + full + '" fill="' + (bgc || "#fff") + '"/><g fill="' + fg + '">' + cells + '</g>' + logoMarkup + '</svg>';
 		}
 
 		if (f === "linear-128" || f === "code128" || f === "linear") el.innerHTML = code128B(t);
