@@ -201,7 +201,10 @@
 				const ls = Math.max(4, Math.round(full * 0.2));
 				const lx = (full - ls) / 2;
 				const lp = Math.max(1, Math.round(ls * 0.1));
-				logoMarkup = '<rect x="' + (lx - lp) + '" y="' + (lx - lp) + '" width="' + (ls + lp * 2) + '" height="' + (ls + lp * 2) + '" rx="' + lp + '" fill="#ffffff"/>' +
+				// Only paint a patch when a background color was chosen; the
+				// logo keeps its own transparency otherwise.
+				const patch = bgc ? '<rect x="' + (lx - lp) + '" y="' + (lx - lp) + '" width="' + (ls + lp * 2) + '" height="' + (ls + lp * 2) + '" rx="' + lp + '" fill="' + bgc + '"/>' : "";
+				logoMarkup = patch +
 					'<image href="' + esc(String(lg)) + '" x="' + lx + '" y="' + lx + '" width="' + ls + '" height="' + ls + '" preserveAspectRatio="xMidYMid meet"/>';
 			}
 			const qrBack = bgc ? '<rect width="' + full + '" height="' + full + '" fill="' + bgc + '"/>' : "";
