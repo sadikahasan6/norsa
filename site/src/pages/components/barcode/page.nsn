@@ -9,6 +9,8 @@
 	let demoColor = "#0f172a";
 	let demoBg = "#ffffff";
 	let demoSize = "160";
+	let demoWidth = "";
+	let demoHeight = "";
 	let demoLogo = "";
 
 	const BADGE_LOGO = "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><rect width="100" height="100" rx="22" fill="#059669"/><path d="M50 20l24 9.5v19c0 17-10 29-24 34-14-5-24-17-24-34v-19L50 20z" fill="#ffffff" fill-opacity="0.96"/><path d="M40 51l7 7 15-15" stroke="#059669" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
@@ -17,15 +19,23 @@
 	// container, so the demo updates in place with no reload.
 	fn demoDraw() {
 		const slot = document.querySelector("#demo-barcode [data-norsa-barcode]");
-		if (slot && slot.__barcodeDraw) {
-			slot.__barcodeDraw({ value: demoValue, format: demoFormat, color: demoColor, bg: demoBg, size: demoSize, logo: demoLogo });
+		if (!slot || !slot.__barcodeDraw) return;
+		const opts = { value: demoValue, format: demoFormat, color: demoColor, bg: demoBg, logo: demoLogo };
+		if (demoFormat === "2dqr") {
+			opts.size = demoSize;
+		} else {
+			opts.width = demoWidth || demoSize;
+			opts.height = demoHeight;
 		}
+		slot.__barcodeDraw(opts);
 	}
 
 	fn onValueInput(event) { demoValue = event.target.value; }
 	fn onColorInput(event) { demoColor = event.target.value; }
 	fn onBgInput(event) { demoBg = event.target.value; }
 	fn onSizeInput(event) { demoSize = event.target.value; }
+	fn onWidthInput(event) { demoWidth = event.target.value; }
+	fn onHeightInput(event) { demoHeight = event.target.value; }
 	fn onFormatChange(event) { demoFormat = event.target.value; demoDraw(); }
 
 	fn onLogoFile(event) {
@@ -48,10 +58,22 @@
 
 	fn presetFavicon() { demoLogo = "/favicon.svg"; demoDraw(); }
 	fn presetBadge() { demoLogo = BADGE_LOGO; demoDraw(); }
-	fn clearDemoLogo() {
+	fn clearDemo() {
 		demoLogo = "";
-		const picker = document.getElementById("demo-logo-file");
-		if (picker) picker.value = "";
+		demoColor = "#0f172a";
+		demoBg = "#ffffff";
+		demoSize = "160";
+		demoWidth = "";
+		demoHeight = "";
+		// The Input components capture their value at mount, so reset the
+		// visible fields directly as well.
+		const reset = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+		reset("demo-color", "#0f172a");
+		reset("demo-bg", "#ffffff");
+		reset("demo-size", "160");
+		reset("demo-width", "");
+		reset("demo-height", "");
+		reset("demo-logo-file", "");
 		demoDraw();
 	}
 </norsa:script>
@@ -129,18 +151,33 @@
 						<Input id="demo-bg" type="color" value={demoBg} />
 					</div>
 				</div>
+				{#if demoFormat === "2dqr"}
 				<div>
 					<label for="demo-size" class="text-xs font-medium text-slate-700 dark:text-slate-300">Size</label>
 					<div class="mt-1.5" oninput={onSizeInput}>
 						<Input id="demo-size" type="number" value={demoSize} />
 					</div>
 				</div>
+				{:else}
+				<div>
+					<label for="demo-width" class="text-xs font-medium text-slate-700 dark:text-slate-300">Length</label>
+					<div class="mt-1.5" oninput={onWidthInput}>
+						<Input id="demo-width" type="number" value={demoWidth} placeholder="160" />
+					</div>
+				</div>
+				<div>
+					<label for="demo-height" class="text-xs font-medium text-slate-700 dark:text-slate-300">Width</label>
+					<div class="mt-1.5" oninput={onHeightInput}>
+						<Input id="demo-height" type="number" value={demoHeight} placeholder="72" />
+					</div>
+				</div>
+				{/if}
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<Button variant="outline" onclick={openLogoPicker}>Upload logo</Button>
 				<Button variant="outline" onclick={presetFavicon}>Norsa mark</Button>
 				<Button variant="outline" onclick={presetBadge}>Emerald badge</Button>
-				<Button variant="ghost" onclick={clearDemoLogo}>Clear logo</Button>
+				<Button variant="ghost" onclick={clearDemo}>Clear</Button>
 				<input id="demo-logo-file" type="file" accept="image/*" class="sr-only" />
 			</div>
 			<Button onclick={demoDraw}>Generate</Button>
