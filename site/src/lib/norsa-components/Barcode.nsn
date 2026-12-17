@@ -20,11 +20,11 @@
 		const f = String(format || "2dqr");
 		const w = Math.max(16, Number(width) || Number(size) || 160);
 		const h = Math.max(0, Number(height) || 0);
-		// Barcodes must be dark-on-light to scan: currentColor flips to
-		// white in dark mode and readers reject inverted codes. Overrides
-		// (color="currentColor", bg="transparent") stay available.
-		const fg = String(color || "#0f172a");
-		const bgc = String(bg || "#ffffff");
+		// Defaults follow the page: bars inherit the text color and the
+		// background stays transparent. Pass explicit colors for codes that
+		// must scan in every theme (readers reject inverted codes).
+		const fg = String(color || "currentColor");
+		const bgc = String(bg || "");
 
 		const esc = (s) => {
 			return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
