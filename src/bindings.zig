@@ -2052,7 +2052,12 @@ pub fn findOpenTag(source: []const u8, from: usize) ?OpenTag {
     while (i < source.len) {
         const lt = std.mem.indexOfScalarPos(u8, source, i, '<') orelse return null;
         if (startsWithAscii(source[lt..], "<!--")) {
-            i = lt + 4;
+            // Skip the whole comment: a tag or marker written inside it is
+            // still part of the comment, not a real element.
+            i = if (std.mem.indexOf(u8, source[lt + 4 ..], "-->")) |relative|
+                lt + 4 + relative + 3
+            else
+                source.len;
             continue;
         }
         if (lt + 1 >= source.len or !std.ascii.isAlphabetic(source[lt + 1])) {
@@ -2746,4 +2751,17 @@ test "unbalanced bindings are rejected" {
     try std.testing.expectError(error.MissingEachBinding, compileAlloc(std.testing.allocator, "{#each items}{/each}", &counter));
     try std.testing.expectError(error.BadEachBinding, compileAlloc(std.testing.allocator, "{#each items as 1x}{/each}", &counter));
     try std.testing.expectError(error.UnclosedEach, compileAlloc(std.testing.allocator, "{#each items as item}", &counter));
+}
+
+test "findOpenTag skips tags inside HTML comments" {
+    // An Icon component starts with a comment that mentions <Icon ... />.
+    // Treating that mention as the root tag let loop-instance markers land
+    // inside the comment, where the compiler never saw them.
+    const source = "<!--\n  Usage: <Icon name=\"bag\" size=\"18\" />\n-->\n<svg width={size}></svg>";
+    const tag = findOpenTag(source, 0) orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("svg", source[tag.start + 1 .. tag.name_end]);
+    try std.testing.expectEqual(@as(usize, 0), tag.start - std.mem.indexOf(u8, source, "<svg").?);
+
+    const no_tag = findOpenTag("<!-- <span>only in a comment</span> -->text", 0);
+    try std.testing.expect(no_tag == null);
 }

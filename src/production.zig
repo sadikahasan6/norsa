@@ -12,6 +12,7 @@ const diagnostic = @import("diagnostic.zig");
 const navigation = @import("navigation.zig");
 const template = @import("template.zig");
 const minify = @import("minify.zig");
+const mangle = @import("mangle.zig");
 const db = @import("db.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
@@ -21,6 +22,7 @@ const bindings = @import("bindings.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const migrate = @import("migrate.zig");
+const security_headers = @import("security_headers.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -213,7 +215,7 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     // slots and aggregate afterwards, so counts and error order stay
     // deterministic; the lowest-indexed failure is the one reported.
     const BuildSlot = struct {
-        document: ?[]u8 = null,
+        body: ?[]u8 = null,
         err: ?anyerror = null,
         is_route: bool = false,
         is_redirect: bool = false,
@@ -243,43 +245,15 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
                     state.failed.store(true, .release);
                     return;
                 } orelse continue;
-                defer if (rendered.body) |body| balloc.free(body);
-                defer if (rendered.redirect) |location| balloc.free(location);
-                if (rendered.redirect != null) {
+                if (rendered.redirect) |location| {
+                    balloc.free(location);
+                    if (rendered.body) |body| balloc.free(body);
                     // Nothing to write: `ns serve` answers the 302 from the sources.
                     slot.is_redirect = true;
                     continue;
                 }
-                const document = finalizeAlloc(balloc, rendered.body.?, state.options.minify_output) catch |err| {
-                    slot.err = err;
-                    state.failed.store(true, .release);
-                    return;
-                };
-                errdefer balloc.free(document);
-                const path = distPathAlloc(balloc, state.output_dir, target) catch |err| {
-                    slot.err = err;
-                    state.failed.store(true, .release);
-                    return;
-                };
-                defer balloc.free(path);
-                // The served bytes are the base-restated form. The
-                // unrewritten copy stays in the slot (and later in
-                // `documents`), so the `public/` narrowing below still
-                // matches references exactly as the project wrote them.
-                const served = staticBaseRewrittenAlloc(balloc, document, state.options) catch |err| {
-                    slot.err = err;
-                    state.failed.store(true, .release);
-                    return;
-                };
-                defer balloc.free(served);
-                writeDistFile(bio, path, served) catch |err| {
-                    slot.err = err;
-                    state.failed.store(true, .release);
-                    return;
-                };
-                slot.document = document;
+                slot.body = rendered.body;
                 slot.is_route = true;
-                slot.html_bytes = served.len;
             }
         }
     }.run;
@@ -288,7 +262,7 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     for (slots) |*slot| slot.* = .{};
     defer {
         for (slots) |*slot| {
-            if (slot.document) |document| allocator.free(document);
+            if (slot.body) |body| allocator.free(body);
         }
         allocator.free(slots);
     }
@@ -319,13 +293,8 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
             reportBuildFailure(io, allocator, err, target);
             return err;
         }
-        if (slot.document) |document| {
-            try documents.append(allocator, document);
-            slot.document = null;
-        }
         if (slot.is_route) report.routes += 1;
         if (slot.is_redirect) report.redirects += 1;
-        report.html_bytes += slot.html_bytes;
     }
 
     // The 404 document `ns serve` falls back to for anything not built.
@@ -337,7 +306,101 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
         },
     };
     defer allocator.free(error_page);
-    const not_found = try finalizeAlloc(allocator, error_page, options.minify_output);
+    const generated = try stylesheet(io, allocator);
+    defer allocator.free(generated);
+
+    // Strip development source maps before collecting names, so the
+    // `norsa-srcmap` id never enters the production mapping.
+    for (slots) |*slot| {
+        if (slot.body) |body| {
+            const stripped = try stripSourceMapAlloc(allocator, body);
+            allocator.free(body);
+            slot.body = stripped;
+        }
+    }
+    const error_doc = try stripSourceMapAlloc(allocator, error_page);
+    defer allocator.free(error_doc);
+
+    var mapping = mangle.Mapping.init(allocator);
+    defer mapping.deinit();
+    if (options.minify_output) {
+        for (slots) |slot| {
+            if (slot.body) |body| try mangle.collectHtml(&mapping, body);
+        }
+        try mangle.collectHtml(&mapping, error_doc);
+        try mangle.collectCss(&mapping, generated);
+        // Scan linked public CSS and JS assets too, so generated codes do
+        // not collide with names used there.
+        {
+            var public_dir = cwd.openDir(io, "public", .{ .iterate = true }) catch null;
+            if (public_dir) |*pd| {
+                defer pd.close(io);
+                var asset_walker = pd.walk(allocator) catch null;
+                if (asset_walker) |*w| {
+                    defer w.deinit();
+                    while (w.next(io) catch null) |entry| {
+                        if (entry.kind != .file) continue;
+                        const ext = std.fs.path.extension(entry.path);
+                        const contents = pd.readFileAlloc(io, entry.path, allocator, .limited(64 * 1024 * 1024)) catch continue;
+                        defer allocator.free(contents);
+                        if (std.ascii.eqlIgnoreCase(ext, ".css")) {
+                            mangle.collectCss(&mapping, contents) catch {};
+                        } else if (std.ascii.eqlIgnoreCase(ext, ".js")) {
+                            mangle.reserveJsStrings(&mapping, contents) catch {};
+                        }
+                    }
+                }
+            }
+        }
+        try mapping.assignCodes();
+        if (!options.static_site) {
+            const map_path = try std.fmt.allocPrint(allocator, "{s}/_norsa-mangle.json", .{output_dir});
+            defer allocator.free(map_path);
+            const map_json = try mapping.writeJson(allocator);
+            defer allocator.free(map_json);
+            try writeDistFile(io, map_path, map_json);
+        }
+    }
+
+    for (slots, targets.items) |*slot, target| {
+        if (slot.body) |body| {
+            const rewritten = if (options.minify_output)
+                try mangle.rewriteHtml(allocator, body, &mapping)
+            else
+                try allocator.dupe(u8, body);
+            defer allocator.free(rewritten);
+            const final = if (options.minify_output)
+                try minify.html(allocator, rewritten)
+            else
+                try allocator.dupe(u8, rewritten);
+            errdefer allocator.free(final);
+            const path = try distPathAlloc(allocator, output_dir, target);
+            defer allocator.free(path);
+            const served = try staticBaseRewrittenAlloc(allocator, final, options);
+            defer allocator.free(served);
+            try writeDistFile(io, path, served);
+            allocator.free(body);
+            slot.body = final;
+            slot.html_bytes = served.len;
+            report.html_bytes += served.len;
+        }
+    }
+    for (slots) |*slot| {
+        if (slot.body) |document| {
+            try documents.append(allocator, document);
+            slot.body = null;
+        }
+    }
+
+    const error_rewritten = if (options.minify_output)
+        try mangle.rewriteHtml(allocator, error_doc, &mapping)
+    else
+        try allocator.dupe(u8, error_doc);
+    defer allocator.free(error_rewritten);
+    const not_found = if (options.minify_output)
+        try minify.html(allocator, error_rewritten)
+    else
+        try allocator.dupe(u8, error_rewritten);
     defer allocator.free(not_found);
     const not_found_path = try std.fmt.allocPrint(allocator, "{s}/404.html", .{output_dir});
     defer allocator.free(not_found_path);
@@ -346,9 +409,15 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     try writeDistFile(io, not_found_path, not_found_served);
     try documents.append(allocator, try allocator.dupe(u8, not_found));
 
-    const generated = try stylesheet(io, allocator);
-    defer allocator.free(generated);
-    const css = if (options.minify_output) try minify.css(allocator, generated) else try allocator.dupe(u8, generated);
+    const minified_css = if (options.minify_output)
+        try minify.css(allocator, generated)
+    else
+        try allocator.dupe(u8, generated);
+    defer allocator.free(minified_css);
+    const css = if (options.minify_output)
+        try mangle.rewriteCss(allocator, minified_css, &mapping)
+    else
+        try allocator.dupe(u8, minified_css);
     defer allocator.free(css);
     const css_path = try std.fmt.allocPrint(allocator, "{s}/_norsa.css", .{output_dir});
     defer allocator.free(css_path);
@@ -366,7 +435,19 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
     defer allocator.free(runtime_js);
     const runtime_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_dir, runtime_name });
     defer allocator.free(runtime_path);
+    // Framework runtime code addresses its own generated data markers, not
+    // site classes/ids, so it stays unchanged.
     try writeDistFile(io, runtime_path, runtime_js);
+
+    // The navigation runtime is externalized the same way: a content-hashed,
+    // cacheable script that every document references by name.
+    const nav_runtime_name = try navigation.runtimeAssetName(allocator);
+    defer allocator.free(nav_runtime_name);
+    const nav_runtime_js = try navigation.runtimeAssetJs(allocator);
+    defer allocator.free(nav_runtime_js);
+    const nav_runtime_path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_dir, nav_runtime_name });
+    defer allocator.free(nav_runtime_path);
+    try writeDistFile(io, nav_runtime_path, nav_runtime_js);
 
     var public = cwd.openDir(io, "public", .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return report,
@@ -383,9 +464,14 @@ pub fn build(io: std.Io, allocator: std.mem.Allocator, options: BuildOptions) !B
 
         const contents = try public.readFileAlloc(io, entry.path, allocator, .limited(64 * 1024 * 1024));
         defer allocator.free(contents);
+        const processed = if (options.minify_output)
+            try mangle.rewriteAsset(allocator, entry.path, contents, &mapping)
+        else
+            try allocator.dupe(u8, contents);
+        defer allocator.free(processed);
         const path = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ output_dir, entry.path });
         defer allocator.free(path);
-        try writeDistFile(io, path, contents);
+        try writeDistFile(io, path, processed);
         report.assets += 1;
     }
 
@@ -439,10 +525,15 @@ fn reportBuildFailure(io: std.Io, allocator: std.mem.Allocator, err: anyerror, t
 /// The production form of one document: the development source map removed,
 /// then every comment and every avoidable byte of whitespace gone. The inline
 /// scripts and `<style>` blocks are minified by `minify.html` itself.
-fn finalizeAlloc(allocator: std.mem.Allocator, document: []const u8, run_minify: bool) ![]u8 {
+fn finalizeAlloc(allocator: std.mem.Allocator, document: []const u8, run_minify: bool, class_map: ?*const mangle.Mapping) ![]u8 {
     const stripped = try stripSourceMapAlloc(allocator, document);
     if (!run_minify) return stripped;
     defer allocator.free(stripped);
+    if (class_map) |map| {
+        const rewritten = try mangle.rewriteHtml(allocator, stripped, map);
+        defer allocator.free(rewritten);
+        return minify.html(allocator, rewritten);
+    }
     return minify.html(allocator, stripped);
 }
 
@@ -682,7 +773,7 @@ fn drain(io: std.Io) void {
 
 /// One file of the built bundle, ready to write: no per-request rendering, no
 /// per-request allocation and no disk read.
-const Asset = struct {
+pub const Asset = struct {
     body: []const u8,
     content_type: []const u8,
     cache_control: []const u8,
@@ -694,7 +785,7 @@ const Asset = struct {
     gzipped: ?[]const u8 = null,
 };
 
-const Bundle = std.StringHashMapUnmanaged(Asset);
+pub const Bundle = std.StringHashMapUnmanaged(Asset);
 
 /// Finished HTML for anonymous dynamic GETs, keyed by the full request target.
 ///
@@ -823,6 +914,23 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     };
     defer dist.close(io);
 
+    // The build's class/id map, when present, lets dynamic routes render the
+    // same mangled names as the prebuilt documents and stylesheet.
+    var class_map: ?mangle.Mapping = null;
+    defer if (class_map) |*map| map.deinit();
+    {
+        const map_path = try std.fmt.allocPrint(allocator, "{s}/_norsa-mangle.json", .{options.dist_dir});
+        defer allocator.free(map_path);
+        if (cwd.readFileAlloc(io, map_path, allocator, .limited(16 * 1024 * 1024))) |map_text| {
+            defer allocator.free(map_text);
+            if (mangle.Mapping.loadJson(allocator, map_text)) |loaded| {
+                class_map = loaded;
+            } else |err| {
+                std.debug.print("ignoring invalid class map: {}\n", .{err});
+            }
+        } else |_| {}
+    }
+
     // The bundle lives for the whole process: its arena is never reset, which
     // is what makes every response a plain write of bytes loaded at startup.
     var arena_state = std.heap.ArenaAllocator.init(allocator);
@@ -834,13 +942,21 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     defer walker.deinit();
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
-        // The base marker records how `ns build --static` was made; it is
-        // build metadata for `ns serve`, not something a visitor downloads.
-        if (std.mem.eql(u8, entry.path, ".norsa-base")) continue;
+        // The base marker and class map are build metadata for `ns serve`,
+        // not something a visitor downloads.
+        if (std.mem.eql(u8, entry.path, ".norsa-base") or std.mem.eql(u8, entry.path, "_norsa-mangle.json")) continue;
 
+        const asset_body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024));
+        const asset_type = contentType(entry.path);
         var asset = Asset{
-            .body = try dist.readFileAlloc(io, entry.path, bundle_allocator, .limited(64 * 1024 * 1024)),
-            .content_type = contentType(entry.path),
+            .body = asset_body,
+            // A document with no markup is plain text, even when the build
+            // stored it under the usual route file name `index.html`.
+            .content_type = if (std.mem.eql(u8, asset_type, "text/html; charset=utf-8") and
+                std.mem.indexOfScalar(u8, asset_body, '<') == null)
+                "text/plain; charset=utf-8"
+            else
+                asset_type,
             .cache_control = if (isHtml(entry.path))
                 "no-cache"
             else if (std.mem.startsWith(u8, entry.basename, "_norsa.") and std.mem.endsWith(u8, entry.basename, ".js"))
@@ -909,6 +1025,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         .not_found = not_found,
         .cache = &dynamic_cache,
         .dynamic = options.dynamic,
+        .mangle_map = if (class_map) |*map| @as(*const mangle.Mapping, map) else null,
         .max_request_bytes = options.max_request_bytes,
         .timeout_seconds = options.timeout_seconds,
         .trust_proxy_proto = options.trust_proxy_proto,
@@ -1020,6 +1137,7 @@ const ServeContext = struct {
     not_found: Asset,
     cache: *DynamicCache,
     dynamic: bool,
+    mangle_map: ?*const mangle.Mapping = null,
     max_request_bytes: usize,
     timeout_seconds: u32,
     trust_proxy_proto: bool,
@@ -1180,7 +1298,8 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     // request on it.
     if (request.head.content_length) |declared| {
         if (declared > @as(u64, context.max_request_bytes)) {
-            try respondTooLarge(request);
+            const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
+            try respondTooLarge(context.allocator, request, secure);
             return;
         }
     }
@@ -1189,7 +1308,7 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     // time; they never match a built file and are absent from static
     // builds, like other dynamic routes.
     if (api.isApiPath(std.mem.sliceTo(request.head.target, '?'))) {
-        _ = try api.handle(context.io, context.allocator, request, context.max_request_bytes);
+        _ = try api.handle(context.io, context.allocator, request, context.max_request_bytes, context.trust_proxy_proto);
         return;
     }
 
@@ -1231,14 +1350,16 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     }
 }
 
-fn respondTooLarge(request: *std.http.Server.Request) !void {
+fn respondTooLarge(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool) !void {
+    var headers: std.ArrayList(std.http.Header) = .empty;
+    defer headers.deinit(allocator);
+    try headers.append(allocator, .{ .name = "content-type", .value = "text/plain; charset=utf-8" });
+    try headers.append(allocator, .{ .name = "cache-control", .value = "no-store" });
+    try security_headers.append(allocator, &headers, secure);
     try request.respond("Request body too large\n", .{
         .status = .payload_too_large,
         .keep_alive = false,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-        },
+        .extra_headers = headers.items,
     });
 }
 
@@ -1258,16 +1379,20 @@ fn compressibleContentType(content_type: []const u8) bool {
 }
 
 fn acceptsGzip(request: *const std.http.Server.Request) bool {
-    const header = auth.headerValue(request, "accept-encoding") orelse return false;
-    var i: usize = 0;
-    while (i + 4 <= header.len) : (i += 1) {
-        if (std.ascii.toLower(header[i]) == 'g' and
-            std.ascii.toLower(header[i + 1]) == 'z' and
-            std.ascii.toLower(header[i + 2]) == 'i' and
-            std.ascii.toLower(header[i + 3]) == 'p')
-        {
-            return true;
+    var it = request.iterateHeaders();
+    while (it.next()) |header| {
+        if (!std.ascii.eqlIgnoreCase(header.name, "accept-encoding")) continue;
+        var i: usize = 0;
+        while (i + 4 <= header.value.len) : (i += 1) {
+            if (std.ascii.toLower(header.value[i]) == 'g' and
+                std.ascii.toLower(header.value[i + 1]) == 'z' and
+                std.ascii.toLower(header.value[i + 2]) == 'i' and
+                std.ascii.toLower(header.value[i + 3]) == 'p')
+            {
+                return true;
+            }
         }
+        return false;
     }
     return false;
 }
@@ -1299,7 +1424,7 @@ pub const EncodedBody = struct {
 /// The gzipped form of `body` for precomputed serving, or null when the
 /// body is not worth compressing (too small, wrong type, compression
 /// failed, or it did not shrink). Owned by `allocator`.
-fn gzipVariantAlloc(allocator: std.mem.Allocator, body: []const u8, content_type: []const u8) ?[]u8 {
+pub fn gzipVariantAlloc(allocator: std.mem.Allocator, body: []const u8, content_type: []const u8) ?[]u8 {
     if (body.len < gzip_min_bytes or !compressibleContentType(content_type)) return null;
     const compressed = gzipAlloc(allocator, body) catch return null;
     if (compressed.len >= body.len) {
@@ -1331,17 +1456,35 @@ fn appendEncodingHeaders(headers: *std.ArrayList(std.http.Header), allocator: st
 
 fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request, asset: Asset) !void {
     const allocator = context.allocator;
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     // Assets carry their precompressed variant (computed once when they
     // entered memory), so this path never compresses per request.
     const use_gzip = asset.gzipped != null and acceptsGzip(request);
     const bytes = if (use_gzip) asset.gzipped.? else asset.body;
 
-    var headers: std.ArrayList(std.http.Header) = .empty;
-    defer headers.deinit(allocator);
-    try headers.append(allocator, .{ .name = "content-type", .value = asset.content_type });
-    try headers.append(allocator, .{ .name = "cache-control", .value = asset.cache_control });
-    try headers.append(allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
-    try appendEncodingHeaders(&headers, allocator, use_gzip);
+    // Stack-allocated header buffer: avoids a per-request heap allocation on
+    // the hot path. 16 slots cover every combination above.
+    var header_buf: [16]std.http.Header = undefined;
+    var header_count: usize = 0;
+    const addHeader = struct {
+        fn f(buf: []std.http.Header, count: *usize, name: []const u8, value: []const u8) void {
+            buf[count.*] = .{ .name = name, .value = value };
+            count.* += 1;
+        }
+    }.f;
+    addHeader(&header_buf, &header_count, "content-type", asset.content_type);
+    addHeader(&header_buf, &header_count, "cache-control", asset.cache_control);
+    addHeader(&header_buf, &header_count, "x-content-type-options", "nosniff");
+    addHeader(&header_buf, &header_count, "content-security-policy", security_headers.content_security_policy);
+    addHeader(&header_buf, &header_count, "x-frame-options", security_headers.frame_options);
+    addHeader(&header_buf, &header_count, "referrer-policy", security_headers.referrer_policy);
+    if (secure) {
+        addHeader(&header_buf, &header_count, "strict-transport-security", security_headers.hsts);
+    }
+    if (use_gzip) {
+        addHeader(&header_buf, &header_count, "content-encoding", "gzip");
+        addHeader(&header_buf, &header_count, "vary", "Accept-Encoding");
+    }
 
     // A built HTML page is sent as a plain file, without the dynamic renderer
     // that issues the CSRF double-submit cookie. Without that cookie the
@@ -1357,14 +1500,13 @@ fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request,
         var csrf_buf: [128]u8 = undefined;
         if (auth.readCookie(request, auth.csrf_cookie_name, &csrf_buf) == null) {
             csrf_token = try auth.generateCsrfToken(context.io, allocator);
-            const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
             csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token.?, secure);
-            try headers.append(allocator, .{ .name = "set-cookie", .value = csrf_cookie.? });
+            addHeader(&header_buf, &header_count, "set-cookie", csrf_cookie.?);
         }
     }
     try request.respond(bytes, .{
         .status = asset.status,
-        .extra_headers = headers.items,
+        .extra_headers = header_buf[0..header_count],
     });
 }
 
@@ -1376,6 +1518,7 @@ fn respondPublicFile(context: *const ServeContext, request: *std.http.Server.Req
     const path = request.head.target[0..end];
     if (path.len < 2 or path[0] != '/') return false;
     if (std.mem.indexOf(u8, path, "..") != null) return false;
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
 
     const io = context.io;
     const cwd = std.Io.Dir.cwd();
@@ -1383,14 +1526,20 @@ fn respondPublicFile(context: *const ServeContext, request: *std.http.Server.Req
     defer public.close(io);
     const body = public.readFileAlloc(io, path[1..], context.allocator, .limited(64 * 1024 * 1024)) catch return false;
     defer context.allocator.free(body);
+    const processed = if (context.mangle_map) |map|
+        try mangle.rewriteAsset(context.allocator, path, body, map)
+    else
+        try context.allocator.dupe(u8, body);
+    defer context.allocator.free(processed);
 
-    const encoded = try encodeBodyAlloc(context.allocator, request, body, contentType(path));
+    const encoded = try encodeBodyAlloc(context.allocator, request, processed, contentType(path));
     defer if (encoded.gzipped) context.allocator.free(encoded.bytes);
     var headers: std.ArrayList(std.http.Header) = .empty;
     defer headers.deinit(context.allocator);
     try headers.append(context.allocator, .{ .name = "content-type", .value = contentType(path) });
     try headers.append(context.allocator, .{ .name = "cache-control", .value = "public, max-age=86400" });
     try headers.append(context.allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
+    try security_headers.append(context.allocator, &headers, secure);
     try appendEncodingHeaders(&headers, context.allocator, encoded.gzipped);
     try request.respond(encoded.bytes, .{
         .extra_headers = headers.items,
@@ -1409,6 +1558,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     defer allocator.free(target);
     const path_end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
     const path = target[0..path_end];
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
 
     if (request.head.method == .POST and std.mem.eql(u8, path, "/_norsa/query")) {
         var q_csrf_buf: [128]u8 = undefined;
@@ -1417,10 +1567,9 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         if (!auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto }) or
             !auth.csrfValidAlloc(allocator, "", q_csrf_cookie, q_csrf_header))
         {
-            try request.respond("Forbidden\n", .{
-                .status = .forbidden,
-                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-            });
+            try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
             return;
         }
         // `query(sql, params)` runs project SQL with the server's database
@@ -1428,10 +1577,10 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         // statement allowlist inside `respondQueryRequest` still decides which
         // SQL may run; this decides who may ask for it.
         if (!try auth.queryAuthorized(io, allocator, request, context.allow_anonymous_queries)) {
-            try db.respondSignInRequired(request);
+            try db.respondSignInRequired(allocator, request, secure);
             return;
         }
-        try db.respondQueryRequest(io, allocator, request, context.max_request_bytes);
+        try db.respondQueryRequest(io, allocator, request, context.max_request_bytes, secure);
         return;
     }
     if (try auth.handle(io, allocator, request, target, .{
@@ -1456,7 +1605,6 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         form_csrf_header_len = n;
     }
     const form_csrf_header: ?[]const u8 = if (form_csrf_header_len > 0) form_csrf_header_buf[0..form_csrf_header_len] else null;
-    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
         form_origin_ok = auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     }
@@ -1467,7 +1615,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
         post_body = request_body.readAlloc(allocator, request, context.max_request_bytes) catch |err| switch (err) {
             error.BodyTooLarge => {
-                try respondTooLarge(request);
+                try respondTooLarge(allocator, request, secure);
                 return;
             },
             else => return err,
@@ -1477,10 +1625,9 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     if (request.head.method == .POST and router.parseFormAction(target) != null) {
         if (!form_origin_ok or !auth.csrfValidAlloc(allocator, post_body orelse "", form_csrf_cookie, form_csrf_header)) {
-            try request.respond("Forbidden\n", .{
-                .status = .forbidden,
-                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-            });
+            try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
             return;
         }
     }
@@ -1490,10 +1637,9 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         // Project sources produce the error in `ns dev`; production must not
         // leak them, so the client only sees the status.
         std.debug.print("\x1b[31mrender {s}: {}\x1b[0m\n", .{ target, err });
-        try request.respond("Internal Server Error\n", .{
-            .status = .internal_server_error,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
+        try security_headers.respond(allocator, request, .internal_server_error, "Internal Server Error\n", &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+        }, secure);
         return;
     };
     const page = resolved orelse {
@@ -1506,19 +1652,16 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
 
     diagnostic.recovered();
     if (page.redirect) |location| {
-        try request.respond("", .{
-            .status = page.status,
-            .extra_headers = &.{
-                .{ .name = "location", .value = location },
-                .{ .name = "cache-control", .value = "no-store" },
-                .{ .name = "x-content-type-options", .value = "nosniff" },
-            },
-        });
+        try security_headers.respond(allocator, request, page.status, "", &.{
+            .{ .name = "location", .value = location },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "x-content-type-options", .value = "nosniff" },
+        }, secure);
         return;
     }
     const document = try productionDocumentAlloc(allocator, page.body.?, page.status);
     defer allocator.free(document);
-    const minified = try finalizeAlloc(allocator, document, true);
+    const minified = try finalizeAlloc(allocator, document, true, context.mangle_map);
     defer allocator.free(minified);
 
     // Cacheable responses compress once, when the cache stores them; the
@@ -1545,6 +1688,7 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
     try headers.append(allocator, .{ .name = "content-type", .value = "text/html; charset=utf-8" });
     try headers.append(allocator, .{ .name = "cache-control", .value = "no-store" });
     try headers.append(allocator, .{ .name = "x-content-type-options", .value = "nosniff" });
+    try security_headers.append(allocator, &headers, secure);
     try appendEncodingHeaders(&headers, allocator, encoded.gzipped);
     // Same lifetime rule as respondAsset: the cookie header slice must
     // outlive the `respond` call below, so the frees sit at function scope.
@@ -1575,7 +1719,7 @@ fn isHtml(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".html");
 }
 
-fn contentType(path: []const u8) []const u8 {
+pub fn contentType(path: []const u8) []const u8 {
     const extension = std.fs.path.extension(path);
     const table = [_]struct { extension: []const u8, type: []const u8 }{
         .{ .extension = ".html", .type = "text/html; charset=utf-8" },

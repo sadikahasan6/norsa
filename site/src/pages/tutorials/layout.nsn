@@ -169,15 +169,6 @@
     onMount(() => {
         deriveBase();
         addCopyButtons();
-        // Client-side navigation evaluates this layout before the URL is
-        // updated, so location-derived state (current step, progress) is
-        // stale during that first flush. Re-flush on the next tick, when
-        // pushState has landed.
-        setTimeout(() => {
-            try {
-                if (window.Norsa && window.Norsa.flush) window.Norsa.flush();
-            } catch (error) {}
-        }, 0);
     });
 </norsa:script>
 

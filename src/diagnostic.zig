@@ -821,7 +821,7 @@ test "the error page carries the report and stays deterministic" {
     try std.testing.expect(std.mem.indexOf(u8, first, "error.ComponentNotFound") != null);
     try std.testing.expect(std.mem.indexOf(u8, first, "/about/test1") != null);
     try std.testing.expect(std.mem.indexOf(u8, first, "SideBar.nsn") != null);
-    try std.testing.expect(std.mem.indexOf(u8, first, "window.__norsaNav") != null);
+    try std.testing.expect(std.mem.indexOf(u8, first, "data-norsa-runtime=\"nav\"") != null);
     // no position was recorded, so no source is invented
     try std.testing.expect(std.mem.indexOf(u8, first, "class=\"snippet\"") == null);
 }

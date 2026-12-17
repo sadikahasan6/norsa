@@ -58,8 +58,10 @@ pub fn build(b: *std.Build) void {
     const standalone_module = b.createModule(.{
         .root_source_file = b.path("src/standalone.zig"),
         .target = target,
-        .optimize = .ReleaseSmall,
-        .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
+        .optimize = .ReleaseFast,
+        .imports = &.{
+            .{ .name = "build_options", .module = build_options.createModule() },
+        },
     });
     const standalone = b.addExecutable(.{
         .name = "norsa-server",
@@ -111,7 +113,9 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/standalone.zig"),
         .target = vercel_target,
         .optimize = .ReleaseSmall,
-        .imports = &.{.{ .name = "build_options", .module = build_options.createModule() }},
+        .imports = &.{
+            .{ .name = "build_options", .module = build_options.createModule() },
+        },
         .strip = true,
     });
     const vercel_server = b.addExecutable(.{
@@ -140,16 +144,12 @@ pub fn build(b: *std.Build) void {
     // multiple modules and consumers will need to be able to specify which
     // module they want to access.
     const mod = b.addModule("ns", .{
-        // The root source file is the "entry point" of this module. Users of
-        // this module will only be able to access public declarations contained
-        // in this file, which means that if you have declarations that you
-        // intend to expose to consumers that were defined in other files part
-        // of this module, you will have to make sure to re-export them from
-        // the root file.
         .root_source_file = b.path("src/root.zig"),
-        // Later on we'll use this module as the root module of a test executable
-        // which requires us to specify a target.
         .target = target,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "build_options", .module = build_options.createModule() },
+        },
     });
 
     // Here we define an executable. An executable needs to have a root module
@@ -183,12 +183,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             // List of modules available for import in source files part of the
             // root module.
-            .imports = &.{
-                // Here "ns" is the name you will use in your source code to
-                // import this module (e.g. `@import("ns")`). The name is
-                // repeated because you are allowed to rename your imports, which
-                // can be extremely useful in case of collisions (which can happen
-                // importing modules from different packages).
+                            .imports = &.{
                 .{ .name = "ns", .module = mod },
                 .{ .name = "build_options", .module = build_options.createModule() },
                 .{ .name = "standalone_bytes", .module = standalone_bytes },
@@ -256,6 +251,14 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run tests");
     test_step.dependOn(&run_mod_tests.step);
     test_step.dependOn(&run_exe_tests.step);
+
+    // End-to-end check: start the real `ns dev` server in a project with no
+    // database configured and confirm it serves a page. The guard lives in
+    // dev startup, so a unit test alone would not catch a regression there.
+    const dev_no_db = b.addSystemCommand(&.{ "bash", "scripts/test-dev-no-db.sh" });
+    dev_no_db.setCwd(b.path("."));
+    dev_no_db.addArtifactArg(exe);
+    test_step.dependOn(&dev_no_db.step);
 
     // Just like flags, top level steps are also listed in the `--help` menu.
     //

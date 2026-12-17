@@ -151,12 +151,13 @@ pub const Connection = struct {
         } else {
             const bytes = try connection.file.readImage();
             defer allocator.free(bytes);
-            if (bytes.len <= 100) return error.InvalidHeader;
-            if (bytes[100] == 0x0d) {
-                const decoded = try sqliteImage.decode(allocator, bytes);
-                connection.store.deinit();
-                connection.store = decoded;
-            }
+            // Decode every valid SQLite image. Page 1 of the schema can be a
+            // leaf table page (0x0d) or an interior table page (0x05), and a
+            // file this code cannot decode must fail instead of silently
+            // opening as an empty database that later overwrites the file.
+            const decoded = try sqliteImage.decode(allocator, bytes);
+            connection.store.deinit();
+            connection.store = decoded;
         }
         return connection;
     }
@@ -2471,12 +2472,13 @@ pub const Connection = struct {
         } else {
             const bytes = try file.readImage();
             defer self.allocator.free(bytes);
-            if (bytes.len <= 100) return error.InvalidHeader;
-            if (bytes[100] == 0x0d) {
-                const decoded = try sqliteImage.decode(self.allocator, bytes);
-                store.deinit();
-                store = decoded;
-            }
+            // Decode every valid SQLite image. Page 1 of the schema can be a
+            // leaf table page (0x0d) or an interior table page (0x05), and a
+            // file this code cannot decode must fail instead of silently
+            // opening as an empty database that later overwrites the file.
+            const decoded = try sqliteImage.decode(self.allocator, bytes);
+            store.deinit();
+            store = decoded;
         }
         const ownedName = try self.allocator.dupe(u8, value.schemaName);
         errdefer self.allocator.free(ownedName);

@@ -34,6 +34,7 @@ const body_reader = @import("body.zig");
 const data = @import("data.zig");
 const db = @import("db.zig");
 const script = @import("script.zig");
+const security_headers = @import("security_headers.zig");
 
 pub const Method = enum { get, post, put, patch, delete };
 
@@ -212,13 +213,25 @@ fn dynamicChild(io: std.Io, allocator: std.mem.Allocator, dir: []const u8) !?[]c
     return null;
 }
 
-fn respondJson(allocator: std.mem.Allocator, request: *std.http.Server.Request, status: std.http.Status, text: []const u8, allow: ?[]const u8) !void {
+fn respondJson(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool, status: std.http.Status, text: []const u8, allow: ?[]const u8) !void {
     var headers: std.ArrayList(std.http.Header) = .empty;
     defer headers.deinit(allocator);
     try headers.append(allocator, .{ .name = "content-type", .value = "application/json; charset=utf-8" });
     try headers.append(allocator, .{ .name = "cache-control", .value = "no-store" });
     if (allow) |methods| try headers.append(allocator, .{ .name = "allow", .value = methods });
+    try security_headers.append(allocator, &headers, secure);
     try request.respond(text, .{ .status = status, .extra_headers = headers.items });
+}
+
+/// POST, PUT, PATCH and DELETE need a same-origin request plus a CSRF token in
+/// the `X-CSRF-Token` header that matches the `norsa_csrf` cookie. Reads (GET,
+/// HEAD) and unknown methods skip the check.
+fn mutationAllowed(method: ?Method, origin_ok: bool, csrf_cookie: ?[]const u8, csrf_header: ?[]const u8) bool {
+    const m = method orelse return true;
+    return switch (m) {
+        .get => true,
+        else => origin_ok and auth.csrfTokenValid(csrf_cookie, null, csrf_header),
+    };
 }
 
 fn flattenValue(a: std.mem.Allocator, values: *std.StringHashMapUnmanaged(std.json.Value), prefix: []const u8, value: std.json.Value) void {
@@ -342,10 +355,11 @@ fn collectHeaders(io: std.Io, a: std.mem.Allocator, request: *std.http.Server.Re
 /// Serves one API request. Returns true when the target is an API path
 /// (answered here, whatever the outcome) and false to let the caller
 /// continue with page routing. `io` is only threaded to the DB layer.
-pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request, max_body_bytes: usize) !bool {
+pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request, max_body_bytes: usize, trust_proxy_proto: bool) !bool {
     const target = request.head.target;
     const pathname = std.mem.sliceTo(target, '?');
     if (!isApiPath(pathname)) return false;
+    const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = trust_proxy_proto });
 
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
@@ -359,48 +373,66 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
     const user = if (token) |t| auth.session(io, allocator, t) catch null else null;
     defer if (user) |u| auth.freeUser(allocator, u);
 
+    // Capture Origin and the CSRF double-submit pair before the body read:
+    // iterating headers is only valid while the head is the current state.
+    const origin_ok = auth.originAllowedFor(request, .{ .trust_proxy_proto = trust_proxy_proto });
+    var csrf_buf: [128]u8 = undefined;
+    const csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &csrf_buf);
+    var csrf_header_buf: [256]u8 = undefined;
+    var csrf_header_len: usize = 0;
+    if (auth.headerValue(request, "x-csrf-token")) |h| {
+        const n = @min(h.len, csrf_header_buf.len);
+        @memcpy(csrf_header_buf[0..n], h[0..n]);
+        csrf_header_len = n;
+    }
+    const csrf_header: ?[]const u8 = if (csrf_header_len > 0) csrf_header_buf[0..csrf_header_len] else null;
+
     var headers: std.StringHashMapUnmanaged([]const u8) = .empty;
     collectHeaders(io, arena, request, &headers);
 
     const resolved = (resolveAlloc(io, allocator, "src/api", pathname) catch {
-        try respondJson(allocator, request, .internal_server_error, "{\"error\":\"database error\"}", null);
+        try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"database error\"}", null);
         return true;
     }) orelse {
-        try respondJson(allocator, request, .not_found, "{\"error\":\"not found\"}", null);
+        try respondJson(allocator, request, secure, .not_found, "{\"error\":\"not found\"}", null);
         return true;
     };
     defer allocator.free(resolved.path);
     defer allocator.free(resolved.slug);
 
     if (resolved.protected and user == null) {
-        try respondJson(allocator, request, .unauthorized, "{\"error\":\"sign in required\"}", null);
+        try respondJson(allocator, request, secure, .unauthorized, "{\"error\":\"sign in required\"}", null);
         return true;
     }
 
     const body = body_reader.readAlloc(allocator, request, max_body_bytes) catch |err| {
         if (err == error.BodyTooLarge) {
-            try respondJson(allocator, request, .payload_too_large, "{\"error\":\"request body too large\"}", null);
+            try respondJson(allocator, request, secure, .payload_too_large, "{\"error\":\"request body too large\"}", null);
         } else {
-            try respondJson(allocator, request, .internal_server_error, "{\"error\":\"database error\"}", null);
+            try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"database error\"}", null);
         }
         return true;
     };
     defer allocator.free(body);
 
     const source = std.Io.Dir.cwd().readFileAlloc(io, resolved.path, allocator, .limited(1024 * 1024)) catch {
-        try respondJson(allocator, request, .not_found, "{\"error\":\"not found\"}", null);
+        try respondJson(allocator, request, secure, .not_found, "{\"error\":\"not found\"}", null);
         return true;
     };
     defer allocator.free(source);
 
     const decls = parseAlloc(allocator, source) catch {
         std.debug.print("\x1b[31mapi {s}: invalid api definition\x1b[0m\n", .{resolved.path});
-        try respondJson(allocator, request, .internal_server_error, "{\"error\":\"invalid api definition\"}", null);
+        try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"invalid api definition\"}", null);
         return true;
     };
     defer freeDecls(allocator, decls);
 
     const method = methodOfHttp(request.head.method);
+    if (!mutationAllowed(method, origin_ok, csrf_cookie, csrf_header)) {
+        try respondJson(allocator, request, secure, .forbidden, "{\"error\":\"forbidden\"}", null);
+        return true;
+    }
     var chosen: ?Decl = null;
     var allow_buf: std.ArrayList(u8) = .empty;
     defer allow_buf.deinit(allocator);
@@ -412,12 +444,12 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
     const decl = chosen orelse {
         const allow = allow_buf.toOwnedSlice(allocator) catch "";
         defer if (allow.len > 0) allocator.free(allow);
-        try respondJson(allocator, request, .method_not_allowed, "{\"error\":\"method not allowed\"}", if (allow.len > 0) allow else null);
+        try respondJson(allocator, request, secure, .method_not_allowed, "{\"error\":\"method not allowed\"}", if (allow.len > 0) allow else null);
         return true;
     };
 
     if (!db.configured) {
-        try respondJson(allocator, request, .service_unavailable, "{\"error\":\"database not configured\"}", null);
+        try respondJson(allocator, request, secure, .service_unavailable, "{\"error\":\"database not configured\"}", null);
         return true;
     }
 
@@ -427,7 +459,7 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
         const trimmed = std.mem.trim(u8, body, " \t\r\n");
         if (trimmed.len == 0) break :blk null;
         break :blk std.json.parseFromSliceLeaky(std.json.Value, arena, trimmed, .{}) catch {
-            try respondJson(allocator, request, .bad_request, "{\"error\":\"invalid JSON body\"}", null);
+            try respondJson(allocator, request, secure, .bad_request, "{\"error\":\"invalid JSON body\"}", null);
             return true;
         };
     };
@@ -438,16 +470,16 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
 
     const bound = data.bindWithValues(arena, decl.sql, &values) catch {
         std.debug.print("\x1b[31mapi {s}: invalid parameter\x1b[0m\n", .{resolved.path});
-        try respondJson(allocator, request, .bad_request, "{\"error\":\"invalid parameter\"}", null);
+        try respondJson(allocator, request, secure, .bad_request, "{\"error\":\"invalid parameter\"}", null);
         return true;
     };
     const result = db.pgQuery(io, arena, bound.sql, bound.params) catch {
         std.debug.print("\x1b[31mapi {s}: database error\x1b[0m\n", .{resolved.path});
-        try respondJson(allocator, request, .internal_server_error, "{\"error\":\"database error\"}", null);
+        try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"database error\"}", null);
         return true;
     };
     const json = db.resultJsonAlloc(allocator, result) catch {
-        try respondJson(allocator, request, .internal_server_error, "{\"error\":\"database error\"}", null);
+        try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"database error\"}", null);
         return true;
     };
     defer allocator.free(json);
@@ -458,9 +490,9 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
         else => .ok,
     };
     if (status == .no_content) {
-        try respondJson(allocator, request, status, "", null);
+        try respondJson(allocator, request, secure, status, "", null);
     } else {
-        try respondJson(allocator, request, status, json, null);
+        try respondJson(allocator, request, secure, status, json, null);
     }
     return true;
 }
@@ -554,6 +586,19 @@ test "api parameters flatten body, query and headers" {
     try std.testing.expectEqualStrings("ada", values.get("user.username").?.string);
     // No signing secret configured: the webhook check fails closed.
     try std.testing.expectEqual(@as(i64, 0), values.get("verify.hmac").?.integer);
+}
+
+test "api mutations need a same-origin request and a matching CSRF token" {
+    // Reads always pass; mutations need both checks.
+    try std.testing.expect(mutationAllowed(.get, false, null, null));
+    try std.testing.expect(mutationAllowed(null, false, null, null));
+    for ([_]Method{ .post, .put, .patch, .delete }) |method| {
+        try std.testing.expect(mutationAllowed(method, true, "tok", "tok"));
+        try std.testing.expect(!mutationAllowed(method, false, "tok", "tok"));
+        try std.testing.expect(!mutationAllowed(method, true, null, "tok"));
+        try std.testing.expect(!mutationAllowed(method, true, "tok", null));
+        try std.testing.expect(!mutationAllowed(method, true, "tok", "other"));
+    }
 }
 
 test "verify.hmac checks the signature header against the raw body" {

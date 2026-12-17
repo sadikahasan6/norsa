@@ -14,6 +14,7 @@ const std = @import("std");
 const db = @import("db.zig");
 const port_owner = @import("port.zig");
 const production = @import("production.zig");
+const production_httpz = @import("production_httpz.zig");
 const api = @import("api.zig");
 
 fn valueAfter(args: []const []const u8, index: *usize, flag: []const u8) ?[]const u8 {
@@ -173,7 +174,7 @@ pub fn main(init: std.process.Init) !void {
     const trust_proxy = if (try projectValue(init, io, allocator, "TRUST_PROXY_PROTO")) |value| truthy(value) else false;
 
     std.debug.print("Norsa production server — http://{s}:{d}\n", .{ host, port });
-    production.serve(io, allocator, host, port, .{
+    production_httpz.serve(io, allocator, host, port, .{
         .dynamic = true,
         .allow_anonymous_queries = allow_anonymous,
         .trust_proxy_proto = trust_proxy,

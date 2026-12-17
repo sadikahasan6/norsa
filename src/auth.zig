@@ -25,6 +25,7 @@
 const std = @import("std");
 const db = @import("db.zig");
 const request_body = @import("body.zig");
+const security_headers = @import("security_headers.zig");
 
 pub const cookie_name = "norsa_session";
 const session_days = 30;
@@ -36,6 +37,12 @@ pub const csrf_cookie_name = "norsa_csrf";
 /// attempts per key within `rate_window_seconds`.
 const rate_window_seconds: i64 = 60;
 const rate_max_attempts: u32 = 5;
+/// Whole-process cap across every username, so one client that cycles through
+/// many usernames cannot force unbounded Argon2id work. This is a single
+/// process-wide budget: a flood can delay sign-ins for a minute, which is
+/// better than letting it burn CPU without a bound.
+const global_rate_max_attempts: u32 = 60;
+const global_rate_key = "*global*";
 
 const RateBucket = struct { count: u32, window_start: i96 };
 
@@ -44,35 +51,51 @@ var rate_buckets: ?std.StringHashMap(RateBucket) = null;
 
 const rate_max_buckets: usize = 1024;
 
-/// Returns true when the attempt is allowed under the rate limit.
+/// Returns true when the attempt is allowed under the per-key rate limit.
 pub fn rateLimit(io: std.Io, key: []const u8) bool {
+    return rateAllow(io, key, rate_max_attempts);
+}
+
+/// Returns true when the attempt is allowed under the shared all-usernames
+/// rate limit.
+pub fn rateLimitGlobal(io: std.Io) bool {
+    return rateAllow(io, global_rate_key, global_rate_max_attempts);
+}
+
+fn rateAllow(io: std.Io, key: []const u8, max: u32) bool {
     const now = @divTrunc(std.Io.Clock.real.now(io).nanoseconds, std.time.ns_per_s);
     rate_mutex.lockUncancelable(io);
     defer rate_mutex.unlock(io);
     if (rate_buckets == null) {
         rate_buckets = std.StringHashMap(RateBucket).init(std.heap.page_allocator);
     }
-    var map = &rate_buckets.?;
+    return allowAttempt(&rate_buckets.?, key, now, max);
+}
+
+/// Adds one attempt to `key` in `map`, or refuses when the window budget is
+/// spent or the map is full. A full map fails closed (false) instead of
+/// letting fresh keys through, so memory and Argon2id work stay bounded.
+fn allowAttempt(map: *std.StringHashMap(RateBucket), key: []const u8, now: i96, max: u32) bool {
     if (map.getPtr(key)) |b| {
         if (now - b.window_start >= rate_window_seconds) {
             b.count = 1;
             b.window_start = now;
             return true;
         }
-        if (b.count >= rate_max_attempts) return false;
+        if (b.count >= max) return false;
         b.count += 1;
         return true;
     }
     // Reclaim expired entries before inserting new keys so long-running
-    // processes cannot grow `rate_buckets` without bound.
+    // processes cannot grow the map without bound.
     if (map.count() >= rate_max_buckets) {
         sweepExpiredBuckets(map, now);
     }
-    if (map.count() >= rate_max_buckets) return true;
-    const owned = std.heap.page_allocator.dupe(u8, key) catch return true;
+    if (map.count() >= rate_max_buckets) return false;
+    const owned = std.heap.page_allocator.dupe(u8, key) catch return false;
     map.put(owned, .{ .count = 1, .window_start = now }) catch {
         std.heap.page_allocator.free(owned);
-        return true;
+        return false;
     };
     return true;
 }
@@ -597,17 +620,15 @@ pub fn handle(
         std.mem.eql(u8, action, "signin") or
         std.mem.eql(u8, action, "signout");
     if (!known) {
-        try request.respond("Not Found\n", .{
-            .status = .not_found,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
+        try security_headers.respond(allocator, request, .not_found, "Not Found\n", &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+        }, secure);
         return true;
     }
     if (request.head.method != .POST) {
-        try request.respond("Method Not Allowed\n", .{
-            .status = .method_not_allowed,
-            .extra_headers = &.{.{ .name = "allow", .value = "POST" }},
-        });
+        try security_headers.respond(allocator, request, .method_not_allowed, "Method Not Allowed\n", &.{
+            .{ .name = "allow", .value = "POST" },
+        }, secure);
         return true;
     }
 
@@ -636,10 +657,9 @@ pub fn handle(
     // session. Same-origin requests (no Origin header, e.g. older clients)
     // still pass; the CSRF token below covers the rest.
     if (!originAllowedFor(request, transport)) {
-        try request.respond("Forbidden\n", .{
-            .status = .forbidden,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
+        try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+        }, secure);
         return true;
     }
 
@@ -648,10 +668,9 @@ pub fn handle(
     const body_limit: usize = if (std.mem.eql(u8, action, "signup")) max_body_bytes else max_auth_body_bytes;
     const body = readBody(allocator, request, body_limit) catch |err| switch (err) {
         error.BodyTooLarge => {
-            try request.respond("Request body too large\n", .{
-                .status = .payload_too_large,
-                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-            });
+            try security_headers.respond(allocator, request, .payload_too_large, "Request body too large\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
             return true;
         },
         else => return err,
@@ -672,11 +691,10 @@ pub fn handle(
     if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup")) {
         var rate_key_buf: [256]u8 = undefined;
         const rate_key = rateKey(&rate_key_buf, action, username);
-        if (!rateLimit(io, rate_key)) {
-            try request.respond("Too Many Requests\n", .{
-                .status = .too_many_requests,
-                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-            });
+        if (!rateLimitGlobal(io) or !rateLimit(io, rate_key)) {
+            try security_headers.respond(allocator, request, .too_many_requests, "Too Many Requests\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
             return true;
         }
     }
@@ -684,16 +702,15 @@ pub fn handle(
     // CSRF: the submitted `_csrf` field or `X-CSRF-Token` header must match
     // the double-submit `norsa_csrf` cookie.
     if (!csrfValidAlloc(arena, body, csrf_cookie, csrf_header)) {
-        try request.respond("Forbidden\n", .{
-            .status = .forbidden,
-            .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
-        });
+        try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+        }, secure);
         return true;
     }
 
     if (std.mem.eql(u8, action, "signout")) {
         if (current_token) |value| signOut(io, arena, value) catch {};
-        return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure));
+        return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure), secure);
     }
 
     const result = if (std.mem.eql(u8, action, "signup")) blk: {
@@ -719,13 +736,10 @@ pub fn handle(
             try out.append(allocator, '}');
             const json_body = try out.toOwnedSlice(allocator);
             defer allocator.free(json_body);
-            try request.respond(json_body, .{
-                .status = if (err == error.InvalidCredentials) .unauthorized else .bad_request,
-                .extra_headers = &.{
-                    .{ .name = "content-type", .value = "application/json; charset=utf-8" },
-                    .{ .name = "cache-control", .value = "no-store" },
-                },
-            });
+            try security_headers.respond(allocator, request, if (err == error.InvalidCredentials) .unauthorized else .bad_request, json_body, &.{
+                .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+                .{ .name = "cache-control", .value = "no-store" },
+            }, secure);
             return true;
         }
         const message = errorMessage(err);
@@ -736,26 +750,24 @@ pub fn handle(
         defer allocator.free(encoded);
         const location = try std.fmt.allocPrint(allocator, "/auth?mode={s}&error={s}", .{ mode, encoded });
         defer allocator.free(location);
-        try request.respond("", .{ .status = .see_other, .extra_headers = &.{
+        try security_headers.respond(allocator, request, .see_other, "", &.{
             .{ .name = "location", .value = location },
             .{ .name = "cache-control", .value = "no-store" },
-        } });
+        }, secure);
         return true;
     };
 
     const cookie = try setCookieAlloc(allocator, opened.token, secure);
     if (wants_json) {
         defer allocator.free(cookie);
-        try request.respond("{\"ok\":true,\"redirect\":\"/protected\"}", .{
-            .extra_headers = &.{
-                .{ .name = "content-type", .value = "application/json; charset=utf-8" },
-                .{ .name = "cache-control", .value = "no-store" },
-                .{ .name = "set-cookie", .value = cookie },
-            },
-        });
+        try security_headers.respond(allocator, request, .ok, "{\"ok\":true,\"redirect\":\"/protected\"}", &.{
+            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+            .{ .name = "cache-control", .value = "no-store" },
+            .{ .name = "set-cookie", .value = cookie },
+        }, secure);
         return true;
     }
-    return redirectTo(request, allocator, "/protected", cookie);
+    return redirectTo(request, allocator, "/protected", cookie, secure);
 }
 
 fn errorMessage(err: anyerror) []const u8 {
@@ -776,6 +788,7 @@ fn acceptsJson(accept: []const u8) bool {
 
 fn respondJson(request: *std.http.Server.Request, body: []const u8) !bool {
     try request.respond(body, .{
+        .status = .ok,
         .extra_headers = &.{
             .{ .name = "content-type", .value = "application/json; charset=utf-8" },
             .{ .name = "cache-control", .value = "no-store" },
@@ -789,7 +802,9 @@ fn redirectTo(
     allocator: std.mem.Allocator,
     location: []const u8,
     set_cookie: ?[]u8,
+    secure: bool,
 ) !bool {
+    _ = secure;
     defer if (set_cookie) |cookie| allocator.free(cookie);
     var headers: [3]std.http.Header = .{
         .{ .name = "location", .value = location },
@@ -1065,6 +1080,35 @@ test "rate limit blocks after the allowed number of attempts" {
         try std.testing.expect(rateLimit(std.testing.io, key));
     }
     try std.testing.expect(!rateLimit(std.testing.io, key));
+}
+
+test "the global rate limit caps attempts across many usernames" {
+    const io = std.testing.io;
+    // Use a key that is already present so the bucket cap does not hide the
+    // global check from the shared map.
+    var i: usize = 0;
+    while (i < global_rate_max_attempts) : (i += 1) {
+        try std.testing.expect(rateLimitGlobal(io));
+    }
+    try std.testing.expect(!rateLimitGlobal(io));
+}
+
+test "a full rate-limit map fails closed for new keys" {
+    var map = std.StringHashMap(RateBucket).init(std.testing.allocator);
+    defer map.deinit();
+    const now: i96 = 1_000_000;
+    var i: usize = 0;
+    while (i < rate_max_buckets) : (i += 1) {
+        const key = try std.fmt.allocPrint(std.testing.allocator, "k{d}", .{i});
+        errdefer std.testing.allocator.free(key);
+        try map.put(key, .{ .count = 1, .window_start = now });
+    }
+    // All buckets are live, so a new key is refused instead of added.
+    try std.testing.expect(!allowAttempt(&map, "fresh-key", now + 1, rate_max_attempts));
+    // An existing key still works under its own limit.
+    try std.testing.expect(allowAttempt(&map, "k0", now + 1, rate_max_attempts));
+    var it = map.keyIterator();
+    while (it.next()) |key| std.testing.allocator.free(key.*);
 }
 
 test "url encoding round-trips a message" {

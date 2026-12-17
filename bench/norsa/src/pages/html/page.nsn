@@ -1,9 +1,1 @@
-<norsa:script>
-    let items = ["Item 1", "Item 2", "Item 3", "Item 4", "Item 5", "Item 6", "Item 7", "Item 8", "Item 9", "Item 10"];
-</norsa:script>
-
-<ul>
-    {#each items as item}
-        <li>{item}</li>
-    {/each}
-</ul>
+<ul><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li></ul>

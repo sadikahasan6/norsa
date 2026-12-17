@@ -20,6 +20,7 @@ const auth = @import("auth.zig");
 const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
+const navigation = @import("navigation.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const migrate = @import("migrate.zig");
@@ -978,7 +979,7 @@ fn printBuildHelp() !void {
         "\x1b[32mBuild the production bundle into dist/.\x1b[0m\n" ++
             "Usage: ns build [flags]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
-            "  --no-minify   Keep the rendered HTML and CSS unminified\n" ++
+            "  --no-minify   Keep rendered HTML/CSS unminified and class/id names unchanged\n" ++
             "  --binary      Also write a standalone production server (no Zig needed)\n" ++
             "  --static      Write a static site to dist-static/ (no server needed)\n" ++
             "  --vercel      Write dist-vercel/: the bundle, a linux-musl server and\n" ++
@@ -2970,6 +2971,11 @@ fn reportPortInUse(port: u16, conflict: ?port_owner.Conflict) noreturn {
     std.process.exit(1);
 }
 
+fn ensureDevAuthSchema(io: std.Io, allocator: std.mem.Allocator, configured: bool) void {
+    if (!configured) return;
+    auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
+}
+
 fn dev(init: std.process.Init, cli_port: ?u16) !void {
     const io = init.io;
     const allocator = std.heap.page_allocator;
@@ -3004,7 +3010,9 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
         db_notice_settings = db_settings;
         if (db_settings.engine == .sqlite) db_notice_path = db_settings.database;
     }
-    auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
+    // Only a project that configured a database gets its auth tables
+    // ensured, so a site without a database never needs a running Postgres.
+    ensureDevAuthSchema(io, allocator, configured != null);
     if (migrate.applyAll(io, allocator)) |report| {
         _ = report;
     } else |err| std.debug.print("\x1b[31mmigrations: {}\x1b[0m\n", .{err});
@@ -3208,13 +3216,23 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
 
     // JSON API routes (`src/api/**`): answered before any page routing.
     if (api.isApiPath(pollPathname(request.head.target))) {
-        _ = try api.handle(io, allocator, request, db.default_max_request_bytes);
+        _ = try api.handle(io, allocator, request, db.default_max_request_bytes, false);
         return;
     }
 
-    // The shared runtime asset the pages reference by hashed name.
+    // The shared runtime assets the pages reference by hashed name.
     if (std.mem.eql(u8, pollPathname(request.head.target), runtimeAssetPath(io))) {
         try request.respond(runtimeAssetJsCached(io), .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = "text/javascript; charset=utf-8" },
+                .{ .name = "cache-control", .value = "no-store" },
+            },
+        });
+        return;
+    }
+
+    if (std.mem.eql(u8, pollPathname(request.head.target), navRuntimeAssetPath(io))) {
+        try request.respond(navRuntimeAssetJsCached(io), .{
             .extra_headers = &.{
                 .{ .name = "content-type", .value = "text/javascript; charset=utf-8" },
                 .{ .name = "cache-control", .value = "no-store" },
@@ -3336,10 +3354,10 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         // a signed-in session unless the project opted out; the statement
         // allowlist in db.zig remains the second layer.
         if (!try auth.queryAuthorized(io, allocator, request, query_allow_anonymous)) {
-            try db.respondSignInRequired(request);
+            try db.respondSignInRequired(allocator, request, false);
             return;
         }
-        try db.respondQueryRequest(io, allocator, request, db.default_max_request_bytes);
+        try db.respondQueryRequest(io, allocator, request, db.default_max_request_bytes, false);
         return;
     }
 
@@ -3693,6 +3711,8 @@ fn currentDepIdentity(io: std.Io, pathname: []const u8) ?DepIds {
 // dep_mutex (the same lock protocol as the dep map).
 var runtime_asset_path_cache: ?[]const u8 = null;
 var runtime_asset_js_cache: ?[]const u8 = null;
+var nav_runtime_asset_path_cache: ?[]const u8 = null;
+var nav_runtime_asset_js_cache: ?[]const u8 = null;
 
 fn runtimeAssetPath(io: std.Io) []const u8 {
     dep_mutex.lockUncancelable(io);
@@ -3710,6 +3730,25 @@ fn runtimeAssetJsCached(io: std.Io) []const u8 {
     if (runtime_asset_js_cache) |js| return js;
     const js = bindings.runtimeAssetJs(dep_allocator) catch return "";
     runtime_asset_js_cache = js;
+    return js;
+}
+
+fn navRuntimeAssetPath(io: std.Io) []const u8 {
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    if (nav_runtime_asset_path_cache) |p| return p;
+    const name = navigation.runtimeAssetName(dep_allocator) catch return "/_norsa.nav.js";
+    const full = std.fmt.allocPrint(dep_allocator, "/{s}", .{name}) catch return "/_norsa.nav.js";
+    nav_runtime_asset_path_cache = full;
+    return full;
+}
+
+fn navRuntimeAssetJsCached(io: std.Io) []const u8 {
+    dep_mutex.lockUncancelable(io);
+    defer dep_mutex.unlock(io);
+    if (nav_runtime_asset_js_cache) |js| return js;
+    const js = navigation.runtimeAssetJs(dep_allocator) catch return "";
+    nav_runtime_asset_js_cache = js;
     return js;
 }
 
@@ -5354,6 +5393,13 @@ test "version comparison orders releases" {
 
 test "dev command enables server" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "dev" }) == .dev);
+}
+
+test "ns dev startup skips auth schema when no database is configured" {
+    // With no database configured the dev server must not try to reach the
+    // default Postgres connection. Before the fix this call attempted a
+    // connection and failed when no Postgres was running.
+    ensureDevAuthSchema(std.testing.io, std.testing.allocator, false);
 }
 
 test "dev help is scoped to the dev command" {

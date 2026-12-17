@@ -5,15 +5,10 @@ async fn plaintext() -> &'static str {
     "Hello, World!"
 }
 
-async fn html() -> Html<String> {
-    let mut s = String::from(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>Benchmark</title></head><body><ul>",
-    );
-    for i in 1..=10 {
-        s.push_str(&format!("<li>Item {}</li>", i));
-    }
-    s.push_str("</ul></body></html>");
-    Html(s)
+async fn html() -> Html<&'static str> {
+    Html(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"><title>Benchmark</title></head><body><ul><li>Item 1</li><li>Item 2</li><li>Item 3</li><li>Item 4</li><li>Item 5</li><li>Item 6</li><li>Item 7</li><li>Item 8</li><li>Item 9</li><li>Item 10</li></ul></body></html>",
+    )
 }
 
 #[tokio::main]

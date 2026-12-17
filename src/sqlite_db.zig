@@ -684,3 +684,42 @@ test "creating enough tables to overflow the schema page still works" {
     try std.testing.expectEqual(@as(i64, 0), first.rows[0][0].integer);
 }
 
+test "reopening a database whose schema page 1 is an interior page keeps all tables" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-schema-interior-open-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    var first_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer first_arena.deinit();
+    const a = first_arena.allocator();
+
+    var i: usize = 0;
+    while (i < 40) : (i += 1) {
+        const sql = try std.fmt.allocPrint(a, "CREATE TABLE reopen_wide_{d} (id INTEGER PRIMARY KEY AUTOINCREMENT, alpha TEXT NOT NULL DEFAULT '', beta TEXT NOT NULL DEFAULT '', gamma INTEGER NOT NULL DEFAULT 0, delta TEXT NOT NULL DEFAULT '', epsilon TEXT NOT NULL DEFAULT '')", .{i});
+        _ = try query(a, sql, &.{});
+    }
+    close();
+
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, file, std.testing.allocator, .limited(1 << 20));
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expect(bytes.len > 100);
+    try std.testing.expectEqual(@as(u8, 0x05), bytes[100]);
+
+    // Reopen through the real connection path. Before the fix page 1 was
+    // skipped unless it was a leaf page (0x0d), so the schema opened empty
+    // and the next write overwrote the file.
+    try configure(file, std.testing.io);
+    var second_arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer second_arena.deinit();
+    const b = second_arena.allocator();
+    const count = try query(b, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'reopen_wide_%'", &.{});
+    try std.testing.expectEqual(@as(usize, 1), count.rows.len);
+    try std.testing.expectEqual(@as(i64, 40), count.rows[0][0].integer);
+    const written = try query(b, "INSERT INTO reopen_wide_0 (alpha) VALUES ($1) RETURNING alpha", &[_]std.json.Value{.{ .string = "still here" }});
+    try std.testing.expectEqual(@as(usize, 1), written.rows.len);
+    try std.testing.expectEqualStrings("still here", written.rows[0][0].text);
+}
+

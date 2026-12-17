@@ -22,6 +22,7 @@
 const std = @import("std");
 const request_body = @import("body.zig");
 const sqlite_db = @import("sqlite_db.zig");
+const security_headers = @import("security_headers.zig");
 
 /// One column of a result set.
 pub const PgCol = struct {
@@ -361,7 +362,7 @@ fn poolCheckout(io: std.Io) !*PooledConn {
                     pool_mutex.lockUncancelable(io);
                     pool_total -= 1;
                     pool_cond.signal(io);
-                    pool_mutex.unlock(io);
+                    // Leave the mutex locked: the function's defer unlocks it.
                     return err;
                 };
                 pool_mutex.lockUncancelable(io);
@@ -1335,28 +1336,22 @@ fn isCrossSite(request: *const std.http.Server.Request) bool {
     return false;
 }
 
-fn respondError(request: *std.http.Server.Request, status: std.http.Status, text: []const u8) !void {
-    try request.respond(text, .{
-        .status = status,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-        },
-    });
+fn respondError(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool, status: std.http.Status, text: []const u8) !void {
+    try security_headers.respond(allocator, request, status, text, &.{
+        .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+        .{ .name = "cache-control", .value = "no-store" },
+    }, secure);
 }
 
 /// The 401 for `POST /_norsa/query` when the request has no session and the
 /// project has not opted into anonymous access. Both servers answer it here so
 /// the response is identical.
-pub fn respondSignInRequired(request: *std.http.Server.Request) !void {
-    try request.respond("{\"error\":\"sign in required\"}\n", .{
-        .status = .unauthorized,
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
-    });
+pub fn respondSignInRequired(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool) !void {
+    try security_headers.respond(allocator, request, .unauthorized, "{\"error\":\"sign in required\"}\n", &.{
+        .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "x-content-type-options", .value = "nosniff" },
+    }, secure);
 }
 
 /// Serializes one result as `{"rows":[...]}` with typed cells: booleans and
@@ -1479,20 +1474,18 @@ fn txTake(io: std.Io, id: []const u8) ?*Session {
     return kv.value.session;
 }
 
-fn respondDatabaseError(request: *std.http.Server.Request, allocator: std.mem.Allocator, err: anyerror) !void {
+fn respondDatabaseError(request: *std.http.Server.Request, allocator: std.mem.Allocator, err: anyerror, secure: bool) !void {
     const message = try std.fmt.allocPrint(allocator, "database error: {s}\n", .{@errorName(err)});
     defer allocator.free(message);
-    try respondError(request, .internal_server_error, message);
+    try respondError(allocator, request, secure, .internal_server_error, message);
 }
 
-fn respondJsonOk(request: *std.http.Server.Request, text: []const u8) !void {
-    try request.respond(text, .{
-        .extra_headers = &.{
-            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
-            .{ .name = "cache-control", .value = "no-store" },
-            .{ .name = "x-content-type-options", .value = "nosniff" },
-        },
-    });
+fn respondJsonOk(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool, text: []const u8) !void {
+    try security_headers.respond(allocator, request, .ok, text, &.{
+        .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+        .{ .name = "cache-control", .value = "no-store" },
+        .{ .name = "x-content-type-options", .value = "nosniff" },
+    }, secure);
 }
 
 /// Answers `POST /_norsa/query`: one round trip to Postgres, typed rows back as
@@ -1511,17 +1504,18 @@ pub fn respondQueryRequest(
     allocator: std.mem.Allocator,
     request: *std.http.Server.Request,
     max_body: usize,
+    secure: bool,
 ) !void {
-    if (isCrossSite(request)) return respondError(request, .forbidden, "cross-site query rejected\n");
+    if (isCrossSite(request)) return respondError(allocator, request, secure, .forbidden, "cross-site query rejected\n");
 
     const body = request_body.readAlloc(allocator, request, max_body) catch |err| switch (err) {
-        error.BodyTooLarge => return respondError(request, .payload_too_large, "query body too large\n"),
+        error.BodyTooLarge => return respondError(allocator, request, secure, .payload_too_large, "query body too large\n"),
         else => return err,
     };
     defer allocator.free(body);
 
     const parsed = std.json.parseFromSlice(QueryRequest, allocator, body, .{ .ignore_unknown_fields = true }) catch {
-        return respondError(request, .bad_request, "invalid query body\n");
+        return respondError(allocator, request, secure, .bad_request, "invalid query body\n");
     };
     defer parsed.deinit();
 
@@ -1532,26 +1526,26 @@ pub fn respondQueryRequest(
     txSweep(io);
     if (parsed.value.tx) |op| {
         if (std.mem.eql(u8, op, "begin")) {
-            const session = checkoutSession(io) catch |err| return respondDatabaseError(request, allocator, err);
+            const session = checkoutSession(io) catch |err| return respondDatabaseError(request, allocator, err, secure);
             var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena_state.deinit();
             session.begin(arena_state.allocator()) catch |err| {
                 session.end();
                 destroySession(session);
-                return respondDatabaseError(request, allocator, err);
+                return respondDatabaseError(request, allocator, err, secure);
             };
             const id = txRegister(io, session) catch |err| {
                 session.end();
                 destroySession(session);
-                return respondDatabaseError(request, allocator, err);
+                return respondDatabaseError(request, allocator, err, secure);
             };
             const text = try std.fmt.allocPrint(allocator, "{{\"rows\":[],\"tx\":\"{s}\"}}", .{id});
             defer allocator.free(text);
-            return respondJsonOk(request, text);
+            return respondJsonOk(allocator, request, secure, text);
         }
         if (std.mem.eql(u8, op, "commit") or std.mem.eql(u8, op, "rollback")) {
-            const id = parsed.value.tx_id orelse return respondError(request, .bad_request, "tx_id required\n");
-            const session = txTake(io, id) orelse return respondError(request, .bad_request, "unknown transaction\n");
+            const id = parsed.value.tx_id orelse return respondError(allocator, request, secure, .bad_request, "tx_id required\n");
+            const session = txTake(io, id) orelse return respondError(allocator, request, secure, .bad_request, "unknown transaction\n");
             defer {
                 session.end();
                 destroySession(session);
@@ -1559,30 +1553,30 @@ pub fn respondQueryRequest(
             var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
             defer arena_state.deinit();
             if (std.mem.eql(u8, op, "commit")) {
-                session.commit(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err);
+                session.commit(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err, secure);
             } else {
-                session.rollback(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err);
+                session.rollback(arena_state.allocator()) catch |err| return respondDatabaseError(request, allocator, err, secure);
             }
-            return respondJsonOk(request, "{\"rows\":[]}");
+            return respondJsonOk(allocator, request, secure, "{\"rows\":[]}");
         }
-        return respondError(request, .bad_request, "invalid tx operation\n");
+        return respondError(allocator, request, secure, .bad_request, "invalid tx operation\n");
     }
 
     const sql = std.mem.trim(u8, parsed.value.sql, " \t\r\n");
     if (!isRunnableStatement(sql)) {
-        return respondError(request, .bad_request, "query must be a single statement\n");
+        return respondError(allocator, request, secure, .bad_request, "query must be a single statement\n");
     }
     if (!statementAllowed(io, allocator, sql)) {
-        return respondError(request, .forbidden, "query is not part of this project\n");
+        return respondError(allocator, request, secure, .forbidden, "query is not part of this project\n");
     }
 
     const params = if (parsed.value.params) |values| values else &[_]std.json.Value{};
     var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
     const result = if (parsed.value.tx_id) |id| blk: {
-        const session = txPeek(io, id) orelse return respondError(request, .bad_request, "unknown transaction\n");
-        break :blk session.query(arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err);
-    } else pgQuery(io, arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err);
+        const session = txPeek(io, id) orelse return respondError(allocator, request, secure, .bad_request, "unknown transaction\n");
+        break :blk session.query(arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err, secure);
+    } else pgQuery(io, arena_state.allocator(), parsed.value.sql, params) catch |err| return respondDatabaseError(request, allocator, err, secure);
 
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(allocator);
@@ -1596,7 +1590,7 @@ pub fn respondQueryRequest(
         try out.append(allocator, '}');
     }
 
-    try respondJsonOk(request, out.items);
+    try respondJsonOk(allocator, request, secure, out.items);
 }
 
 /// Runs one SQLite statement and reports it in the same shape the Postgres

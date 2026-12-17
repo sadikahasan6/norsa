@@ -68,17 +68,20 @@ pub const runtime_js =
     \\// everything else is replaced. Scripts are never appended here: the
     \\// incoming ones are executed by runScripts below instead.
     \\const mergeHead = (fresh) => {
+    \\const isNorsaCss = (el) => el.tagName === 'LINK' && String(el.getAttribute('rel') || '').toLowerCase() === 'stylesheet' && String(el.getAttribute('href') || '').indexOf('/_norsa.css') >= 0;
     \\const incoming = Array.from(fresh.head.children);
     \\const incomingHtml = new Set(incoming.map((el) => el.outerHTML));
     \\for (const el of Array.from(document.head.children)) {
     \\if (el.hasAttribute('data-norsa-runtime')) continue;
     \\if (el.tagName === 'SCRIPT') continue;
+    \\if (isNorsaCss(el)) continue;
     \\if (incomingHtml.has(el.outerHTML)) continue;
     \\el.remove();
     \\}
     \\const presentHtml = new Set(Array.from(document.head.children).map((el) => el.outerHTML));
     \\for (const el of incoming) {
     \\if (el.tagName === 'SCRIPT' || el.hasAttribute('data-norsa-runtime')) continue;
+    \\if (isNorsaCss(el) && Array.from(document.head.children).some(isNorsaCss)) continue;
     \\if (presentHtml.has(el.outerHTML)) continue;
     \\document.head.appendChild(document.importNode(el, true));
     \\presentHtml.add(el.outerHTML);
@@ -119,18 +122,29 @@ pub const runtime_js =
     \\}
     \\const code = el.textContent;
     \\if (!code) continue;
-    \\try { (0, eval)(code); } catch (err) {
-    \\// The engine reports no position inside evaluated text, only the eval
-    \\// call site. In development the parse is repeated in a worker, whose
-    \\// error carries the line and column the overlay maps back to a file;
-    \\// nothing is reloaded — a reload would only parse the same text again
-    \\// and lose scroll and open state on every save.
-    \\if (err instanceof SyntaxError && typeof window.__norsaShowParseError === 'function') {
+    \\const devParseError = typeof window !== 'undefined' && typeof window.__norsaShowParseError === 'function';
+    \\const isModule = type === 'module';
+    \\// Dev keeps error reporting: eval runs in global scope and throws a
+    \\// synchronous SyntaxError the overlay can locate. Production has no
+    \\// overlay and its CSP forbids eval, so a script element is injected
+    \\// instead (no eval, no unsafe-eval needed).
+    \\if (devParseError && !isModule) {
+    \\try { window.eval(code); } catch (err) {
+    \\if (err instanceof SyntaxError) {
     \\window.__norsaShowParseError(err, code);
     \\} else {
     \\logError(err);
     \\}
     \\}
+    \\continue;
+    \\}
+    \\const injected = document.createElement('script');
+    \\if (type) injected.type = type;
+    \\injected.textContent = code;
+    \\try { document.body.appendChild(injected); } catch (err) {
+    \\logError(err);
+    \\}
+    \\injected.remove();
     \\}
     \\};
     \\
@@ -272,8 +286,29 @@ pub const runtime_js =
     \\})();
 ;
 
-/// The runtime wrapped in the script element the document carries.
-pub const script_tag = "<script " ++ runtime_attribute ++ "=\"nav\">" ++ runtime_js ++ "</script>";
+/// Content-hashed name of the external navigation runtime asset. Kept in sync
+/// with `runtime_js`: any change to the runtime changes the hash, so a stale
+/// cached copy can never outlive the code that produced it.
+pub const asset_hash = blk: {
+    @setEvalBranchQuota(1000000);
+    break :blk std.hash.Wyhash.hash(0, runtime_js);
+};
+pub const asset_name = "_norsa.nav." ++ std.fmt.comptimePrint("{x}", .{asset_hash}) ++ ".js";
+
+/// The runtime as a standalone, cacheable JavaScript file. The source already
+/// is a self-executing IIFE, so it needs no wrapping before being served.
+pub fn runtimeAssetName(allocator: std.mem.Allocator) ![]u8 {
+    return allocator.dupe(u8, asset_name);
+}
+
+pub fn runtimeAssetJs(allocator: std.mem.Allocator) ![]u8 {
+    return allocator.dupe(u8, runtime_js);
+}
+
+/// The runtime referenced from `<head>` as an external, cacheable script. The
+/// `data-norsa-runtime="nav"` attribute keeps head diffing from re-executing
+/// it during a client-side navigation.
+pub const script_tag = "<script src=\"/" ++ asset_name ++ "\" " ++ runtime_attribute ++ "=\"nav\"></script>";
 
 /// Places `script_tag` in `document`: before `</head>` when the document has
 /// one (the normal case, so the runtime survives every body swap), before
@@ -296,10 +331,10 @@ test "navigation runtime is injected once before the head close tag" {
     const document = try injectIntoDocumentAlloc(allocator, "<html><head><title>Hi</title></head><body></body></html>");
     defer allocator.free(document);
 
-    const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"nav\">") orelse return error.TestUnexpectedResult;
+    const injected = std.mem.indexOf(u8, document, "data-norsa-runtime=\"nav\"") orelse return error.TestUnexpectedResult;
     const head_close = std.mem.indexOf(u8, document, "</head>") orelse return error.TestUnexpectedResult;
     try std.testing.expect(injected < head_close);
-    try std.testing.expect(std.mem.indexOf(u8, document, "window.__norsaNav") != null);
+    try std.testing.expect(std.mem.indexOf(u8, document, asset_name) != null);
     // the outgoing page scope is torn down before the body swap
     try std.testing.expect(std.mem.indexOf(u8, runtime_js, "__norsaDestroy('page')") != null);
 
@@ -313,7 +348,7 @@ test "navigation runtime falls back to the body when the head is missing" {
     const allocator = std.testing.allocator;
     const document = try injectIntoDocumentAlloc(allocator, "<html><body><p>Hi</p></body></html>");
     defer allocator.free(document);
-    const injected = std.mem.indexOf(u8, document, "<script data-norsa-runtime=\"nav\">") orelse return error.TestUnexpectedResult;
+    const injected = std.mem.indexOf(u8, document, "data-norsa-runtime=\"nav\"") orelse return error.TestUnexpectedResult;
     const body_close = std.mem.indexOf(u8, document, "</body>") orelse return error.TestUnexpectedResult;
     try std.testing.expect(injected < body_close);
 }
