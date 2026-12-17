@@ -4,17 +4,51 @@
 </norsa:head>
 
 <norsa:script>
-	let demoValue = (typeof location !== "undefined" && new URLSearchParams(location.search).get("v")) || "https://norsa.dev";
+	let demoValue = "https://norsa.dev";
+	let demoFormat = "2dqr";
+	let demoColor = "#0f172a";
+	let demoBg = "#ffffff";
+	let demoSize = "160";
+	let demoLogo = "";
 
-	fn onDemoInput(event) {
-		demoValue = event.target.value;
+	const BADGE_LOGO = "data:image/svg+xml;charset=utf-8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100"><rect width="100" height="100" rx="22" fill="#059669"/><path d="M50 20l24 9.5v19c0 17-10 29-24 34-14-5-24-17-24-34v-19L50 20z" fill="#ffffff" fill-opacity="0.96"/><path d="M40 51l7 7 15-15" stroke="#059669" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>');
+
+	// The Barcode instance exposes its redraw as __barcodeDraw on its
+	// container, so the demo updates in place with no reload.
+	fn demoDraw() {
+		const slot = document.querySelector("#demo-barcode [data-norsa-barcode]");
+		if (slot && slot.__barcodeDraw) {
+			slot.__barcodeDraw({ value: demoValue, format: demoFormat, color: demoColor, bg: demoBg, size: demoSize, logo: demoLogo });
+		}
 	}
 
-	fn generateDemo() {
-		// A typed value re-renders the page from ?v= so the Barcode
-		// mounts with it.
-		if (typeof location !== "undefined") location.search = "?v=" + encodeURIComponent(demoValue);
+	fn onValueInput(event) { demoValue = event.target.value; }
+	fn onColorInput(event) { demoColor = event.target.value; }
+	fn onBgInput(event) { demoBg = event.target.value; }
+	fn onSizeInput(event) { demoSize = event.target.value; }
+	fn onFormatChange(event) { demoFormat = event.target.value; demoDraw(); }
+
+	fn onLogoFile(event) {
+		const file = event.target.files && event.target.files[0];
+		if (!file) return;
+		const reader = new FileReader();
+		reader.onload = (loaded) => { demoLogo = String(loaded.target.result); demoDraw(); };
+		reader.readAsDataURL(file);
 	}
+
+	fn openLogoPicker() {
+		const picker = document.getElementById("demo-logo-file");
+		if (picker) picker.click();
+	}
+
+	onMount(() => {
+		const picker = document.getElementById("demo-logo-file");
+		if (picker) picker.addEventListener("change", onLogoFile);
+	});
+
+	fn presetFavicon() { demoLogo = "/favicon.svg"; demoDraw(); }
+	fn presetBadge() { demoLogo = BADGE_LOGO; demoDraw(); }
+	fn clearDemoLogo() { demoLogo = ""; demoDraw(); }
 </norsa:script>
 
 <DocsPageHeader title="Barcode" description="Renders a QR (2D) or Code 128 (linear) barcode as SVG." />
@@ -59,21 +93,68 @@
 
 <h3 class="mt-8 text-lg font-semibold">Try it</h3>
 <div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4">
-	<div class="flex flex-wrap items-center gap-3">
-		<input value={demoValue} oninput={onDemoInput} placeholder="Type a value…" aria-label="Barcode value"
-			class="h-10 min-w-64 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-50" />
-		<button type="button" onclick={generateDemo}
-			class="h-10 rounded-lg bg-emerald-700 px-4 text-sm font-medium text-white hover:bg-emerald-800">Generate</button>
-	</div>
-	<div class="mt-6 flex justify-center">
-		<Barcode value={demoValue} format="2dqr" size="140" />
+	<div class="grid gap-8 md:grid-cols-2">
+		<div class="space-y-4">
+			<div>
+				<label for="demo-value" class="text-xs font-medium text-slate-700 dark:text-slate-300">Value</label>
+				<div class="mt-1.5" oninput={onValueInput}>
+					<Input id="demo-value" value={demoValue} placeholder="https://example.com" />
+				</div>
+			</div>
+			<div>
+				<label for="demo-format" class="text-xs font-medium text-slate-700 dark:text-slate-300">Format</label>
+				<div class="mt-1.5" onchange={onFormatChange}>
+					<NativeSelect id="demo-format">
+						<option value="2dqr">QR (2D)</option>
+						<option value="linear-128">Code 128</option>
+						<option value="ean-13">EAN-13</option>
+					</NativeSelect>
+				</div>
+			</div>
+			<div class="grid grid-cols-3 gap-3">
+				<div>
+					<label for="demo-color" class="text-xs font-medium text-slate-700 dark:text-slate-300">Color</label>
+					<div class="mt-1.5" oninput={onColorInput}>
+						<Input id="demo-color" type="color" value={demoColor} />
+					</div>
+				</div>
+				<div>
+					<label for="demo-bg" class="text-xs font-medium text-slate-700 dark:text-slate-300">Background</label>
+					<div class="mt-1.5" oninput={onBgInput}>
+						<Input id="demo-bg" type="color" value={demoBg} />
+					</div>
+				</div>
+				<div>
+					<label for="demo-size" class="text-xs font-medium text-slate-700 dark:text-slate-300">Size</label>
+					<div class="mt-1.5" oninput={onSizeInput}>
+						<Input id="demo-size" type="number" value={demoSize} />
+					</div>
+				</div>
+			</div>
+			<div class="flex flex-wrap items-center gap-2">
+				<Button variant="outline" onclick={openLogoPicker}>Upload logo</Button>
+				<Button variant="outline" onclick={presetFavicon}>Norsa mark</Button>
+				<Button variant="outline" onclick={presetBadge}>Emerald badge</Button>
+				<Button variant="ghost" onclick={clearDemoLogo}>Clear</Button>
+				<input id="demo-logo-file" type="file" accept="image/*" class="sr-only" />
+			</div>
+			<Button onclick={demoDraw}>Generate</Button>
+		</div>
+		<div class="flex min-h-48 items-center justify-center overflow-x-auto rounded-lg bg-slate-50 p-6 dark:bg-slate-950">
+			<div id="demo-barcode">
+				<Barcode value={demoValue} format={demoFormat} color="#0f172a" bg="#ffffff" size="160" />
+			</div>
+		</div>
 	</div>
 </div>
-<DocsCodeBlock lang="norsa" code="&lt;input value={demoValue} oninput={onDemoInput} /&gt;
-&lt;button onclick={generateDemo}&gt;Generate&lt;/button&gt;
-&lt;Barcode value={demoValue} format=&quot;2dqr&quot; size=&quot;140&quot; /&gt;" />
+<DocsCodeBlock lang="norsa" code="&lt;Input value={demoValue} oninput={onValueInput} /&gt;
+&lt;Button onclick={demoDraw}&gt;Generate&lt;/Button&gt;
+&lt;input type=&quot;file&quot; onchange={onLogoFile} /&gt;
+&lt;div id=&quot;demo-barcode&quot;&gt;
+  &lt;Barcode value={demoValue} format={demoFormat} color={demoColor} bg={demoBg} size={demoSize} logo={demoLogo} /&gt;
+&lt;/div&gt;" />
 
-        <DocsHeading id="api" title="API Reference" />
+<DocsHeading id="api" title="API Reference" />
 <DocsApiTable>
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"https://norsa.dev"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The text encoded in the barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">format</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr" | "linear-128" | "ean-13"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The symbology: a QR code, Code 128 bars, or EAN-13 retail bars.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">size</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"160"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels of the rendered SVG.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">width</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels; falls back to size.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">height</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Height in pixels (bar height for linear codes); defaults to the width.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">color</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"currentColor"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Bar and module color; inherits the text color by default.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">bg</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Background color; transparent when empty. Set an explicit light bg and dark color for codes that must scan.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">logo</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Image URL drawn in the center of a 2D QR code.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">label</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A caption below the code; "show" prints the value under a linear barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on the wrapper.</td></tr>
 </DocsApiTable>
