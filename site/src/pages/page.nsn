@@ -239,8 +239,8 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
         </div>
 
         <div class="mt-10 grid grid-cols-3 gap-8 text-center">
-            <StatItem value="18,599" label="plaintext req/s (median)" />
-            <StatItem value="16,308" label="rendered HTML req/s (median)" />
+            <StatItem value="11,173" label="plaintext req/s (median)" />
+            <StatItem value="11,358" label="rendered HTML req/s (median)" />
             <StatItem value="5 ms" label="p99 latency" />
         </div>
 

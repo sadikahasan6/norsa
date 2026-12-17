@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Production builds mangle CSS class and id names to short `n<number>` codes
+  and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
+  written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time
+  use the same mapping. `ns build --no-minify` keeps original names.
 - Components inside `{#each}` now instantiate per loop item: props and
   slot children may read loop variables, and each clone gets its own
   component instance (the bindings compiler emits the instantiation

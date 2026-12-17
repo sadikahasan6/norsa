@@ -14,6 +14,17 @@ ns serve --port 8080
 
 `dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
 
+## Class and id mangling
+
+Production builds shorten CSS class and id names to compact codes (`n0`, `n1`, …) and rewrite the same names across HTML, CSS, and JavaScript. The result is a smaller bundle with the same behavior.
+
+```
+ns build            # minify + mangle (default)
+ns build --no-minify # keep original names/readable output
+```
+
+The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: only names present in the mapping are changed, and JavaScript is rewritten by context (class/id access, selectors, attributes, markup strings) rather than by blind string replacement. Dynamic routes rendered at request time use the same mapping.
+
 ## Emit a standalone binary
 
 ```
