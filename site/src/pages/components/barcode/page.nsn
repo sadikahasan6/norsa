@@ -183,16 +183,13 @@
 			<div>
 				<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Logo</span>
 				<div class="mt-1.5 flex flex-wrap items-center gap-2">
-					<div class="rounded-lg p-0.5 {demoLogo === '' ? 'ring-2 ring-emerald-600' : ''}">
-						<Button variant="outline" onclick={clearDemoLogo} className="h-14 w-14 p-1 text-xs">None</Button>
-					</div>
 					<div class="rounded-lg p-0.5 {demoLogo === '/favicon.svg' ? 'ring-2 ring-emerald-600' : ''}">
 						<Button variant="outline" onclick={presetFavicon} className="h-14 w-14 p-2"><img src="/favicon.svg" alt="Norsa mark" class="h-full w-full object-contain" /></Button>
 					</div>
 					<div class="rounded-lg p-0.5 {demoLogo === BADGE_LOGO ? 'ring-2 ring-emerald-600' : ''}">
 						<Button variant="outline" onclick={presetBadge} className="h-14 w-14 p-2"><img src={BADGE_LOGO} alt="Emerald badge" class="h-full w-full object-contain" /></Button>
 					</div>
-					<Button variant="outline" onclick={openLogoPicker} className="h-14">+ Upload</Button>
+					<Button variant="outline" onclick={openLogoPicker} className="h-14">Upload</Button>
 					<input id="demo-logo-file" type="file" accept="image/*" class="sr-only" />
 				</div>
 			</div>
@@ -208,11 +205,32 @@
 		</div>
 	</div>
 </div>
-<DocsCodeBlock lang="norsa" code="&lt;Input value={demoValue} oninput={onValueInput} /&gt;
-&lt;Button onclick={demoDraw}&gt;Generate&lt;/Button&gt;
-&lt;input type=&quot;file&quot; onchange={onLogoFile} /&gt;
+<DocsCodeBlock lang="norsa" code="&lt;norsa:script&gt;
+  let demoValue = &quot;https://norsa.dev&quot;;
+  let demoLogo = &quot;&quot;;
+
+  fn onValueInput(event) &#123; demoValue = event.target.value; &#125;
+
+  fn onLogoFile(event) &#123;
+    const reader = new FileReader();
+    reader.onload = (loaded) =&gt; &#123; demoLogo = loaded.target.result; demoDraw(); &#125;;
+    reader.readAsDataURL(event.target.files[0]);
+  &#125;
+
+  fn demoDraw() &#123;
+    const slot = document.querySelector(&quot;#demo-barcode [data-norsa-barcode]&quot;);
+    if (slot &amp;&amp; slot.__barcodeDraw) &#123;
+      slot.__barcodeDraw(&#123; value: demoValue, logo: demoLogo, format: &quot;2dqr&quot;, size: &quot;160&quot; &#125;);
+    &#125;
+  &#125;
+&lt;/norsa:script&gt;
+
+&lt;Input value=&#123;demoValue&#125; oninput=&#123;onValueInput&#125; /&gt;
+&lt;Button onclick=&#123;demoDraw&#125;&gt;Generate&lt;/Button&gt;
+&lt;input id=&quot;demo-logo-file&quot; type=&quot;file&quot; onchange=&#123;onLogoFile&#125; /&gt;
+
 &lt;div id=&quot;demo-barcode&quot;&gt;
-  &lt;Barcode value={demoValue} format={demoFormat} color={demoColor} bg={demoBg} size={demoSize} logo={demoLogo} /&gt;
+  &lt;Barcode value=&#123;demoValue&#125; format=&quot;2dqr&quot; size=&quot;160&quot; logo=&#123;demoLogo&#125; /&gt;
 &lt;/div&gt;" />
 
 <DocsHeading id="api" title="API Reference" />
