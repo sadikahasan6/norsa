@@ -108,7 +108,7 @@
 			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || Math.round(totalH * (w / totalW))) + '" viewBox="0 0 ' + totalW + ' ' + totalH + '" role="img" aria-label="EAN-13: ' + full + '" shape-rendering="crispEdges">' + back + rects + labels + '</svg>';
 		};
 
-		const qrSvg = (text) => {
+		const qrSvg = (text, level) => {
 			// Tiny QR (byte mode, ECC L, versions 1-6) – compact implementation
 			const GF_EXP = new Array(512).fill(0); const GF_LOG = new Array(256).fill(0);
 			let gx = 1; for (let i = 0; i < 255; i++) { GF_EXP[i] = gx; GF_LOG[gx] = i; gx <<= 1; if (gx & 256) gx ^= 285; }
@@ -118,20 +118,36 @@
 			const gp = (n) => { let g = [1]; for (let i = 0; i < n; i++) g = pm(g, [1, GF_EXP[i]]); return g; }
 			const rs = (data, ecLen) => { const gen = gp(ecLen); const msg = data.slice().concat(new Array(ecLen).fill(0)); for (let i = 0; i < data.length; i++) { const coef = msg[i]; if (coef !== 0) { for (let j = 0; j < gen.length; j++) msg[i + j] ^= gm(gen[j], coef); } } return msg.slice(data.length); }
 
-			const bytes = []; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 128) bytes.push(c); else return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="' + (bgc || "#fff") + '" stroke="#e2e8f0"/><text x="50" y="54" text-anchor="middle" font-size="7" fill="' + fg + '" font-family="sans-serif">ASCII only</text></svg>'; }
-			const caps = [0,17,32,53,78,106,134]; const ecPer = [0,7,10,15,20,26,18]; const nBlocks = [0,1,1,1,1,1,2]; const dcw = [0,19,34,55,80,108,68];
-			let ver = 0; for (let v = 1; v <= 6; v++) { if (bytes.length <= caps[v]) { ver = v; break; } }
-			if (ver === 0) return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="' + (bgc || "#fff") + '" stroke="#e2e8f0"/><text x="50" y="46" text-anchor="middle" font-size="8" fill="' + fg + '" font-family="sans-serif">QR</text><text x="50" y="60" text-anchor="middle" font-size="5" fill="' + fg + '" font-family="sans-serif">data too long</text></svg>';
+			const bytes = []; for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 128) bytes.push(c); else return null; }
+			// ECC tables (1 = L, 2 = H) for versions 1-6: byte-mode capacity,
+			// EC codewords per block, block count, and total data codewords.
+			const tables = {
+				1: { caps: [0,17,32,53,78,106,134], ecPer: [0,7,10,15,20,26,18], blocks: [0,1,1,1,1,1,2], data: [0,19,34,55,80,108,136] },
+				2: { caps: [0,9,16,26,36,46,60], ecPer: [0,17,28,22,16,22,28], blocks: [0,1,1,2,4,4,4], data: [0,9,16,26,36,46,60] },
+			};
+			const tbl = tables[level] || tables[1];
+			let ver = 0; for (let v = 1; v <= 6; v++) { if (bytes.length <= tbl.caps[v]) { ver = v; break; } }
+			if (ver === 0) return null;
 			const n = 17 + ver * 4;
 			const bits = []; const pb = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); }
 			pb(4, 4); pb(bytes.length, ver < 10 ? 8 : 16); for (let i = 0; i < bytes.length; i++) pb(bytes[i], 8);
-			const totalData = (ver === 6 ? 2 * 68 : dcw[ver] * nBlocks[ver]) * 8;
+			const totalData = tbl.data[ver] * 8;
 			const term = Math.min(4, totalData - bits.length); pb(0, term); while (bits.length % 8 !== 0) bits.push(0);
 			const pad = [0xec, 0x11]; let pi = 0; while (bits.length < totalData) { pb(pad[pi % 2], 8); pi++; }
 			const data = []; for (let i = 0; i < bits.length; i += 8) { let v = 0; for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j]; data.push(v); }
+			const nB = tbl.blocks[ver];
+			const ecLen = tbl.ecPer[ver];
+			const totalD = tbl.data[ver];
+			const shortLen = Math.floor(totalD / nB);
+			const longCount = totalD % nB;
 			let blocks = [];
-			if (ver <= 5) blocks.push({ d: data, e: rs(data, ecPer[ver]) });
-			else { const d1 = data.slice(0,68), d2 = data.slice(68,136); blocks.push({ d: d1, e: rs(d1,18) }); blocks.push({ d: d2, e: rs(d2,18) }); }
+			let offset = 0;
+			for (let bi = 0; bi < nB; bi++) {
+				const len = shortLen + (bi >= nB - longCount ? 1 : 0);
+				const d = data.slice(offset, offset + len);
+				offset += len;
+				blocks.push({ d: d, e: rs(d, ecLen) });
+			}
 			const result = []; const maxD = Math.max.apply(null, blocks.map(function(b){return b.d.length;}));
 			for (let i = 0; i < maxD; i++) for (let bi = 0; bi < blocks.length; bi++) if (i < blocks[bi].d.length) result.push(blocks[bi].d[i]);
 			const maxE = Math.max.apply(null, blocks.map(function(b){return b.e.length;}));
@@ -156,7 +172,7 @@
 			const mask = (r,c) => { return (r+c)%2===0; };
 			for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(!resv[r][c]) grid[r][c] ^= mask(r,c)?1:0;
 			const fmtBits = (ecl, maskId) => { const d=((ecl&3)<<3)|(maskId&7); let bits2=d<<10; const gen=0x537; let b=bits2; for(let i=14;i>=10;i--){ if((b>>i)&1) b ^= gen << (i-10); } return ((d<<10)|b) ^ 0x5412; }
-			const fb = fmtBits(1,0); const fmt=[]; for(let i=0;i<15;i++) fmt.push((fb>>i)&1);
+			const fb = fmtBits(level === 2 ? 2 : 1, 0); const fmt=[]; for(let i=0;i<15;i++) fmt.push((fb>>i)&1);
 			const posA=[[0,8],[1,8],[2,8],[3,8],[4,8],[5,8],[7,8],[8,8],[8,7],[8,5],[8,4],[8,3],[8,2],[8,1],[8,0]];
 			const posB=[[8,n-1],[8,n-2],[8,n-3],[8,n-4],[8,n-5],[8,n-6],[8,n-7],[8,n-8],[n-7,8],[n-6,8],[n-5,8],[n-4,8],[n-3,8],[n-2,8],[n-1,8]];
 			for(let i=0;i<15;i++){ grid[posA[i][0]][posA[i][1]]=fmt[i]; resv[posA[i][0]][posA[i][1]]=true; grid[posB[i][0]][posB[i][1]]=fmt[i]; resv[posB[i][0]][posB[i][1]]=true; }
@@ -168,16 +184,19 @@
 				const ls = Math.max(4, Math.round(full * 0.2));
 				const lx = (full - ls) / 2;
 				const lp = Math.max(1, Math.round(ls * 0.1));
-				logoMarkup = '<rect x="' + (lx - lp) + '" y="' + (lx - lp) + '" width="' + (ls + lp * 2) + '" height="' + (ls + lp * 2) + '" rx="' + lp + '" fill="' + (bgc || "#ffffff") + '"/>' +
+				logoMarkup = '<rect x="' + (lx - lp) + '" y="' + (lx - lp) + '" width="' + (ls + lp * 2) + '" height="' + (ls + lp * 2) + '" rx="' + lp + '" fill="#ffffff"/>' +
 					'<image href="' + esc(String(logo)) + '" x="' + lx + '" y="' + lx + '" width="' + ls + '" height="' + ls + '" preserveAspectRatio="xMidYMid meet"/>';
 			}
 			const qrBack = bgc ? '<rect width="' + full + '" height="' + full + '" fill="' + bgc + '"/>' : "";
 			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 ' + full + ' ' + full + '" role="img" aria-label="QR code: ' + esc(text) + '" shape-rendering="crispEdges">' + qrBack + '<g fill="' + fg + '">' + cells + '</g>' + logoMarkup + '</svg>';
 		}
 
+		const qrFallback = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || w) + '" viewBox="0 0 100 100"><rect width="100" height="100" fill="' + (bgc || "transparent") + '" stroke="#e2e8f0"/><text x="50" y="50" text-anchor="middle" font-size="6" fill="' + fg + '" font-family="sans-serif">data too long</text></svg>';
 		if (f === "linear-128" || f === "code128" || f === "linear") el.innerHTML = code128B(t);
 		else if (f === "ean-13" || f === "ean13" || f === "ean") el.innerHTML = ean13(t);
-		else el.innerHTML = qrSvg(t);
+		// A center logo hides modules, so encode with high error correction
+		// (H) when one is set and fall back to L for long payloads.
+		else el.innerHTML = qrSvg(t, logo ? 2 : 1) || qrSvg(t, 1) || qrFallback;
 	});
 </norsa:script>
 
