@@ -31,7 +31,7 @@ ns build --no-minify # keep original names/readable output</code></pre>
 ./norsa-server --port 8080
 HOST=0.0.0.0 PORT=8080 ./norsa-server</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-    The bytes are compiled into <code class="font-mono">ns</code> when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 442 KiB.
+    The bytes are compiled into <code class="font-mono">ns</code> when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 5.0 MiB (5,205,728 B) in the current build.
 </p>
 <div class="mt-5 grid gap-4 sm:grid-cols-2">
     <div class="rounded-xl border border-slate-200 p-5 text-sm dark:border-slate-800">
