@@ -14,7 +14,15 @@
 	let uid = "bc-" + Math.random().toString(36).slice(2, 10);
 
 	onMount(() => {
-		const el = document.getElementById(uid);
+		// A dynamically created instance can mount before its id binding
+		// is patched, so look for the container again a few times.
+		let tries = 0;
+		const find = () => {
+			const found = document.getElementById(uid);
+			if (!found && ++tries < 40) { setTimeout(find, 25); return null; }
+			return found;
+		};
+		const el = find();
 		if (!el) return;
 		const t = String(value || "");
 		const f = String(format || "2dqr");
