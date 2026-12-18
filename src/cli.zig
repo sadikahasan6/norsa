@@ -1367,7 +1367,7 @@ fn runJobsSchedule(init: std.process.Init, schedule_args: []const []const u8) !v
 fn printMailTestHelp() !void {
     std.debug.print(
         "\x1b[32mSend a test email through the configured SMTP server.\x1b[0m\n" ++
-            "Usage: ns mail:test [--to <address>] [--subject <text>] [--body <text>]\n" ++
+            "Usage: ns mail:test [--to <address>] [--subject <text>] [--body <text>] [--attach <file>]\n" ++
             "\x1b[34mEnvironment (exported or in .env):\x1b[0m\n" ++
             "  MAIL_HOST            SMTP server (default 127.0.0.1)\n" ++
             "  MAIL_PORT            Port (default: 25 none, 587 starttls, 465 tls)\n" ++
@@ -1386,16 +1386,25 @@ fn runMailTest(init: std.process.Init, mail_args: []const []const u8) !void {
     var to: ?[]const u8 = null;
     var subject: []const u8 = "Norsa test email";
     var body: ?[]const u8 = null;
+    var attach_path: ?[]const u8 = null;
     var i: usize = 0;
     while (i < mail_args.len) : (i += 1) {
         const arg = mail_args[i];
-        if (std.mem.eql(u8, arg, "--to") or std.mem.eql(u8, arg, "--subject") or std.mem.eql(u8, arg, "--body")) {
+        if (std.mem.eql(u8, arg, "--to") or std.mem.eql(u8, arg, "--subject") or std.mem.eql(u8, arg, "--body") or std.mem.eql(u8, arg, "--attach")) {
             i += 1;
             if (i >= mail_args.len) {
                 std.debug.print("Missing value for {s}.\n", .{arg});
                 std.process.exit(2);
             }
-            if (std.mem.eql(u8, arg, "--to")) to = mail_args[i] else if (std.mem.eql(u8, arg, "--subject")) subject = mail_args[i] else body = mail_args[i];
+            if (std.mem.eql(u8, arg, "--to")) {
+                to = mail_args[i];
+            } else if (std.mem.eql(u8, arg, "--subject")) {
+                subject = mail_args[i];
+            } else if (std.mem.eql(u8, arg, "--body")) {
+                body = mail_args[i];
+            } else {
+                attach_path = mail_args[i];
+            }
         } else {
             std.debug.print("Unknown mail:test option {s}. Usage: ns mail:test [--to <address>] [--subject <text>] [--body <text>]\n", .{arg});
             std.process.exit(2);
@@ -1418,11 +1427,29 @@ fn runMailTest(init: std.process.Init, mail_args: []const []const u8) !void {
     };
     const recipient = to orelse "admin@localhost";
     const text = body orelse "Hello from Norsa!\n\nIf you can read this, SMTP is configured correctly.";
+    var attachment_data: ?[]u8 = null;
+    defer if (attachment_data) |data| allocator.free(data);
+    var attachments: [1]mail.Attachment = undefined;
+    var attachment_count: usize = 0;
+    if (attach_path) |path| {
+        attachment_data = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(25 * 1024 * 1024)) catch |err| {
+            std.debug.print("\x1b[31mCould not read {s}: {}\x1b[0m\n", .{ path, err });
+            std.process.exit(1);
+        };
+        attachments[0] = .{
+            .filename = std.fs.path.basename(path),
+            .content_type = "application/octet-stream",
+            .data = attachment_data.?,
+        };
+        attachment_count = 1;
+    }
+
     std.debug.print("Sending to {s} via {s}:{d}...\n", .{ recipient, settings.host, settings.port });
     mail.send(io, allocator, settings, .{
         .to = &.{recipient},
         .subject = subject,
         .text = text,
+        .attachments = attachments[0..attachment_count],
     }) catch |err| {
         std.debug.print("\x1b[31mCould not send: {}\x1b[0m\n", .{err});
         std.process.exit(1);

@@ -60,6 +60,9 @@
 - `model(name, { method: "SQL" })` groups named parameterized statements in
   page scripts (`Order.find(1).first`); the statement scanner registers
   SQL-looking literals inside `model(...)` calls for the query allowlist.
+- Mail attachments: `Message.attachments` (filename, content type, bytes)
+  wraps the message as `multipart/mixed` with base64 parts, and
+  `ns mail:test --attach <file>` sends one from the CLI.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

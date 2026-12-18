@@ -25,6 +25,12 @@ pub const Settings = struct {
     insecure: bool = false,
 };
 
+pub const Attachment = struct {
+    filename: []const u8,
+    content_type: []const u8 = "application/octet-stream",
+    data: []const u8,
+};
+
 pub const Message = struct {
     to: []const []const u8,
     subject: []const u8,
@@ -33,6 +39,7 @@ pub const Message = struct {
     from: ?[]const u8 = null,
     cc: []const []const u8 = &.{},
     reply_to: ?[]const u8 = null,
+    attachments: []const Attachment = &.{},
 };
 
 /// `MAIL_ENCRYPTION` as typed in `.env`.
@@ -211,6 +218,38 @@ pub fn buildMessage(allocator: std.mem.Allocator, settings: Settings, message: M
 
     try out.appendSlice(allocator, "\r\nMIME-Version: 1.0\r\n");
 
+    if (message.attachments.len == 0) {
+        try appendBodyPart(&out, allocator, message);
+    } else {
+        const mixed = "norsa-mixed-7d4a2b";
+        try out.appendSlice(allocator, "Content-Type: multipart/mixed; boundary=\"");
+        try out.appendSlice(allocator, mixed);
+        try out.appendSlice(allocator, "\"\r\n\r\n--");
+        try out.appendSlice(allocator, mixed);
+        try out.appendSlice(allocator, "\r\n");
+        try appendBodyPart(&out, allocator, message);
+        for (message.attachments) |attachment| {
+            try out.appendSlice(allocator, "\r\n--");
+            try out.appendSlice(allocator, mixed);
+            try out.appendSlice(allocator, "\r\nContent-Type: ");
+            try out.appendSlice(allocator, attachment.content_type);
+            try out.appendSlice(allocator, "\r\nContent-Disposition: attachment; filename=\"");
+            for (attachment.filename) |c| {
+                if (c == '"' or c == '\r' or c == '\n' or c < 0x20) continue;
+                try out.append(allocator, c);
+            }
+            try out.appendSlice(allocator, "\"\r\nContent-Transfer-Encoding: base64\r\n\r\n");
+            try appendBase64Wrapped(&out, allocator, attachment.data);
+        }
+        try out.appendSlice(allocator, "\r\n--");
+        try out.appendSlice(allocator, mixed);
+        try out.appendSlice(allocator, "--\r\n");
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+/// The message body: plain text, or text + HTML as multipart/alternative.
+fn appendBodyPart(out: *std.ArrayList(u8), allocator: std.mem.Allocator, message: Message) !void {
     if (message.html) |html| {
         const boundary = "norsa-boundary-2c1f9e";
         try out.appendSlice(allocator, "Content-Type: multipart/alternative; boundary=\"");
@@ -218,19 +257,32 @@ pub fn buildMessage(allocator: std.mem.Allocator, settings: Settings, message: M
         try out.appendSlice(allocator, "\"\r\n\r\n--");
         try out.appendSlice(allocator, boundary);
         try out.appendSlice(allocator, "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n");
-        try appendCrlfText(&out, allocator, message.text);
+        try appendCrlfText(out, allocator, message.text);
         try out.appendSlice(allocator, "\r\n--");
         try out.appendSlice(allocator, boundary);
         try out.appendSlice(allocator, "\r\nContent-Type: text/html; charset=utf-8\r\n\r\n");
-        try appendCrlfText(&out, allocator, html);
+        try appendCrlfText(out, allocator, html);
         try out.appendSlice(allocator, "\r\n--");
         try out.appendSlice(allocator, boundary);
-        try out.appendSlice(allocator, "--\r\n");
+        try out.appendSlice(allocator, "--");
     } else {
         try out.appendSlice(allocator, "Content-Type: text/plain; charset=utf-8\r\n\r\n");
-        try appendCrlfText(&out, allocator, message.text);
+        try appendCrlfText(out, allocator, message.text);
     }
-    return out.toOwnedSlice(allocator);
+}
+
+/// Base64 with CRLF every 76 characters, as MIME requires.
+fn appendBase64Wrapped(out: *std.ArrayList(u8), allocator: std.mem.Allocator, data: []const u8) !void {
+    const encoder = std.base64.standard.Encoder;
+    const encoded_len = encoder.calcSize(data.len);
+    const encoded = try allocator.alloc(u8, encoded_len);
+    defer allocator.free(encoded);
+    _ = encoder.encode(encoded, data);
+    var index: usize = 0;
+    while (index < encoded.len) : (index += 76) {
+        try out.appendSlice(allocator, encoded[index..@min(index + 76, encoded.len)]);
+        try out.appendSlice(allocator, "\r\n");
+    }
 }
 
 /// RFC 2047 encoded words for headers that contain non-ASCII text.
@@ -677,4 +729,19 @@ pub fn dispatchJson(io: std.Io, allocator: std.mem.Allocator, body: []const u8) 
         else => return PayloadError.InvalidMailPayload,
     }
     try dispatch(io, allocator, args.items);
+}
+
+test "attachments turn the message into multipart/mixed" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const raw = try buildMessage(allocator, Settings{}, .{
+        .to = &.{"a@localhost"},
+        .subject = "With file",
+        .text = "see attached",
+        .attachments = &.{.{ .filename = "note.txt", .content_type = "text/plain", .data = "hello" }},
+    }, io);
+    defer allocator.free(raw);
+    try std.testing.expect(std.mem.indexOf(u8, raw, "multipart/mixed") != null);
+    try std.testing.expect(std.mem.indexOf(u8, raw, "Content-Disposition: attachment; filename=\"note.txt\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, raw, "aGVsbG8=") != null);
 }
