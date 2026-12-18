@@ -89,6 +89,11 @@
 - Dev toolbar: a Jobs tab shows queue counts, recent jobs and cron
   entries, read from the project database through the dev-only
   `/__norsa_jobs` endpoint.
+- Email verification: new accounts are created unverified, a one-hour
+  single-use link is mailed at sign-up (hash stored in `norsa_verifications`),
+  `GET /_norsa/auth/verify?token=…` confirms it, and
+  `POST /_norsa/auth/verify-email` resends. `norsa.user.verified` and the
+  `/me` JSON expose the state. Existing accounts stay verified.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

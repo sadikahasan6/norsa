@@ -251,6 +251,7 @@ pub const schema =
     \\    username TEXT NOT NULL UNIQUE,
     \\    password_hash TEXT NOT NULL,
     \\    avatar TEXT,
+    \\    verified INTEGER NOT NULL DEFAULT 1,
     \\    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     \\);
     \\CREATE TABLE IF NOT EXISTS norsa_sessions (
@@ -272,6 +273,7 @@ pub const sqlite_schema =
     \\    username TEXT NOT NULL UNIQUE,
     \\    password_hash TEXT NOT NULL,
     \\    avatar TEXT,
+    \\    verified INTEGER NOT NULL DEFAULT 1,
     \\    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     \\);
     \\CREATE TABLE IF NOT EXISTS norsa_sessions (
@@ -288,6 +290,7 @@ pub const User = struct {
     name: []u8,
     username: []u8,
     avatar: ?[]u8,
+    verified: bool = true,
 };
 
 pub const Session = struct {
@@ -336,6 +339,10 @@ pub fn ensureSchema(io: std.Io, allocator: std.mem.Allocator) !void {
     // One row per outstanding password reset; the token itself is never
     // stored, only its SHA-256 hash.
     _ = query(io, arena, "CREATE TABLE IF NOT EXISTS norsa_resets (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)", &.{}) catch {};
+    // Email verification links use the same shape.
+    _ = query(io, arena, "CREATE TABLE IF NOT EXISTS norsa_verifications (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)", &.{}) catch {};
+    // Accounts created before verification existed stay verified.
+    _ = query(io, arena, "ALTER TABLE norsa_users ADD COLUMN verified INTEGER NOT NULL DEFAULT 1", &.{}) catch {};
 }
 
 /// Absolute site URL for links in email, when the project sets one.
@@ -369,7 +376,7 @@ pub fn signUp(
         .{ .string = hash },
         .null,
     };
-    const sql = "INSERT INTO norsa_users (name, username, password_hash, avatar) VALUES ($1, $2, $3, $4) RETURNING id";
+    const sql = "INSERT INTO norsa_users (name, username, password_hash, avatar, verified) VALUES ($1, $2, $3, $4, 0) RETURNING id";
     const result = query(
         io,
         arena,
@@ -385,7 +392,7 @@ pub fn signUp(
     if (result.rows.len == 0) return error.DatabaseUnavailable;
     const user_id = cellInteger(result.rows[0][0]) orelse return error.DatabaseUnavailable;
 
-    return openSession(io, allocator, arena, user_id, name, username, avatar);
+    return openSession(io, allocator, arena, user_id, name, username, avatar, false);
 }
 
 /// Checks a username/password pair and opens a session for it.
@@ -405,7 +412,7 @@ pub fn signIn(
     const result = try query(
         io,
         arena,
-        "SELECT id, name, username, password_hash, avatar FROM norsa_users WHERE username = $1",
+        "SELECT id, name, username, password_hash, avatar, verified FROM norsa_users WHERE username = $1",
         &params,
     );
     if (result.rows.len == 0) return error.InvalidCredentials;
@@ -414,9 +421,10 @@ pub fn signIn(
     const name = cellText(row[1]) orelse return error.InvalidCredentials;
     const stored_hash = cellText(row[3]) orelse return error.InvalidCredentials;
     const avatar = if (row.len > 4) cellText(row[4]) else null;
+    const verified = if (row.len > 5) (cellInteger(row[5]) orelse 0) != 0 else true;
     if (!try verifyPassword(io, arena, password, stored_hash)) return error.InvalidCredentials;
 
-    return openSession(io, allocator, arena, user_id, name, username, avatar);
+    return openSession(io, allocator, arena, user_id, name, username, avatar, verified);
 }
 
 /// The user behind a session token, or null when the token is unknown or
@@ -431,11 +439,11 @@ pub fn session(io: std.Io, allocator: std.mem.Allocator, token: []const u8) !?Us
         io,
         arena,
         if (db.engine == .sqlite)
-            "SELECT u.id, u.name, u.username, u.avatar FROM norsa_sessions s " ++
+            "SELECT u.id, u.name, u.username, u.avatar, u.verified FROM norsa_sessions s " ++
                 "JOIN norsa_users u ON u.id = s.user_id " ++
                 "WHERE s.token = $1 AND s.expires_at > datetime('now')"
         else
-            "SELECT u.id, u.name, u.username, u.avatar FROM norsa_sessions s " ++
+            "SELECT u.id, u.name, u.username, u.avatar, u.verified FROM norsa_sessions s " ++
                 "JOIN norsa_users u ON u.id = s.user_id " ++
                 "WHERE s.token = $1 AND s.expires_at > now()",
         &params,
@@ -448,6 +456,7 @@ pub fn session(io: std.Io, allocator: std.mem.Allocator, token: []const u8) !?Us
         .name = try allocator.dupe(u8, cellText(row[1]) orelse return null),
         .username = try allocator.dupe(u8, cellText(row[2]) orelse return null),
         .avatar = if (avatar_text) |a| try allocator.dupe(u8, a) else null,
+        .verified = if (row.len > 4) (cellInteger(row[4]) orelse 0) != 0 else true,
     };
 }
 
@@ -467,6 +476,7 @@ fn openSession(
     name: []const u8,
     username: []const u8,
     avatar: ?[]const u8,
+    verified: bool,
 ) !Session {
     const token = try newToken(io, allocator);
     errdefer allocator.free(token);
@@ -493,6 +503,7 @@ fn openSession(
             .name = try allocator.dupe(u8, name),
             .username = try allocator.dupe(u8, username),
             .avatar = if (avatar) |a| try allocator.dupe(u8, a) else null,
+            .verified = verified,
         },
     };
 }
@@ -597,6 +608,45 @@ pub fn handle(
     const current_token = readCookie(request, cookie_name, &token_buf);
     const secure = isSecureRequest(request, transport);
 
+    // The confirmation link: GET /_norsa/auth/verify?token=…
+    if (std.mem.eql(u8, action, "verify")) {
+        var arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const query_text = if (std.mem.indexOfScalar(u8, target, '?')) |at| target[at + 1 ..] else "";
+        var token_value: []const u8 = "";
+        var pairs = std.mem.splitScalar(u8, query_text, '&');
+        while (pairs.next()) |pair| {
+            const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
+            if (std.mem.eql(u8, pair[0..eq], "token")) token_value = pair[eq + 1 ..];
+        }
+        var outcome: []const u8 = "Invalid+or+expired+link";
+        if (token_value.len > 0) {
+            const token_hash = sha256HexAlloc(arena, token_value) catch "";
+            const params = [_]std.json.Value{.{ .string = token_hash }};
+            if (query(io, arena, "SELECT user_id, expires_at FROM norsa_verifications WHERE token_hash = $1", &params)) |found| {
+                if (found.rows.len > 0) {
+                    const user_id = cellInteger(found.rows[0][0]) orelse 0;
+                    const expires_at = cellInteger(found.rows[0][1]) orelse 0;
+                    const now_ms: i64 = @intCast(@divFloor(std.Io.Clock.real.now(io).toNanoseconds(), std.time.ns_per_ms));
+                    if (user_id > 0 and expires_at >= now_ms) {
+                        const update = [_]std.json.Value{.{ .integer = user_id }};
+                        _ = query(io, arena, "UPDATE norsa_users SET verified = 1 WHERE id = $1", &update) catch {};
+                        _ = query(io, arena, "DELETE FROM norsa_verifications WHERE token_hash = $1", &params) catch {};
+                        outcome = "Email+verified";
+                    }
+                }
+            } else |_| {}
+        }
+        const location = try std.fmt.allocPrint(allocator, "/auth?mode=signin&notice={s}", .{outcome});
+        defer allocator.free(location);
+        try security_headers.respond(allocator, request, .see_other, "", &.{
+            .{ .name = "location", .value = location },
+            .{ .name = "cache-control", .value = "no-store" },
+        }, secure);
+        return true;
+    }
+
     if (std.mem.eql(u8, action, "me")) {
         if (current_token) |value| {
             if (session(io, allocator, value) catch null) |user| {
@@ -616,6 +666,8 @@ pub fn handle(
                 try db.appendJsonString(allocator, &out, user.username);
                 try out.appendSlice(allocator, ",\"avatar\":");
                 if (user.avatar) |a| try db.appendJsonString(allocator, &out, a) else try out.appendSlice(allocator, "null");
+                try out.appendSlice(allocator, ",\"verified\":");
+                try out.appendSlice(allocator, if (user.verified) "true" else "false");
                 try out.appendSlice(allocator, "}}");
                 const body = try allocator.dupe(u8, out.items);
                 defer allocator.free(body);
@@ -629,7 +681,8 @@ pub fn handle(
         std.mem.eql(u8, action, "signin") or
         std.mem.eql(u8, action, "signout") or
         std.mem.eql(u8, action, "forgot") or
-        std.mem.eql(u8, action, "reset");
+        std.mem.eql(u8, action, "reset") or
+        std.mem.eql(u8, action, "verify-email");
     if (!known) {
         try security_headers.respond(allocator, request, .not_found, "Not Found\n", &.{
             .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
@@ -731,6 +784,13 @@ pub fn handle(
     if (std.mem.eql(u8, action, "signout")) {
         if (current_token) |value| signOut(io, arena, value) catch {};
         return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure), secure);
+    }
+
+    if (std.mem.eql(u8, action, "verify-email")) {
+        // Same neutral answer as `forgot`: never reveal whether the account exists.
+        if (username.len > 0) sendVerification(io, allocator, host, username) catch {};
+        if (wants_json) return respondJson(request, "{\"ok\":true,\"redirect\":\"/auth?mode=signin\"}");
+        return redirectTo(request, allocator, "/auth?mode=signin&notice=Check+your+email+for+the+confirmation+link.", null, secure);
     }
 
     if (std.mem.eql(u8, action, "forgot")) {
@@ -838,6 +898,12 @@ pub fn handle(
         return true;
     };
 
+    if (!opened.user.verified) {
+        sendVerification(io, allocator, host, opened.user.username) catch |err| {
+            std.debug.print("auth: could not send the verification mail: {}\n", .{err});
+        };
+    }
+
     const cookie = try setCookieAlloc(allocator, opened.token, secure);
     if (wants_json) {
         defer allocator.free(cookie);
@@ -911,6 +977,47 @@ fn sendResetMail(io: std.Io, allocator: std.mem.Allocator, host: []const u8, to:
         .to = &recipients,
         .subject = "Reset your Norsa password",
         .text = body,
+    });
+}
+
+/// Creates a verification token for `username` (when the account exists) and
+/// mails the confirmation link. Shared by signup and the resend endpoint.
+fn sendVerification(io: std.Io, allocator: std.mem.Allocator, host: []const u8, username: []const u8) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const params = [_]std.json.Value{.{ .string = username }};
+    const found = try query(io, arena, "SELECT id FROM norsa_users WHERE username = $1", &params);
+    if (found.rows.len == 0) return;
+    const user_id = cellInteger(found.rows[0][0]) orelse return;
+
+    var random: [32]u8 = undefined;
+    io.random(&random);
+    const token = try hexAlloc(arena, &random);
+    const token_hash = try sha256HexAlloc(arena, token);
+    const now_ms: i64 = @intCast(@divFloor(std.Io.Clock.real.now(io).toNanoseconds(), std.time.ns_per_ms));
+    const insert = [_]std.json.Value{
+        .{ .string = token_hash },
+        .{ .integer = user_id },
+        .{ .integer = now_ms + reset_ttl_ms },
+    };
+    _ = try query(io, arena, "INSERT INTO norsa_verifications (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", &insert);
+
+    const settings = mail.configuredSettings() orelse return error.MailNotConfigured;
+    const fallback = try std.fmt.allocPrint(allocator, "http://{s}", .{host});
+    defer allocator.free(fallback);
+    const base = std.mem.trimEnd(u8, site_url orelse fallback, "/");
+    const link = try std.fmt.allocPrint(allocator, "{s}/_norsa/auth/verify?token={s}", .{ base, token });
+    defer allocator.free(link);
+    const body_text = try std.fmt.allocPrint(allocator,
+        "Confirm your email address (valid for one hour):\n\n{s}\n\nIf you did not create this account, ignore this email.\n", .{link});
+    defer allocator.free(body_text);
+    const recipients = [_][]const u8{username};
+    try mail.send(io, allocator, settings, .{
+        .to = &recipients,
+        .subject = "Verify your email",
+        .text = body_text,
     });
 }
 

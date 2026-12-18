@@ -677,6 +677,8 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         try bindings.appendJsonString(allocator, &norsa_literal, u.username);
         try norsa_literal.appendSlice(allocator, ", avatar: ");
         if (u.avatar) |a| try bindings.appendJsonString(allocator, &norsa_literal, a) else try norsa_literal.appendSlice(allocator, "null");
+        try norsa_literal.appendSlice(allocator, ", verified: ");
+        try norsa_literal.appendSlice(allocator, if (u.verified) "true" else "false");
         try norsa_literal.appendSlice(allocator, " }, version: ");
         try bindings.appendJsonString(allocator, &norsa_literal, build_options.version);
         try norsa_literal.appendSlice(allocator, " }");
