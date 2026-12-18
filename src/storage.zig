@@ -27,6 +27,8 @@ pub const Settings = struct {
     /// Local disk directory, or unused for S3.
     path: []const u8 = default_path,
     max_bytes: usize = default_max_bytes,
+    /// Largest accepted image edge in pixels.
+    max_dimension: u32 = 8000,
     /// S3-compatible endpoint, e.g. `http://127.0.0.1:9000` (MinIO).
     s3_endpoint: []const u8 = "",
     s3_bucket: []const u8 = "",
@@ -55,11 +57,17 @@ fn max_bytes() usize {
     return current.max_bytes;
 }
 
+fn max_dimension() u32 {
+    return current.max_dimension;
+}
+
 pub const Stored = struct {
     key: []u8,
     url: []u8,
     size: usize,
     content_type: []const u8,
+    width: u32 = 0,
+    height: u32 = 0,
 };
 
 pub fn freeStored(allocator: std.mem.Allocator, stored: Stored) void {
@@ -71,6 +79,7 @@ pub const SaveError = error{
     UnsupportedType,
     EmptyFile,
     FileTooLarge,
+    ImageTooLarge,
 };
 
 /// One multipart part. Slices point into the request body (which outlives
@@ -165,6 +174,89 @@ fn param(value: []const u8, key: []const u8) ?[]const u8 {
     return null;
 }
 
+pub const ImageSize = struct {
+    width: u32 = 0,
+    height: u32 = 0,
+};
+
+fn readU32BE(data: []const u8, at: usize) ?u32 {
+    if (at + 4 > data.len) return null;
+    return (@as(u32, data[at]) << 24) | (@as(u32, data[at + 1]) << 16) | (@as(u32, data[at + 2]) << 8) | data[at + 3];
+}
+
+fn readU16BE(data: []const u8, at: usize) ?u16 {
+    if (at + 2 > data.len) return null;
+    return (@as(u16, data[at]) << 8) | data[at + 1];
+}
+
+fn readU16LE(data: []const u8, at: usize) ?u16 {
+    if (at + 2 > data.len) return null;
+    return @as(u16, data[at]) | (@as(u16, data[at + 1]) << 8);
+}
+
+fn readU24LE(data: []const u8, at: usize) ?u32 {
+    if (at + 3 > data.len) return null;
+    return @as(u32, data[at]) | (@as(u32, data[at + 1]) << 8) | (@as(u32, data[at + 2]) << 16);
+}
+
+/// Width and height read from the file header (PNG, JPEG, GIF, WebP). Pure
+/// header math - nothing is decoded.
+pub fn imageSize(data: []const u8) ?ImageSize {
+    // PNG: IHDR carries width/height as big-endian u32 after the signature.
+    if (std.mem.startsWith(u8, data, "\x89PNG\r\n\x1a\n")) {
+        const width = readU32BE(data, 16) orelse return null;
+        const height = readU32BE(data, 20) orelse return null;
+        return .{ .width = width, .height = height };
+    }
+    // GIF: logical screen descriptor, little-endian u16 pair.
+    if (std.mem.startsWith(u8, data, "GIF87a") or std.mem.startsWith(u8, data, "GIF89a")) {
+        const width = readU16LE(data, 6) orelse return null;
+        const height = readU16LE(data, 8) orelse return null;
+        return .{ .width = width, .height = height };
+    }
+    // JPEG: walk the segments to the first SOF marker.
+    if (std.mem.startsWith(u8, data, "\xff\xd8")) {
+        var at: usize = 2;
+        while (at + 4 <= data.len) {
+            if (data[at] != 0xFF) return null;
+            const marker = data[at + 1];
+            at += 2;
+            if (marker == 0xD8 or marker == 0x01 or (marker >= 0xD0 and marker <= 0xD7)) continue;
+            const segment_len = readU16BE(data, at) orelse return null;
+            if (marker >= 0xC0 and marker <= 0xCF and marker != 0xC4 and marker != 0xC8 and marker != 0xCC) {
+                const height = readU16BE(data, at + 3) orelse return null;
+                const width = readU16BE(data, at + 5) orelse return null;
+                return .{ .width = width, .height = height };
+            }
+            at += segment_len;
+        }
+        return null;
+    }
+    // WebP: RIFF container; VP8X, VP8 (lossy) and VP8L carry the size differently.
+    if (data.len >= 16 and std.mem.startsWith(u8, data, "RIFF") and std.mem.eql(u8, data[8..12], "WEBP")) {
+        const chunk = data[12..16];
+        if (std.mem.eql(u8, chunk, "VP8X")) {
+            const width = (readU24LE(data, 24) orelse return null) + 1;
+            const height = (readU24LE(data, 27) orelse return null) + 1;
+            return .{ .width = width, .height = height };
+        }
+        if (std.mem.eql(u8, chunk, "VP8 ")) {
+            const width = (readU16LE(data, 26) orelse return null) & 0x3FFF;
+            const height = (readU16LE(data, 28) orelse return null) & 0x3FFF;
+            return .{ .width = width, .height = height };
+        }
+        if (std.mem.eql(u8, chunk, "VP8L")) {
+            if (data.len < 25) return null;
+            const bits = @as(u32, data[21]) | (@as(u32, data[22]) << 8) | (@as(u32, data[23]) << 16) | (@as(u32, data[24]) << 24);
+            const width = (bits & 0x3FFF) + 1;
+            const height = ((bits >> 14) & 0x3FFF) + 1;
+            return .{ .width = width, .height = height };
+        }
+        return null;
+    }
+    return null;
+}
+
 const Kind = struct {
     content_type: []const u8,
     ext: []const u8,
@@ -188,6 +280,8 @@ pub fn save(io: std.Io, allocator: std.mem.Allocator, filename: []const u8, clai
     if (data.len == 0) return SaveError.EmptyFile;
     if (data.len > max_bytes()) return SaveError.FileTooLarge;
     const kind = sniff(data) orelse return SaveError.UnsupportedType;
+    const dimensions = imageSize(data) orelse ImageSize{};
+    if (dimensions.width > max_dimension() or dimensions.height > max_dimension()) return SaveError.ImageTooLarge;
 
     var random: [8]u8 = undefined;
     io.random(&random);
@@ -223,6 +317,8 @@ pub fn save(io: std.Io, allocator: std.mem.Allocator, filename: []const u8, clai
         .url = try std.fmt.allocPrint(allocator, "/uploads/{s}", .{name}),
         .size = data.len,
         .content_type = kind.content_type,
+        .width = dimensions.width,
+        .height = dimensions.height,
     };
 }
 
@@ -300,7 +396,7 @@ pub fn respondUploadRequest(io: std.Io, allocator: std.mem.Allocator, request: *
     const stored = save(io, allocator, file.filename orelse "file", file.content_type, file.data) catch |err| {
         const status: std.http.Status = switch (err) {
             SaveError.UnsupportedType => .unsupported_media_type,
-            SaveError.FileTooLarge => .payload_too_large,
+            SaveError.FileTooLarge, SaveError.ImageTooLarge => .payload_too_large,
             SaveError.EmptyFile => .bad_request,
             else => .internal_server_error,
         };
@@ -310,8 +406,8 @@ pub fn respondUploadRequest(io: std.Io, allocator: std.mem.Allocator, request: *
     };
     defer freeStored(allocator, stored);
 
-    const response = try std.fmt.allocPrint(allocator, "{{\"ok\":true,\"key\":\"{s}\",\"url\":\"{s}\",\"size\":{d},\"type\":\"{s}\"}}", .{
-        stored.key, stored.url, stored.size, stored.content_type,
+    const response = try std.fmt.allocPrint(allocator, "{{\"ok\":true,\"key\":\"{s}\",\"url\":\"{s}\",\"size\":{d},\"type\":\"{s}\",\"width\":{d},\"height\":{d}}}", .{
+        stored.key, stored.url, stored.size, stored.content_type, stored.width, stored.height,
     });
     defer allocator.free(response);
     try security_headers.respond(allocator, request, .ok, response, &json_headers, secure);
@@ -484,6 +580,24 @@ fn s3Get(io: std.Io, allocator: std.mem.Allocator, key: []const u8) !?[]u8 {
         return error.StorageReadFailed;
     }
     return result.body;
+}
+
+test "image sizes are read from headers" {
+    var png: [24]u8 = @splat(0);
+    @memcpy(png[0..8], "\x89PNG\r\n\x1a\n");
+    png[18] = 0;
+    png[19] = 2;
+    png[22] = 0;
+    png[23] = 3;
+    const png_size = imageSize(&png).?;
+    try std.testing.expectEqual(@as(u32, 2), png_size.width);
+    try std.testing.expectEqual(@as(u32, 3), png_size.height);
+
+    const gif = "GIF89a" ++ [_]u8{ 7, 0, 9, 0 };
+    try std.testing.expectEqual(@as(u32, 7), imageSize(gif).?.width);
+    try std.testing.expectEqual(@as(u32, 9), imageSize(gif).?.height);
+
+    try std.testing.expect(imageSize("plain text") == null);
 }
 
 test "sigv4 date formatting" {

@@ -7,9 +7,10 @@
 ## Configure
 
 ```
-# .env (both optional)
+# .env (all optional)
 STORAGE_PATH=storage/uploads   # where files are written
 STORAGE_MAX_BYTES=8388608      # 8 MiB per file
+STORAGE_MAX_DIMENSION=8000    # largest image edge in pixels
 ```
 
 ## Upload from a page
@@ -33,6 +34,25 @@ STORAGE_MAX_BYTES=8388608      # 8 MiB per file
 ```
 
 `upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use.
+
+## Image metadata
+
+PNG, JPEG, GIF and WebP dimensions are read from the file header (nothing is decoded), checked against `STORAGE_MAX_DIMENSION`, and returned with the upload:
+
+```
+const stored = upload(file);
+// { key: "f8ab.png", url: "/uploads/f8ab.png", size: 13823,
+//   type: "image/png", width: 180, height: 180 }
+```
+
+To keep large photos small before they leave the browser, scale them first - `shrinkImage(file, maxSize)` uses a canvas and resolves with a resized PNG:
+
+```
+shrinkImage(file, 1024).then((small) => {
+  const stored = upload(small);
+  avatarUrl = stored.url;
+});
+```
 
 ## What is accepted
 

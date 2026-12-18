@@ -82,6 +82,10 @@
   blocks checks and coerces bound parameters (required, string, int,
   number, bool, email, min, max, minValue, maxValue, oneOf) before the
   statement runs, answering `400 {"error":"invalid request","fields":{...}}`.
+- Uploads return image dimensions: PNG, JPEG, GIF and WebP sizes are read
+  from the file header, checked against `STORAGE_MAX_DIMENSION` (8000
+  default), and included as `width`/`height`. `shrinkImage(file, maxSize)`
+  rescales an image in the browser with a canvas before upload.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

@@ -631,6 +631,10 @@ fn setupStorage(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator
         .driver = if (std.ascii.eqlIgnoreCase(driver_value, "s3")) .s3 else .local,
         .path = get(init, io, allocator, "STORAGE_PATH") orelse storage.default_path,
         .max_bytes = std.math.clamp(limit, 1024, 512 * 1024 * 1024),
+        .max_dimension = if (get(init, io, allocator, "STORAGE_MAX_DIMENSION")) |text|
+            @intCast(std.math.clamp(std.fmt.parseInt(u32, text, 10) catch 8000, 64, 100000))
+        else
+            8000,
         .s3_endpoint = get(init, io, allocator, "S3_ENDPOINT") orelse "",
         .s3_bucket = get(init, io, allocator, "S3_BUCKET") orelse "",
         .s3_region = get(init, io, allocator, "S3_REGION") orelse "us-east-1",
