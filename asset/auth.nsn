@@ -168,14 +168,10 @@
         </div>
 
         <Card>
-            <div class="mb-6 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
-                <Button type="button" variant="ghost" onclick={showSignup} className="rounded-md px-3 py-1.5 text-sm font-medium {mode === 'signup' ? 'bg-white shadow-sm dark:bg-slate-800' : 'opacity-60'}">
-                    Sign up
-                </Button>
-                <Button type="button" variant="ghost" onclick={showSignin} className="rounded-md px-3 py-1.5 text-sm font-medium {mode === 'signin' ? 'bg-white shadow-sm dark:bg-slate-800' : 'opacity-60'}">
-                    Sign in
-                </Button>
-            </div>
+            <TabsList class="mb-6 flex w-full">
+                <button type="button" onclick={showSignup} class="flex-1 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all {mode === 'signup' ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-50' : 'text-slate-600 dark:text-slate-400'}">Sign up</button>
+                <button type="button" onclick={showSignin} class="flex-1 whitespace-nowrap rounded-md px-3 py-1 text-sm font-medium transition-all {mode === 'signin' ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-950 dark:text-slate-50' : 'text-slate-600 dark:text-slate-400'}">Sign in</button>
+            </TabsList>
 
             {#if notice !== ''}
             <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">{notice}</div>
