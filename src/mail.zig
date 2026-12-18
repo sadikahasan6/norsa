@@ -1,0 +1,432 @@
+//! Outgoing email over SMTP.
+//!
+//! `ns mail:test` sends through this module, and the production server uses
+//! it for project code that asks to mail. Settings come from `MAIL_*`
+//! variables (exported or in `.env`), the same way `DB_*` configures the
+//! database: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`,
+//! `MAIL_ENCRYPTION` (`none`, `starttls`, `tls`), `MAIL_FROM`, and
+//! `MAIL_INSECURE=1` for self-signed local servers.
+//!
+//! The dialogue is plain SMTP: greet, `EHLO`, optionally `STARTTLS`, `AUTH
+//! PLAIN`, `MAIL FROM`, `RCPT TO`, `DATA`, `QUIT`. Messages are MIME,
+//! `text/plain` or `multipart/alternative` with an HTML part.
+
+const std = @import("std");
+
+pub const Encryption = enum { none, starttls, tls };
+
+pub const Settings = struct {
+    host: []const u8 = "127.0.0.1",
+    port: u16 = 25,
+    encryption: Encryption = .none,
+    username: ?[]const u8 = null,
+    password: ?[]const u8 = null,
+    from: []const u8 = "Norsa <norsa@localhost>",
+    insecure: bool = false,
+};
+
+pub const Message = struct {
+    to: []const []const u8,
+    subject: []const u8,
+    text: []const u8,
+    html: ?[]const u8 = null,
+    from: ?[]const u8 = null,
+    cc: []const []const u8 = &.{},
+    reply_to: ?[]const u8 = null,
+};
+
+/// `MAIL_ENCRYPTION` as typed in `.env`.
+pub fn parseEncryption(value: []const u8) Encryption {
+    if (std.ascii.eqlIgnoreCase(value, "tls") or std.ascii.eqlIgnoreCase(value, "ssl")) return .tls;
+    if (std.ascii.eqlIgnoreCase(value, "starttls")) return .starttls;
+    return .none;
+}
+
+/// Port used when `MAIL_PORT` is not set: the usual port of the chosen
+/// encryption (25 plain, 587 submission, 465 implicit TLS).
+pub fn defaultPort(encryption: Encryption) u16 {
+    return switch (encryption) {
+        .none => 25,
+        .starttls => 587,
+        .tls => 465,
+    };
+}
+
+pub const SendError = error{
+    ConnectionRefused,
+    GreetingFailed,
+    EhloFailed,
+    StartTlsFailed,
+    AuthFailed,
+    SenderRejected,
+    RecipientRejected,
+    DataRejected,
+    MessageRejected,
+    UnexpectedReply,
+    TooManyRecipients,
+    NoRecipients,
+};
+
+/// Sends one message. `Message` text is sent as-is (CRLF is normalized) and
+/// an HTML part turns the body into `multipart/alternative`.
+pub fn send(io: std.Io, allocator: std.mem.Allocator, settings: Settings, message: Message) !void {
+    if (message.to.len == 0) return SendError.NoRecipients;
+
+    const address = std.Io.net.IpAddress.parse(settings.host, settings.port) catch
+        std.Io.net.IpAddress{ .ip4 = .{ .bytes = .{ 127, 0, 0, 1 }, .port = settings.port } };
+    const stream = try address.connect(io, .{ .mode = .stream });
+    // The stream is owned by the connection; close it when done.
+
+    var conn = Conn{ .io = io, .allocator = allocator, .stream = stream };
+    defer conn.deinit();
+
+    var rbuf: [4096]u8 = undefined;
+    var wbuf: [4096]u8 = undefined;
+    conn.reader_impl = stream.reader(io, &rbuf);
+    conn.writer_impl = stream.writer(io, &wbuf);
+    conn.reader = &conn.reader_impl.interface;
+    conn.writer = &conn.writer_impl.interface;
+
+    try conn.expect(220, SendError.GreetingFailed);
+
+    // Servers validate the EHLO domain, so use the sender's domain and
+    // give it a dot when the project uses a bare name like `localhost`.
+    const from = message.from orelse settings.from;
+    const envelope_from = addressOf(from);
+    const from_domain = if (std.mem.lastIndexOfScalar(u8, envelope_from, '@')) |at| envelope_from[at + 1 ..] else "localhost";
+    const ehlo_alloc: ?[]u8 = if (std.mem.indexOfScalar(u8, from_domain, '.') != null)
+        null
+    else
+        try std.fmt.allocPrint(allocator, "mail.{s}", .{from_domain});
+    defer if (ehlo_alloc) |text| allocator.free(text);
+    const ehlo_domain = ehlo_alloc orelse from_domain;
+
+    // EHLO first; servers that do not know it still answer HELO.
+    {
+        const line = try std.fmt.allocPrint(allocator, "EHLO {s}", .{ehlo_domain});
+        defer allocator.free(line);
+        conn.command(line, 250) catch {
+            const helo = try std.fmt.allocPrint(allocator, "HELO {s}", .{ehlo_domain});
+            defer allocator.free(helo);
+            try conn.command(helo, 250);
+        };
+    }
+
+    if (settings.encryption == .starttls) {
+        try conn.command("STARTTLS", 220);
+        try conn.startTls(settings);
+    }
+
+    if (settings.username) |username| {
+        const password = settings.password orelse "";
+        const raw = try std.fmt.allocPrint(allocator, "\x00{s}\x00{s}", .{ username, password });
+        defer allocator.free(raw);
+        const encoded = try allocator.alloc(u8, std.base64.standard.Encoder.calcSize(raw.len));
+        defer allocator.free(encoded);
+        _ = std.base64.standard.Encoder.encode(encoded, raw);
+        const line = try std.fmt.allocPrint(allocator, "AUTH PLAIN {s}", .{encoded});
+        defer allocator.free(line);
+        try conn.command(line, 235);
+    }
+
+    {
+        const line = try std.fmt.allocPrint(allocator, "MAIL FROM:<{s}>", .{envelope_from});
+        defer allocator.free(line);
+        try conn.command(line, 250);
+    }
+    var recipients: usize = 0;
+    for ([_][]const []const u8{ message.to, message.cc }) |list| {
+        for (list) |rcpt| {
+            if (recipients == 100) return SendError.TooManyRecipients;
+            const line = try std.fmt.allocPrint(allocator, "RCPT TO:<{s}>", .{addressOf(rcpt)});
+            defer allocator.free(line);
+            try conn.command(line, 250);
+            recipients += 1;
+        }
+    }
+
+    const body = try buildMessage(allocator, settings, message, conn.io);
+    defer allocator.free(body);
+
+    try conn.command("DATA", 354);
+    try conn.writeData(body);
+    try conn.expect(250, SendError.MessageRejected);
+
+    conn.command("QUIT", 221) catch {};
+}
+
+/// The bare address inside `Name <a@b>` (or the whole string).
+pub fn addressOf(value: []const u8) []const u8 {
+    const open = std.mem.lastIndexOfScalar(u8, value, '<');
+    if (open) |start| {
+        if (std.mem.indexOfScalarPos(u8, value, start, '>')) |end| return value[start + 1 .. end];
+    }
+    return std.mem.trim(u8, value, " \t");
+}
+
+/// Builds the MIME message: headers, a text part, and an HTML part when one
+/// is given (`multipart/alternative`).
+pub fn buildMessage(allocator: std.mem.Allocator, settings: Settings, message: Message, io: std.Io) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+
+    const from = message.from orelse settings.from;
+    const domain = blk: {
+        const addr = addressOf(from);
+        if (std.mem.lastIndexOfScalar(u8, addr, '@')) |at| break :blk addr[at + 1 ..];
+        break :blk "localhost";
+    };
+
+    try out.appendSlice(allocator, "From: ");
+    try out.appendSlice(allocator, from);
+    try out.appendSlice(allocator, "\r\nTo: ");
+    for (message.to, 0..) |rcpt, i| {
+        if (i > 0) try out.appendSlice(allocator, ", ");
+        try out.appendSlice(allocator, rcpt);
+    }
+    if (message.cc.len > 0) {
+        try out.appendSlice(allocator, "\r\nCc: ");
+        for (message.cc, 0..) |rcpt, i| {
+            if (i > 0) try out.appendSlice(allocator, ", ");
+            try out.appendSlice(allocator, rcpt);
+        }
+    }
+    if (message.reply_to) |reply| {
+        try out.appendSlice(allocator, "\r\nReply-To: ");
+        try out.appendSlice(allocator, reply);
+    }
+    try out.appendSlice(allocator, "\r\nSubject: ");
+    try appendHeaderText(&out, allocator, message.subject);
+
+    try out.appendSlice(allocator, "\r\nDate: ");
+    try appendDate(&out, allocator, io);
+
+    var id_bytes: [16]u8 = undefined;
+    io.random(&id_bytes);
+    try out.appendSlice(allocator, "\r\nMessage-ID: <");
+    for (id_bytes) |byte| try out.print(allocator, "{x:0>2}", .{byte});
+    try out.appendSlice(allocator, "@");
+    try out.appendSlice(allocator, domain);
+    try out.appendSlice(allocator, ">");
+
+    try out.appendSlice(allocator, "\r\nMIME-Version: 1.0\r\n");
+
+    if (message.html) |html| {
+        const boundary = "norsa-boundary-2c1f9e";
+        try out.appendSlice(allocator, "Content-Type: multipart/alternative; boundary=\"");
+        try out.appendSlice(allocator, boundary);
+        try out.appendSlice(allocator, "\"\r\n\r\n--");
+        try out.appendSlice(allocator, boundary);
+        try out.appendSlice(allocator, "\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n");
+        try appendCrlfText(&out, allocator, message.text);
+        try out.appendSlice(allocator, "\r\n--");
+        try out.appendSlice(allocator, boundary);
+        try out.appendSlice(allocator, "\r\nContent-Type: text/html; charset=utf-8\r\n\r\n");
+        try appendCrlfText(&out, allocator, html);
+        try out.appendSlice(allocator, "\r\n--");
+        try out.appendSlice(allocator, boundary);
+        try out.appendSlice(allocator, "--\r\n");
+    } else {
+        try out.appendSlice(allocator, "Content-Type: text/plain; charset=utf-8\r\n\r\n");
+        try appendCrlfText(&out, allocator, message.text);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+/// RFC 2047 encoded words for headers that contain non-ASCII text.
+fn appendHeaderText(out: *std.ArrayList(u8), allocator: std.mem.Allocator, text: []const u8) !void {
+    const ascii = blk: {
+        for (text) |c| if (c >= 0x80) break :blk false;
+        break :blk true;
+    };
+    if (ascii) {
+        try out.appendSlice(allocator, text);
+        return;
+    }
+    try out.appendSlice(allocator, "=?UTF-8?B?");
+    const encoded = try allocator.alloc(u8, std.base64.standard.Encoder.calcSize(text.len));
+    defer allocator.free(encoded);
+    _ = std.base64.standard.Encoder.encode(encoded, text);
+    try out.appendSlice(allocator, encoded);
+    try out.appendSlice(allocator, "?=");
+}
+
+/// RFC 5322 date, like `Wed, 17 Dec 2026 12:30:05 +0000`.
+fn appendDate(out: *std.ArrayList(u8), allocator: std.mem.Allocator, io: std.Io) !void {
+    const now = std.Io.Clock.real.now(io);
+    const seconds: i128 = @intCast(@divFloor(now.toNanoseconds(), std.time.ns_per_s));
+    const epoch = std.time.epoch.EpochSeconds{ .secs = @intCast(@max(seconds, 0)) };
+    const day_seconds = epoch.getDaySeconds();
+    const year_day = epoch.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const weekdays = [_][]const u8{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    const months = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+    const weekday = weekdays[(epoch.getEpochDay().day + 4) % 7];
+    try out.print(allocator, "{s}, {d} {s} {d} {d:0>2}:{d:0>2}:{d:0>2} +0000", .{
+        weekday,
+        month_day.day_index + 1,
+        months[month_day.month.numeric() - 1],
+        year_day.year,
+        day_seconds.getHoursIntoDay(),
+        day_seconds.getMinutesIntoHour(),
+        day_seconds.getSecondsIntoMinute(),
+    });
+}
+
+/// Appends `text` with CRLF line endings, normalizing bare LF.
+fn appendCrlfText(out: *std.ArrayList(u8), allocator: std.mem.Allocator, text: []const u8) !void {
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (c == '\r') {
+            try out.appendSlice(allocator, "\r\n");
+            if (i + 1 < text.len and text[i + 1] == '\n') i += 1;
+        } else if (c == '\n') {
+            try out.appendSlice(allocator, "\r\n");
+        } else {
+            try out.append(allocator, c);
+        }
+    }
+}
+
+/// One SMTP connection: owns the stream, its buffered reader/writer, and the
+/// optional TLS client layered over them.
+const Conn = struct {
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    stream: std.Io.net.Stream,
+    reader_impl: std.Io.net.Stream.Reader = undefined,
+    writer_impl: std.Io.net.Stream.Writer = undefined,
+    reader: *std.Io.Reader = undefined,
+    writer: *std.Io.Writer = undefined,
+    tls_client: ?std.crypto.tls.Client = null,
+    tls_read_buf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined,
+    tls_write_buf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined,
+    ca_bundle: std.crypto.Certificate.Bundle = .empty,
+    ca_lock: std.Io.RwLock = .init,
+    ca_loaded: bool = false,
+    closed: bool = false,
+
+    fn deinit(self: *Conn) void {
+        if (self.ca_loaded) self.ca_bundle.deinit(self.allocator);
+        if (self.tls_client) |*tls| tls.end() catch {};
+        if (!self.closed) self.stream.close(self.io);
+        self.closed = true;
+    }
+
+    /// Reads one reply (possibly multi-line) and checks its code.
+    fn expect(self: *Conn, code: u16, failed: anyerror) !void {
+        var last_line: []const u8 = "";
+        var line_buf: [512]u8 = undefined;
+        while (true) {
+            // takeDelimiterExclusive does not consume a delimiter that sits
+            // at the start of the buffer, so skip stray CR/LF bytes first.
+            const buffered = self.reader.buffered();
+            if (buffered.len > 0 and (buffered[0] == '\n' or buffered[0] == '\r')) {
+                _ = self.reader.take(1) catch return SendError.UnexpectedReply;
+                continue;
+            }
+            const raw = self.reader.takeDelimiterExclusive('\n') catch return SendError.UnexpectedReply;
+            // Servers may pad with blank lines; ignore them.
+            const line = std.mem.trimEnd(u8, raw, "\r");
+            if (line.len == 0) continue;
+            if (line.len < 3) return SendError.UnexpectedReply;
+            const line_code = std.fmt.parseInt(u16, line[0..3], 10) catch return SendError.UnexpectedReply;
+            const more = line.len > 3 and line[3] == '-';
+            const copy_len = @min(line.len, line_buf.len);
+            @memcpy(line_buf[0..copy_len], line[0..copy_len]);
+            last_line = line_buf[0..copy_len];
+            if (!more) {
+                if (line_code != code) {
+                    std.debug.print("mail: server answered {s}\n", .{last_line});
+                    return failed;
+                }
+                return;
+            }
+        }
+    }
+
+    fn command(self: *Conn, line: []const u8, code: u16) !void {
+        try self.writer.writeAll(line);
+        try self.writer.writeAll("\r\n");
+        try self.writer.flush();
+        try self.expect(code, SendError.UnexpectedReply);
+    }
+
+    /// Sends the message body with dot-stuffing and the final `.` line.
+    fn writeData(self: *Conn, body: []const u8) !void {
+        var at_line_start = true;
+        for (body) |c| {
+            if (at_line_start and c == '.') try self.writer.writeAll(".");
+            try self.writer.writeByte(c);
+            at_line_start = c == '\n';
+        }
+        if (!at_line_start) try self.writer.writeAll("\r\n");
+        try self.writer.writeAll(".\r\n");
+        try self.writer.flush();
+    }
+
+    /// STARTTLS: flushes the plain writer, then layers TLS over the same
+    /// stream and switches the reader/writer to it.
+    fn startTls(self: *Conn, settings: Settings) !void {
+        try self.writer_impl.interface.flush();
+        var entropy: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
+        self.io.random(&entropy);
+        const now = std.Io.Clock.real.now(self.io);
+        if (!settings.insecure) {
+            self.ca_bundle.rescan(self.allocator, self.io, now) catch {};
+            self.ca_loaded = true;
+        }
+        self.tls_client = try std.crypto.tls.Client.init(&self.reader_impl.interface, &self.writer_impl.interface, .{
+            .host = if (settings.insecure) .no_verification else .{ .explicit = settings.host },
+            .ca = if (settings.insecure)
+                .no_verification
+            else
+                .{ .bundle = .{ .gpa = self.allocator, .io = self.io, .lock = &self.ca_lock, .bundle = &self.ca_bundle } },
+            .read_buffer = &self.tls_read_buf,
+            .write_buffer = &self.tls_write_buf,
+            .entropy = &entropy,
+            .realtime_now = now,
+        });
+        self.reader = &self.tls_client.?.reader;
+        self.writer = &self.tls_client.?.writer;
+    }
+};
+
+test "addressOf unwraps display names" {
+    try std.testing.expectEqualStrings("a@b.com", addressOf("Name <a@b.com>"));
+    try std.testing.expectEqualStrings("a@b.com", addressOf(" a@b.com "));
+}
+
+test "parseEncryption reads the .env spellings" {
+    try std.testing.expectEqual(Encryption.tls, parseEncryption("TLS"));
+    try std.testing.expectEqual(Encryption.starttls, parseEncryption("starttls"));
+    try std.testing.expectEqual(Encryption.none, parseEncryption(""));
+}
+
+test "buildMessage writes headers, text, and an HTML alternative" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    const settings = Settings{ .from = "Norsa <norsa@localhost>" };
+    const plain = try buildMessage(allocator, settings, .{
+        .to = &.{ "a@localhost", "b@localhost" },
+        .subject = "Hello",
+        .text = "first\nsecond",
+    }, io);
+    defer allocator.free(plain);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "To: a@localhost, b@localhost") != null);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "Subject: Hello") != null);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "first\r\nsecond") != null);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "Content-Type: text/plain") != null);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "multipart/alternative") == null);
+
+    const both = try buildMessage(allocator, settings, .{
+        .to = &.{"a@localhost"},
+        .subject = "Hello",
+        .text = "plain",
+        .html = "<b>rich</b>",
+    }, io);
+    defer allocator.free(both);
+    try std.testing.expect(std.mem.indexOf(u8, both, "multipart/alternative") != null);
+    try std.testing.expect(std.mem.indexOf(u8, both, "<b>rich</b>") != null);
+}

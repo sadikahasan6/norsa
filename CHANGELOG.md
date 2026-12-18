@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Outgoing email: `src/mail.zig` speaks SMTP (plain, STARTTLS, or implicit
+  TLS), builds MIME messages (text, or multipart with an HTML part), and is
+  configured from `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`,
+  `MAIL_ENCRYPTION`, `MAIL_FROM`, and `MAIL_INSECURE` like the `DB_*` settings.
+  `ns mail:test [--to <address>] [--subject <text>] [--body <text>]` sends a
+  test message, and `ns init` writes the mail block into `.env`.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

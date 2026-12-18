@@ -23,6 +23,7 @@ const bindings = @import("bindings.zig");
 const navigation = @import("navigation.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
+const mail = @import("mail.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
 
@@ -786,6 +787,7 @@ fn printHelp() !void {
             "  db:studio     Browse and query the project database in the browser\n" ++
             "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
             "  db:migrate    Apply pending migrations from migrations/\n" ++
+            "  mail:test     Send a test email through the MAIL_* settings\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -1033,6 +1035,72 @@ fn printDbRestoreHelp() !void {
             "  Set `DB_BACKUPS=off` in `.env` to stop making copies.\n",
         .{},
     );
+}
+
+fn printMailTestHelp() !void {
+    std.debug.print(
+        "\x1b[32mSend a test email through the configured SMTP server.\x1b[0m\n" ++
+            "Usage: ns mail:test [--to <address>] [--subject <text>] [--body <text>]\n" ++
+            "\x1b[34mEnvironment (exported or in .env):\x1b[0m\n" ++
+            "  MAIL_HOST            SMTP server (default 127.0.0.1)\n" ++
+            "  MAIL_PORT            Port (default: 25 none, 587 starttls, 465 tls)\n" ++
+            "  MAIL_ENCRYPTION      none | starttls | tls\n" ++
+            "  MAIL_USERNAME, MAIL_PASSWORD\n" ++
+            "                       AUTH PLAIN credentials, when the server needs them\n" ++
+            "  MAIL_FROM            Sender (default Norsa <norsa@localhost>)\n" ++
+            "  MAIL_INSECURE=1      Skip TLS certificate checks (local dev)\n",
+        .{},
+    );
+}
+
+fn runMailTest(init: std.process.Init, mail_args: []const []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    var to: ?[]const u8 = null;
+    var subject: []const u8 = "Norsa test email";
+    var body: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < mail_args.len) : (i += 1) {
+        const arg = mail_args[i];
+        if (std.mem.eql(u8, arg, "--to") or std.mem.eql(u8, arg, "--subject") or std.mem.eql(u8, arg, "--body")) {
+            i += 1;
+            if (i >= mail_args.len) {
+                std.debug.print("Missing value for {s}.\n", .{arg});
+                std.process.exit(2);
+            }
+            if (std.mem.eql(u8, arg, "--to")) to = mail_args[i] else if (std.mem.eql(u8, arg, "--subject")) subject = mail_args[i] else body = mail_args[i];
+        } else {
+            std.debug.print("Unknown mail:test option {s}. Usage: ns mail:test [--to <address>] [--subject <text>] [--body <text>]\n", .{arg});
+            std.process.exit(2);
+        }
+    }
+
+    const encryption = if (try envSetting(init, io, allocator, "MAIL_ENCRYPTION")) |value| mail.parseEncryption(value) else .none;
+    const insecure = if (try envSetting(init, io, allocator, "MAIL_INSECURE")) |value|
+        std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true")
+    else
+        false;
+    const settings = mail.Settings{
+        .host = (try envSetting(init, io, allocator, "MAIL_HOST")) orelse "127.0.0.1",
+        .port = if (try envSetting(init, io, allocator, "MAIL_PORT")) |value| (parsePort(value) catch mail.defaultPort(encryption)) else mail.defaultPort(encryption),
+        .encryption = encryption,
+        .username = try envSetting(init, io, allocator, "MAIL_USERNAME"),
+        .password = try envSetting(init, io, allocator, "MAIL_PASSWORD"),
+        .from = (try envSetting(init, io, allocator, "MAIL_FROM")) orelse "Norsa <norsa@localhost>",
+        .insecure = insecure,
+    };
+    const recipient = to orelse "admin@localhost";
+    const text = body orelse "Hello from Norsa!\n\nIf you can read this, SMTP is configured correctly.";
+    std.debug.print("Sending to {s} via {s}:{d}...\n", .{ recipient, settings.host, settings.port });
+    mail.send(io, allocator, settings, .{
+        .to = &.{recipient},
+        .subject = subject,
+        .text = text,
+    }) catch |err| {
+        std.debug.print("\x1b[31mCould not send: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+    std.debug.print("\x1b[32mSent.\x1b[0m\n", .{});
 }
 
 fn printDbMigrateHelp() !void {
@@ -1301,6 +1369,15 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
+    }
+    if (std.mem.eql(u8, first_arg, "mail:test")) {
+        var mail_args: std.ArrayList([]const u8) = .empty;
+        defer mail_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try mail_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printMailTestHelp();
+        }
+        return runMailTest(init, mail_args.items);
     }
     if (std.mem.eql(u8, first_arg, "db:studio")) {
         var studio_args: std.ArrayList([]const u8) = .empty;
@@ -1653,6 +1730,16 @@ fn initializeProject(init: std.process.Init) !void {
         \\# `ns serve`, so session cookies are marked Secure from
         \\# x-forwarded-proto. Leave it unset otherwise.
         \\# TRUST_PROXY_PROTO=1
+        \\
+        \\# Outgoing email (`ns mail:test`). A local SMTP server such as
+        \\# Stalwart on 127.0.0.1:25 needs no credentials.
+        \\# MAIL_HOST=127.0.0.1
+        \\# MAIL_PORT=25
+        \\# MAIL_ENCRYPTION=none
+        \\# MAIL_USERNAME=
+        \\# MAIL_PASSWORD=
+        \\# MAIL_FROM=Norsa <norsa@localhost>
+        \\# MAIL_INSECURE=1
         \\
     ;
     const library_created = extractStarterLibrary(init) catch |err| return err;
