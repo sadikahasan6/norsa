@@ -506,6 +506,24 @@ if (request.status < 200 || request.status >= 400)
 throw new Error('mail failed (' + request.status + '): ' + request.responseText);
 return JSON.parse(request.responseText || '{}');
 };
+// `upload(file, fields?)` stores one file via `POST /_norsa/upload`
+// and returns `{ key, url, size, type }`. The server sniffs the type
+// (images and PDF only) and caps the size, so the browser cannot
+// choose how the file is served.
+globalThis.upload = (file, fields) => {
+if (!file) throw new Error('upload: no file');
+const data = new FormData();
+data.append('file', file, file.name || 'file');
+if (fields) for (const key in fields) data.append(key, fields[key]);
+const request = new XMLHttpRequest();
+request.open('POST', '/_norsa/upload', false);
+const csrfMatch = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+if (csrfMatch) request.setRequestHeader('x-csrf-token', decodeURIComponent(csrfMatch[1]));
+request.send(data);
+if (request.status < 200 || request.status >= 400)
+throw new Error('upload failed (' + request.status + '): ' + request.responseText);
+return JSON.parse(request.responseText || '{}');
+};
 if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx });
 globalThis.__n = __n;
 })();
