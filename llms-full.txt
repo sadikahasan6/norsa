@@ -378,6 +378,34 @@ Clicks: {count}
 
 The form posts to `?/save`; the page that comes back reads the fields with `formData()` and runs `save()`. `query(sql, params)` is synchronous, so the insert completes before the `goto` that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
 
+## Validation
+
+```
+<norsa:script>
+  let errors = {};
+
+  fn save() {
+    const data = formData();
+    const check = validateFields({ email: data.email, password: data.password }, {
+      email: { required: true, email: true },
+      password: { required: true, min: 8 }
+    });
+    if (!check.ok) {
+      errors = check.errors;
+      flush();
+      return;
+    }
+    query("INSERT INTO users (email, password) VALUES ($1, $2)", [check.values.email, check.values.password]);
+  }
+</norsa:script>
+
+<p>{errors.email}</p>
+```
+
+`validate(value, rules)` checks one value and returns `{ ok, value, errors, message }`; `validateFields(values, schema)` checks a form and returns `{ ok, values, errors }` with the first message per field. Strings are trimmed, numbers are coerced when the rule asks, and empty optional values skip the other rules. Built-in rules: `required, email, url, integer, number, min, max, minValue, maxValue, oneOf, pattern, matches, custom`.
+
+This is the friendly layer, not the security one: keep real invariants in the database (`NOT NULL`, `UNIQUE`, `CHECK`) through migrations, since a browser can skip any script.
+
 ## WebSockets
 
 `ws(path, onMessage, onStatus?)` connects the page to a room on the same server, at `/_norsa/ws/<room>` — the path after the prefix names the room, so `/_norsa/ws/chat/lobby` and `/_norsa/ws/room/42` are different rooms. Anything a client sends with `socket.send(data)`, every client in the room receives through its `onMessage` callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears `"open"`, `"close"` and `"error"`.

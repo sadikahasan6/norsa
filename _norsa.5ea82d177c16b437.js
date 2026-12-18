@@ -524,6 +524,54 @@ if (request.status < 200 || request.status >= 400)
 throw new Error('upload failed (' + request.status + '): ' + request.responseText);
 return JSON.parse(request.responseText || '{}');
 };
-if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx });
+// `validate(value, rules)` checks one value and returns
+// `{ ok, value, errors }`; `validateFields(values, schema)` checks a
+// whole form and returns `{ ok, values, errors: { field: message } }`.
+// Rules are plain objects: required, email, url, integer, number, min,
+// max, minValue, maxValue, oneOf, pattern, matches, custom. Strings are
+// trimmed first; empty optional values skip the other rules.
+const __ruleChecks = {
+required: (v) => (v !== null && v !== undefined && String(v).trim().length > 0) || 'This field is required',
+email: (v) => v === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v)) || 'Enter a valid email address',
+url: (v) => v === '' || /^https?:\/\/[^\s]+$/.test(String(v)) || 'Enter a valid URL',
+integer: (v) => v === '' || /^-?\d+$/.test(String(v)) || 'Enter a whole number',
+number: (v) => v === '' || !isNaN(Number(v)) || 'Enter a number',
+min: (v, n) => v === '' || String(v).length >= n || ('Use at least ' + n + ' characters'),
+max: (v, n) => v === '' || String(v).length <= n || ('Use at most ' + n + ' characters'),
+minValue: (v, n) => v === '' || Number(v) >= n || ('Must be at least ' + n),
+maxValue: (v, n) => v === '' || Number(v) <= n || ('Must be at most ' + n),
+oneOf: (v, list) => v === '' || (list || []).indexOf(v) >= 0 || ('Choose one of: ' + (list || []).join(', ')),
+pattern: (v, re) => v === '' || (re instanceof RegExp ? re.test(String(v)) : new RegExp(String(re)).test(String(v))) || 'Invalid format',
+custom: (v, fn) => { const out = fn(v); return out === true || out === undefined ? true : (out ? String(out) : 'Invalid value'); }
+};
+globalThis.validate = (value, rules) => {
+const r = rules || {};
+let v = value;
+if (typeof v === 'string' && r.trim !== false) v = v.trim();
+if (r.number || r.integer) { if (v !== '' && v !== null && v !== undefined && !isNaN(Number(v))) v = Number(v); }
+const errors = [];
+for (const key in r) {
+if (key === 'trim' || key === 'matches' || !__ruleChecks[key]) continue;
+const out = __ruleChecks[key](v, r[key]);
+if (out !== true) errors.push(out);
+}
+return { ok: errors.length === 0, value: v, errors, message: errors[0] || '' };
+};
+globalThis.validateFields = (values, schema) => {
+const input = values || {}; const rules = schema || {};
+const out = {}; const errors = {};
+for (const field in rules) {
+const result = validate(input[field], rules[field]);
+out[field] = result.value;
+if (!result.ok) errors[field] = result.errors[0];
+}
+for (const field in rules) {
+const other = rules[field] && rules[field].matches;
+if (!other || errors[field]) continue;
+if (String(input[field]) !== String(input[other])) errors[field] = 'Does not match ' + other;
+}
+return { ok: Object.keys(errors).length === 0, values: out, errors };
+};
+if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields });
 globalThis.__n = __n;
 })();
