@@ -19,7 +19,9 @@
 			const swap = () => {
 				const root = image.closest("[data-avatar]");
 				const text = root ? root.querySelector("[data-avatar-fallback]") : null;
-				if (text) text.classList.remove("hidden");
+				// Inline display: the utility `hidden` loses against `flex`
+				// depending on stylesheet order, so do not rely on it.
+				if (text) text.style.display = "flex";
 				image.remove();
 			};
 
@@ -33,7 +35,7 @@
 <span data-avatar class="{baseline} items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">
 	{#if src}
 	<img src="{src}" alt="{alt}" class="aspect-square size-full" />
-	<span data-avatar-fallback class="hidden absolute inset-0 flex items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">{fallback}</span>
+	<span data-avatar-fallback style="display:none" class="absolute inset-0 flex items-center justify-center bg-slate-100 text-sm font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-50">{fallback}</span>
 	{:else}
 	<span>{fallback}</span>
 	{/if}
