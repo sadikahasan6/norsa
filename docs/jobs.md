@@ -40,6 +40,19 @@ ns jobs:list             # newest 50 jobs with state and last error
 
 A worker claims a job atomically (`UPDATE … RETURNING`), so several workers can share one queue without double-running. A claimed job is invisible for five minutes; if the worker crashes, the job comes back when the lock expires. Failures retry with exponential backoff (1 s doubling, capped at an hour) up to five attempts, then the job is marked `failed` and keeps its `last_error` for inspection in `ns db:studio`.
 
+## Recurring jobs (cron)
+
+Recurring entries live in `norsa_jobs_schedule`. On every tick the worker enqueues each entry whose five-field cron expression matches the current minute and that has not run in it yet, as an ordinary job: retries, locking and `jobs:list` apply unchanged. A minute missed while no worker ran is skipped, like classic cron.
+
+```
+ns jobs:schedule list
+ns jobs:schedule add --name daily-cleanup --cron "0 3 * * *" \
+  --payload '{"type":"sql","statement":"DELETE FROM norsa_jobs WHERE state = '"'"'done'"'"'"}'
+ns jobs:schedule remove --name daily-cleanup
+```
+
+Fields are `minute hour day-of-month month day-of-week`, each accepting `*`, numbers, ranges (`30-40`), lists (`0,18,36`) and steps (`*/5`). As in cron, when both day fields are restricted either may match.
+
 ## Running it under systemd
 
 Run `ns jobs:work` from your project root as a service (or from cron with `--once`). It needs the same `.env` the app uses for database and mail settings.

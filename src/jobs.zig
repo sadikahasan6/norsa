@@ -248,3 +248,230 @@ test "job payload types are recognized" {
     // Mail without configured settings fails fast too.
     try std.testing.expectError(error.MailNotConfigured, runPayload(std.testing.io, arena, "{\"type\":\"mail\",\"to\":\"a@b\"}"));
 }
+
+// --- Scheduler -------------------------------------------------------------
+//
+// Recurring entries live beside the queue and are enqueued as ordinary jobs
+// when their cron minute comes up, so retries, locking and `jobs:list` apply
+// unchanged. Matching happens on the worker's tick: an entry runs once per
+// matching minute, and a minute missed while no worker was running is skipped
+// (classic cron behaviour) instead of piling up.
+
+const schedule_schema =
+    "CREATE TABLE IF NOT EXISTS norsa_jobs_schedule (" ++
+    "name TEXT PRIMARY KEY, " ++
+    "cron TEXT NOT NULL, " ++
+    "queue TEXT NOT NULL, " ++
+    "payload TEXT NOT NULL, " ++
+    "enabled INTEGER NOT NULL DEFAULT 1, " ++
+    "last_run INTEGER)";
+
+pub const Schedule = struct {
+    name: []const u8,
+    cron: []const u8,
+    queue: []const u8,
+    payload: []const u8,
+    enabled: bool,
+    last_run: ?i64,
+};
+
+pub fn ensureScheduleSchema(io: std.Io, allocator: std.mem.Allocator) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    _ = try db.pgQuery(io, arena_state.allocator(), schedule_schema, &.{});
+}
+
+/// True when `cron` (five fields: minute hour day month weekday) matches the
+/// minute containing `now_ms`.
+pub fn cronMatches(cron: []const u8, now_ms: i64) bool {
+    var fields: [5][]const u8 = undefined;
+    var count: usize = 0;
+    var it = std.mem.tokenizeScalar(u8, std.mem.trim(u8, cron, " \t"), ' ');
+    while (it.next()) |field| {
+        if (count == 5) return false;
+        fields[count] = field;
+        count += 1;
+    }
+    if (count != 5) return false;
+
+    const seconds: i64 = @divFloor(now_ms, 1000);
+    const epoch_seconds = std.time.epoch.EpochSeconds{ .secs = @intCast(@max(seconds, 0)) };
+    const day_seconds = epoch_seconds.getDaySeconds();
+    const year_day = epoch_seconds.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const weekday: u32 = @intCast((epoch_seconds.getEpochDay().day + 4) % 7); // 0 = Sunday
+
+    const minute: u32 = day_seconds.getMinutesIntoHour() % 60;
+    const hour: u32 = day_seconds.getHoursIntoDay();
+    const day: u32 = @as(u32, month_day.day_index) + 1;
+    const month: u32 = month_day.month.numeric();
+    // Cron accepts 7 for Sunday as well as 0.
+    const dow_value: u32 = if (weekday == 0 and fieldAllows(fields[4], 7, 0, 7)) 7 else weekday;
+
+    if (!fieldMatches(fields[0], minute, 0, 59)) return false;
+    if (!fieldMatches(fields[1], hour, 0, 23)) return false;
+    if (!fieldMatches(fields[3], month, 1, 12)) return false;
+
+    const dom_star = fields[2].len > 0 and fields[2][0] == '*';
+    const dow_star = fields[4].len > 0 and fields[4][0] == '*';
+    const dom_match = fieldMatches(fields[2], day, 1, 31);
+    const dow_match = fieldMatches(fields[4], dow_value, 0, 7);
+    if (dom_star and dow_star) return true;
+    if (dom_star) return dow_match;
+    if (dow_star) return dom_match;
+    return dom_match or dow_match;
+}
+
+fn fieldAllows(field: []const u8, value: u32, min: u32, max: u32) bool {
+    return fieldMatches(field, value, min, max);
+}
+
+fn fieldMatches(field: []const u8, value: u32, min: u32, max: u32) bool {
+    var terms = std.mem.splitScalar(u8, field, ',');
+    while (terms.next()) |term| {
+        if (termMatches(term, value, min, max)) return true;
+    }
+    return false;
+}
+
+fn termMatches(term_raw: []const u8, value: u32, min: u32, max: u32) bool {
+    var term = term_raw;
+    var step: u32 = 1;
+    if (std.mem.indexOfScalar(u8, term, '/')) |slash| {
+        step = std.fmt.parseInt(u32, term[slash + 1 ..], 10) catch return false;
+        if (step == 0) return false;
+        term = term[0..slash];
+    }
+    var lo: u32 = min;
+    var hi: u32 = max;
+    if (std.mem.eql(u8, term, "*")) {
+        // keep the full range
+    } else if (std.mem.indexOfScalar(u8, term, '-')) |dash| {
+        lo = std.fmt.parseInt(u32, term[0..dash], 10) catch return false;
+        hi = std.fmt.parseInt(u32, term[dash + 1 ..], 10) catch return false;
+    } else {
+        const single = std.fmt.parseInt(u32, term, 10) catch return false;
+        lo = single;
+        hi = if (step > 1) max else single;
+    }
+    if (lo < min or hi > max or lo > hi) return false;
+    return value >= lo and value <= hi and (value - lo) % step == 0;
+}
+
+/// Adds or replaces one recurring entry.
+pub fn scheduleAdd(io: std.Io, allocator: std.mem.Allocator, name: []const u8, cron: []const u8, queue: []const u8, payload: []const u8) !void {
+    if (name.len == 0) return error.MissingName;
+    if (payload.len == 0 or payload[0] != '{') return error.InvalidPayload;
+    {
+        // A cron expression has exactly five fields; malformed ranges are
+        // simply never matched.
+        var count: usize = 0;
+        var it = std.mem.tokenizeScalar(u8, std.mem.trim(u8, cron, " \t"), ' ');
+        while (it.next()) |_| count += 1;
+        if (count != 5) return error.InvalidCron;
+    }
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const params = [_]std.json.Value{
+        .{ .string = name },
+        .{ .string = cron },
+        .{ .string = queue },
+        .{ .string = payload },
+    };
+    _ = try db.pgQuery(
+        io,
+        arena,
+        "INSERT INTO norsa_jobs_schedule (name, cron, queue, payload, enabled) VALUES ($1, $2, $3, $4, 1) " ++
+            "ON CONFLICT (name) DO UPDATE SET cron = $2, queue = $3, payload = $4, enabled = 1",
+        &params,
+    );
+}
+
+pub fn scheduleRemove(io: std.Io, allocator: std.mem.Allocator, name: []const u8) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const params = [_]std.json.Value{.{ .string = name }};
+    _ = try db.pgQuery(io, arena_state.allocator(), "DELETE FROM norsa_jobs_schedule WHERE name = $1", &params);
+}
+
+pub fn scheduleList(io: std.Io, allocator: std.mem.Allocator, out: *std.ArrayListUnmanaged(Schedule)) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const result = try db.pgQuery(
+        io,
+        arena_state.allocator(),
+        "SELECT name, cron, queue, payload, enabled, coalesce(last_run, 0) FROM norsa_jobs_schedule ORDER BY name",
+        &.{},
+    );
+    for (result.rows) |row| {
+        try out.append(allocator, .{
+            .name = try allocator.dupe(u8, cellText(row[0]) orelse ""),
+            .cron = try allocator.dupe(u8, cellText(row[1]) orelse ""),
+            .queue = try allocator.dupe(u8, cellText(row[2]) orelse ""),
+            .payload = try allocator.dupe(u8, cellText(row[3]) orelse ""),
+            .enabled = (cellInteger(row[4]) orelse 0) != 0,
+            .last_run = blk: {
+                const value = cellInteger(row[5]) orelse 0;
+                break :blk if (value == 0) null else value;
+            },
+        });
+    }
+}
+
+pub fn freeSchedules(allocator: std.mem.Allocator, entries: *std.ArrayListUnmanaged(Schedule)) void {
+    for (entries.items) |entry| {
+        allocator.free(entry.name);
+        allocator.free(entry.cron);
+        allocator.free(entry.queue);
+        allocator.free(entry.payload);
+    }
+    entries.deinit(allocator);
+}
+
+/// Enqueues every entry whose cron matches the current minute and that has
+/// not run in it yet. Returns how many jobs were added.
+pub fn runDueSchedules(io: std.Io, allocator: std.mem.Allocator) !usize {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const now = nowMs(io);
+    const minute = @divFloor(now, 60_000);
+
+    const result = try db.pgQuery(
+        io,
+        arena,
+        "SELECT name, cron, queue, payload, coalesce(last_run, 0) FROM norsa_jobs_schedule WHERE enabled = 1",
+        &.{},
+    );
+    var added: usize = 0;
+    for (result.rows) |row| {
+        const name = cellText(row[0]) orelse continue;
+        const cron = cellText(row[1]) orelse continue;
+        const queue = cellText(row[2]) orelse default_queue;
+        const payload = cellText(row[3]) orelse continue;
+        const last_run = cellInteger(row[4]) orelse 0;
+        if (last_run >= minute) continue;
+        if (!cronMatches(cron, now)) continue;
+        try enqueue(io, allocator, queue, payload);
+        const params = [_]std.json.Value{ .{ .integer = minute }, .{ .string = name } };
+        _ = try db.pgQuery(io, arena, "UPDATE norsa_jobs_schedule SET last_run = $1 WHERE name = $2", &params);
+        added += 1;
+    }
+    return added;
+}
+
+test "cron expressions match whole minutes" {
+    // 2025-12-20T02:36:00Z, a Saturday.
+    const t: i64 = 1766198160000;
+    try std.testing.expect(cronMatches("* * * * *", t));
+    try std.testing.expect(cronMatches("36 2 * * *", t));
+    try std.testing.expect(!cronMatches("35 2 * * *", t));
+    try std.testing.expect(cronMatches("*/5 * * * *", t + 4 * 60000)); // minute 40
+    try std.testing.expect(cronMatches("30-40 2 * * *", t));
+    try std.testing.expect(cronMatches("0,18,36 2 20 12 *", t));
+    try std.testing.expect(cronMatches("36 2 * * 6", t)); // Saturday
+    try std.testing.expect(!cronMatches("36 2 * * 1", t)); // Monday
+    try std.testing.expect(!cronMatches("0 0 1 1 *", t));
+    try std.testing.expect(!cronMatches("bad", t));
+}

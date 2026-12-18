@@ -43,6 +43,18 @@ ns jobs:list             # newest 50 jobs with state and last error</code></pre>
     A worker claims a job atomically (<code class="font-mono">UPDATE … RETURNING</code>), so several workers can share one queue without double-running. A claimed job is invisible for five minutes; if the worker crashes, the job comes back when the lock expires. Failures retry with exponential backoff (1 s doubling, capped at an hour) up to five attempts, then the job is marked <code class="font-mono">failed</code> and keeps its <code class="font-mono">last_error</code> for inspection in <code class="font-mono">ns db:studio</code>.
 </p>
 
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Recurring jobs (cron)</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Recurring entries live in <code class="font-mono">norsa_jobs_schedule</code>. On every tick the worker enqueues each entry whose five-field cron expression matches the current minute and that has not run in it yet, as an ordinary job: retries, locking and <code class="font-mono">jobs:list</code> apply unchanged. A minute missed while no worker ran is skipped, like classic cron.
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns jobs:schedule list
+ns jobs:schedule add --name daily-cleanup --cron "0 3 * * *" \
+  --payload '{"type":"sql","statement":"DELETE FROM norsa_jobs WHERE state = '"'"'done'"'"'"}'
+ns jobs:schedule remove --name daily-cleanup</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Fields are <code class="font-mono">minute hour day-of-month month day-of-week</code>, each accepting <code class="font-mono">*</code>, numbers, ranges (<code class="font-mono">30-40</code>), lists (<code class="font-mono">0,18,36</code>) and steps (<code class="font-mono">*/5</code>). As in cron, when both day fields are restricted either may match.
+</p>
+
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Running it under systemd</h2>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
     Run <code class="font-mono">ns jobs:work</code> from your project root as a service (or from cron with <code class="font-mono">--once</code>). It needs the same <code class="font-mono">.env</code> the app uses for database and mail settings.

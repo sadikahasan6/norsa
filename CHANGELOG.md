@@ -18,6 +18,10 @@
   Workers claim rows atomically, retry with exponential backoff (5 attempts),
   recover jobs from crashed workers after a lock timeout, and run JSON payloads
   of `{"type":"mail", ...}` or `{"type":"sql", ...}`. No external broker.
+- Recurring jobs: `norsa_jobs_schedule` entries (five-field cron
+  expressions) that `ns jobs:work` enqueues as ordinary jobs when due, managed
+  with `ns jobs:schedule list|add|remove`. Runs are deduplicated per minute and
+  a missed minute is skipped, like cron.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

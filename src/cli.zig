@@ -825,6 +825,7 @@ fn printHelp() !void {
             "  mail:test     Send a test email through the MAIL_* settings\n" ++
             "  jobs:work     Run pending background jobs (--once, --queue <name>)\n" ++
             "  jobs:list     Show the newest background jobs\n" ++
+            "  jobs:schedule Manage recurring (cron) job entries\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -1128,10 +1129,14 @@ fn runJobsWork(init: std.process.Init, job_args: []const []const u8) !void {
     };
     try applyDbSettings(io, configured);
     try jobs.ensureSchema(io, allocator);
+    try jobs.ensureScheduleSchema(io, allocator);
     if (try resolveMailSettings(init, io, allocator)) |mail_settings| jobs.mail_settings = mail_settings;
 
     std.debug.print("Running jobs from queue \x1b[36m{s}\x1b[0m{s}.\n", .{ queue, if (once) " (once)" else " (Ctrl+C to stop)" });
     while (true) {
+        // Recurring entries first: each due one becomes a normal job.
+        const scheduled = jobs.runDueSchedules(io, allocator) catch 0;
+        if (scheduled > 0) std.debug.print("Enqueued {d} scheduled job(s).\n", .{scheduled});
         const ran = jobs.runOnce(io, allocator, queue) catch |err| {
             std.debug.print("\x1b[31mjob runner: {}\x1b[0m\n", .{err});
             std.process.exit(1);
@@ -1166,6 +1171,125 @@ fn runJobsList(init: std.process.Init) !void {
             entry.id, entry.queue, entry.state, entry.attempts, entry.last_error orelse "",
         });
     }
+}
+
+fn printJobsScheduleHelp() !void {
+    std.debug.print(
+        "\x1b[32mManage recurring jobs (cron entries) for the project.\x1b[0m\n" ++
+            "Usage: ns jobs:schedule [list | add | remove] [flags]\n" ++
+            "\x1b[34mSubcommands:\x1b[0m\n" ++
+            "  list                     Show every entry (the default)\n" ++
+            "  add --name N --cron C --payload P [--queue Q]\n" ++
+            "                           Add or replace an entry; C is a five-field\n" ++
+            "                           cron expression and P a JSON payload.\n" ++
+            "  remove --name N          Delete an entry\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  `ns jobs:work` enqueues due entries as ordinary jobs (same retries and\n" ++
+            "  listing). A minute missed while no worker ran is skipped, like cron.\n" ++
+            "  Example: ns jobs:schedule add --name daily-cleanup --cron \"0 3 * * *\"\n" ++
+            "    --payload 'the JSON payload, as documented on the jobs page'\n",
+        .{},
+    );
+}
+
+fn runJobsSchedule(init: std.process.Init, schedule_args: []const []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const configured = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, configured);
+    try jobs.ensureSchema(io, allocator);
+    try jobs.ensureScheduleSchema(io, allocator);
+
+    var subcommand: []const u8 = "list";
+    var rest: []const []const u8 = schedule_args;
+    if (schedule_args.len > 0 and schedule_args[0].len > 0 and schedule_args[0][0] != '-') {
+        subcommand = schedule_args[0];
+        rest = schedule_args[1..];
+    }
+
+    if (std.mem.eql(u8, subcommand, "list")) {
+        var entries: std.ArrayListUnmanaged(jobs.Schedule) = .empty;
+        defer jobs.freeSchedules(allocator, &entries);
+        try jobs.scheduleList(io, allocator, &entries);
+        if (entries.items.len == 0) {
+            std.debug.print("No scheduled jobs.\n", .{});
+            return;
+        }
+        for (entries.items) |entry| {
+            std.debug.print("{s}  {s}  queue {s}  {s}  last run {d}\n", .{
+                entry.name, entry.cron, entry.queue, if (entry.enabled) "enabled" else "disabled", entry.last_run orelse 0,
+            });
+        }
+        return;
+    }
+
+    if (std.mem.eql(u8, subcommand, "add")) {
+        var name: ?[]const u8 = null;
+        var cron: ?[]const u8 = null;
+        var payload: ?[]const u8 = null;
+        var queue: []const u8 = jobs.default_queue;
+        var i: usize = 0;
+        while (i < rest.len) : (i += 1) {
+            const flag = rest[i];
+            const value = if (i + 1 < rest.len) rest[i + 1] else {
+                std.debug.print("Missing value for {s}.\n", .{flag});
+                std.process.exit(2);
+            };
+            if (std.mem.eql(u8, flag, "--name")) {
+                name = value;
+                i += 1;
+            } else if (std.mem.eql(u8, flag, "--cron")) {
+                cron = value;
+                i += 1;
+            } else if (std.mem.eql(u8, flag, "--payload")) {
+                payload = value;
+                i += 1;
+            } else if (std.mem.eql(u8, flag, "--queue")) {
+                queue = value;
+                i += 1;
+            } else {
+                std.debug.print("Unknown jobs:schedule add option {s}.\n", .{flag});
+                std.process.exit(2);
+            }
+        }
+        if (name == null or cron == null or payload == null) {
+            std.debug.print("Usage: ns jobs:schedule add --name N --cron C --payload P [--queue Q]\n", .{});
+            std.process.exit(2);
+        }
+        jobs.scheduleAdd(io, allocator, name.?, cron.?, queue, payload.?) catch |err| {
+            std.debug.print("\x1b[31mCould not add the entry: {}\x1b[0m\n", .{err});
+            std.process.exit(1);
+        };
+        std.debug.print("Scheduled \x1b[36m{s}\x1b[0m: {s}\n", .{ name.?, cron.? });
+        return;
+    }
+
+    if (std.mem.eql(u8, subcommand, "remove")) {
+        var name: ?[]const u8 = null;
+        var i: usize = 0;
+        while (i < rest.len) : (i += 1) {
+            if (std.mem.eql(u8, rest[i], "--name") and i + 1 < rest.len) {
+                name = rest[i + 1];
+                i += 1;
+            } else {
+                std.debug.print("Unknown jobs:schedule remove option {s}. Usage: ns jobs:schedule remove --name N\n", .{rest[i]});
+                std.process.exit(2);
+            }
+        }
+        if (name == null) {
+            std.debug.print("Usage: ns jobs:schedule remove --name N\n", .{});
+            std.process.exit(2);
+        }
+        try jobs.scheduleRemove(io, allocator, name.?);
+        std.debug.print("Removed \x1b[36m{s}\x1b[0m.\n", .{name.?});
+        return;
+    }
+
+    std.debug.print("Unknown jobs:schedule subcommand {s}. Try `ns jobs:schedule --help`.\n", .{subcommand});
+    std.process.exit(2);
 }
 
 fn printMailTestHelp() !void {
@@ -1514,17 +1638,20 @@ pub fn run(init: std.process.Init) !void {
         };
         return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
     }
-    if (std.mem.eql(u8, first_arg, "jobs:work") or std.mem.eql(u8, first_arg, "jobs:list")) {
+    if (std.mem.eql(u8, first_arg, "jobs:work") or std.mem.eql(u8, first_arg, "jobs:list") or std.mem.eql(u8, first_arg, "jobs:schedule")) {
         const is_work = std.mem.eql(u8, first_arg, "jobs:work");
+        const is_schedule = std.mem.eql(u8, first_arg, "jobs:schedule");
         var job_args: std.ArrayList([]const u8) = .empty;
         defer job_args.deinit(std.heap.page_allocator);
         while (args_it.next()) |argument| {
             try job_args.append(std.heap.page_allocator, argument);
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
-                return if (is_work) printJobsWorkHelp() else printJobsListHelp();
+                if (is_work) return printJobsWorkHelp();
+                return if (is_schedule) printJobsScheduleHelp() else printJobsListHelp();
             }
         }
-        return if (is_work) runJobsWork(init, job_args.items) else runJobsList(init);
+        if (is_work) return runJobsWork(init, job_args.items);
+        return if (is_schedule) runJobsSchedule(init, job_args.items) else runJobsList(init);
     }
     if (std.mem.eql(u8, first_arg, "mail:test")) {
         var mail_args: std.ArrayList([]const u8) = .empty;
