@@ -40,6 +40,7 @@ test {
     _ = @import("body.zig");
     _ = @import("cli.zig");
     _ = @import("data.zig");
+    _ = @import("imap.zig");
     _ = @import("db.zig");
     _ = @import("diagnostic.zig");
     _ = @import("mangle.zig");

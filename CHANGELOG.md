@@ -63,6 +63,10 @@
 - Mail attachments: `Message.attachments` (filename, content type, bytes)
   wraps the message as `multipart/mixed` with base64 parts, and
   `ns mail:test --attach <file>` sends one from the CLI.
+- IMAP reading: `src/imap.zig` (LOGIN, LIST, SELECT, SEARCH, FETCH over
+  plain/STARTTLS, exact literal handling) and `ns mail:read` to list folders,
+  list the newest messages of one, or print a whole message with
+  `--show <seq>`.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

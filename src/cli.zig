@@ -23,6 +23,7 @@ const bindings = @import("bindings.zig");
 const navigation = @import("navigation.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
+const imap = @import("imap.zig");
 const jobs = @import("jobs.zig");
 const storage = @import("storage.zig");
 const test_runner = @import("test_runner.zig");
@@ -893,6 +894,7 @@ fn printHelp() !void {
             "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
             "  db:migrate    Apply pending migrations from migrations/\n" ++
             "  mail:test     Send a test email through the MAIL_* settings\n" ++
+            "  mail:read     List or print mail from an IMAP folder\n" ++
             "  test          Run the project's HTTP tests (test/*.test)\n" ++
             "  jobs:work     Run pending background jobs (--once, --queue <name>)\n" ++
             "  jobs:list     Show the newest background jobs\n" ++
@@ -1457,6 +1459,134 @@ fn runMailTest(init: std.process.Init, mail_args: []const []const u8) !void {
     std.debug.print("\x1b[32mSent.\x1b[0m\n", .{});
 }
 
+fn printMailReadHelp() !void {
+    std.debug.print(
+        "\x1b[32mRead mail from the configured IMAP server.\x1b[0m\n" ++
+            "Usage: ns mail:read [--folder <name>] [--limit <n>] [--show <seq>] [--folders]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --folder <name>  Folder to open (default INBOX)\n" ++
+            "  --limit <n>      Show the newest n messages (default 10)\n" ++
+            "  --show <seq>     Print the whole message with that sequence number\n" ++
+            "  --folders        List the folders and exit\n" ++
+            "\x1b[34mEnvironment:\x1b[0m MAIL_HOST, MAIL_PORT (143 plain, 993 tls),\n" ++
+            "  MAIL_USERNAME, MAIL_PASSWORD, MAIL_INSECURE=1 for self-signed servers.\n",
+        .{},
+    );
+}
+
+fn runMailRead(init: std.process.Init, read_args: []const []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    var folder: []const u8 = "INBOX";
+    var limit: usize = 10;
+    var show: ?u32 = null;
+    var want_folders = false;
+    var i: usize = 0;
+    while (i < read_args.len) : (i += 1) {
+        const arg = read_args[i];
+        if (std.mem.eql(u8, arg, "--folders")) {
+            want_folders = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--folder") or std.mem.eql(u8, arg, "--limit") or std.mem.eql(u8, arg, "--show")) {
+            i += 1;
+            if (i >= read_args.len) {
+                std.debug.print("Missing value for {s}.\n", .{arg});
+                std.process.exit(2);
+            }
+            if (std.mem.eql(u8, arg, "--folder")) {
+                folder = read_args[i];
+            } else if (std.mem.eql(u8, arg, "--limit")) {
+                limit = std.fmt.parseInt(usize, read_args[i], 10) catch limit;
+            } else {
+                show = std.fmt.parseInt(u32, read_args[i], 10) catch null;
+            }
+            continue;
+        }
+        std.debug.print("Unknown mail:read option {s}. Usage: ns mail:read [--folder <name>] [--limit <n>] [--show <seq>] [--folders]\n", .{arg});
+        std.process.exit(2);
+    }
+
+    const encryption = if (try envSetting(init, io, allocator, "MAIL_ENCRYPTION")) |value| mail.parseEncryption(value) else .none;
+    const insecure = if (try envSetting(init, io, allocator, "MAIL_INSECURE")) |value|
+        std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true")
+    else
+        false;
+    const username = (try envSetting(init, io, allocator, "MAIL_USERNAME")) orelse {
+        std.debug.print("MAIL_USERNAME is not set. Add it to .env to read mail.\n", .{});
+        std.process.exit(2);
+    };
+    const settings = imap.Settings{
+        .host = (try envSetting(init, io, allocator, "MAIL_HOST")) orelse "127.0.0.1",
+        .port = if (try envSetting(init, io, allocator, "MAIL_PORT")) |value| (parsePort(value) catch 143) else 143,
+        .encryption = switch (encryption) {
+            .none => .none,
+            .starttls => .starttls,
+            .tls => .tls,
+        },
+        .username = username,
+        .password = (try envSetting(init, io, allocator, "MAIL_PASSWORD")) orelse "",
+        .insecure = insecure,
+    };
+
+    const client = imap.Client.open(io, allocator, settings) catch |err| {
+        std.debug.print("\x1b[31mCould not connect: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+    defer client.close();
+
+    if (want_folders) {
+        const folders = client.listFolders(allocator) catch |err| {
+            std.debug.print("Could not list folders: {}\n", .{err});
+            std.process.exit(1);
+        };
+        defer imap.freeFolders(allocator, folders);
+        for (folders) |name| std.debug.print("  {s}\n", .{name});
+        return;
+    }
+
+    _ = client.select(folder) catch |err| {
+        std.debug.print("Could not open {s}: {}\n", .{ folder, err });
+        std.process.exit(1);
+    };
+    if (show) |sequence| {
+        const raw = client.fetch(allocator, sequence, "RFC822") catch |err| {
+            std.debug.print("Could not fetch {d}: {}\n", .{ sequence, err });
+            std.process.exit(1);
+        };
+        defer allocator.free(raw);
+        std.debug.print("{s}\n", .{raw});
+        return;
+    }
+    const numbers = client.searchAll(allocator) catch |err| {
+        std.debug.print("Could not search: {}\n", .{err});
+        std.process.exit(1);
+    };
+    defer allocator.free(numbers);
+    if (numbers.len == 0) {
+        std.debug.print("{s}: empty.\n", .{folder});
+        return;
+    }
+    std.debug.print("{s}: {d} message(s), newest {d}:\n", .{ folder, numbers.len, @min(limit, numbers.len) });
+    const start = if (numbers.len > limit) numbers.len - limit else 0;
+    var index = start;
+    while (index < numbers.len) : (index += 1) {
+        const sequence = numbers[index];
+        const header = client.fetch(allocator, sequence, "RFC822.HEADER") catch |err| {
+            std.debug.print("  {d:>4}  (header fetch failed: {})\n", .{ sequence, err });
+            continue;
+        };
+        defer allocator.free(header);
+        std.debug.print("  {d:>4}  {s}  {s}\n        {s}\n", .{
+            sequence,
+            imap.headerField(header, "Date"),
+            imap.headerField(header, "From"),
+            imap.headerField(header, "Subject"),
+        });
+    }
+    std.debug.print("\nUse \x1b[36mns mail:read --folder \"{s}\" --show <seq>\x1b[0m for the whole message.\n", .{folder});
+}
+
 fn printDbMigrateHelp() !void {
     std.debug.print(
         "\x1b[32mApply pending schema migrations from `migrations/`.\x1b[0m\n" ++
@@ -1748,6 +1878,15 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
+    }
+    if (std.mem.eql(u8, first_arg, "mail:read")) {
+        var read_args: std.ArrayList([]const u8) = .empty;
+        defer read_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try read_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printMailReadHelp();
+        }
+        return runMailRead(init, read_args.items);
     }
     if (std.mem.eql(u8, first_arg, "jobs:retry")) {
         var retry_args: std.ArrayList([]const u8) = .empty;

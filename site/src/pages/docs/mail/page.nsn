@@ -60,6 +60,15 @@ ns mail:test --to you@example.com --subject "Hello" --body "It works."</code></p
     <code class="font-mono">mail(to, subject, body, html?)</code> runs from a page script and posts to <code class="font-mono">/_norsa/mail</code>, which the server answers with the same CSRF check as form actions. Like <code class="font-mono">query()</code>, only calls written in the project's sources are accepted: the server scans <code class="font-mono">src/</code> for <code class="font-mono">mail(...)</code> calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address.
 </p>
 
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Read mail (IMAP)</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns mail:read                       # newest 10 in INBOX
+ns mail:read --folder "Junk Mail"   # any folder
+ns mail:read --folders             # list folders
+ns mail:read --show 42             # print one whole message</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Reads over IMAP from the same <code class="font-mono">MAIL_HOST</code>, <code class="font-mono">MAIL_USERNAME</code> and <code class="font-mono">MAIL_PASSWORD</code> (port 143 plain or 993 TLS). Servers usually refuse a plaintext login, so set <code class="font-mono">MAIL_ENCRYPTION=starttls</code> (or <code class="font-mono">tls</code> for 993) - and <code class="font-mono">MAIL_INSECURE=1</code> for a self-signed local server. In project code, <code class="font-mono">src/imap.zig</code> exposes the same client: <code class="font-mono">listFolders</code>, <code class="font-mono">select</code>, <code class="font-mono">searchAll</code> and <code class="font-mono">fetch</code>.
+</p>
+
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Attachments</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns mail:test --to you@example.com --attach ./invoice.pdf</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
