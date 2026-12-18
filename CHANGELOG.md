@@ -13,6 +13,11 @@
   calls written in the project sources: literal arguments must match exactly,
   non-literals match anything, and the recipient must be a literal, so the
   endpoint cannot become an open relay.
+- Background jobs: a `norsa_jobs` table in the project database (SQLite or
+  Postgres) plus `ns jobs:work [--once] [--queue <name>]` and `ns jobs:list`.
+  Workers claim rows atomically, retry with exponential backoff (5 attempts),
+  recover jobs from crashed workers after a lock timeout, and run JSON payloads
+  of `{"type":"mail", ...}` or `{"type":"sql", ...}`. No external broker.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

@@ -44,6 +44,7 @@ test {
     _ = @import("diagnostic.zig");
     _ = @import("mangle.zig");
     _ = @import("mail.zig");
+    _ = @import("jobs.zig");
     _ = @import("migrate.zig");
     _ = @import("minify.zig");
     _ = @import("navigation.zig");

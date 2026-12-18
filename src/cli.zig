@@ -23,6 +23,7 @@ const bindings = @import("bindings.zig");
 const navigation = @import("navigation.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
+const jobs = @import("jobs.zig");
 const mail = @import("mail.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
@@ -822,6 +823,8 @@ fn printHelp() !void {
             "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
             "  db:migrate    Apply pending migrations from migrations/\n" ++
             "  mail:test     Send a test email through the MAIL_* settings\n" ++
+            "  jobs:work     Run pending background jobs (--once, --queue <name>)\n" ++
+            "  jobs:list     Show the newest background jobs\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -1069,6 +1072,100 @@ fn printDbRestoreHelp() !void {
             "  Set `DB_BACKUPS=off` in `.env` to stop making copies.\n",
         .{},
     );
+}
+
+fn printJobsWorkHelp() !void {
+    std.debug.print(
+        "\x1b[32mRun pending background jobs from the project database.\x1b[0m\n" ++
+            "Usage: ns jobs:work [--once] [--queue <name>]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --once         Run the available jobs, then exit\n" ++
+            "  --queue <name> Queue to drain (default `default`)\n" ++
+            "  --help, -h     Show this help\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Jobs live in the `norsa_jobs` table (created on first use). A\n" ++
+            "  claimed job is retried with backoff up to 5 attempts, then marked\n" ++
+            "  `failed`; a crashed worker's job comes back after the lock expires.\n" ++
+            "  Payloads are JSON objects with a type field (mail or sql).\n",
+        .{},
+    );
+}
+
+fn printJobsListHelp() !void {
+    std.debug.print(
+        "\x1b[32mShow the newest background jobs.\x1b[0m\n" ++
+            "Usage: ns jobs:list\n",
+        .{},
+    );
+}
+
+fn runJobsWork(init: std.process.Init, job_args: []const []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    var once = false;
+    var queue: []const u8 = jobs.default_queue;
+    var i: usize = 0;
+    while (i < job_args.len) : (i += 1) {
+        const argument = job_args[i];
+        if (std.mem.eql(u8, argument, "--once")) {
+            once = true;
+        } else if (std.mem.eql(u8, argument, "--queue")) {
+            i += 1;
+            if (i >= job_args.len) {
+                std.debug.print("Missing value for --queue. Usage: ns jobs:work [--once] [--queue <name>]\n", .{});
+                std.process.exit(2);
+            }
+            queue = job_args[i];
+        } else {
+            std.debug.print("Unknown jobs:work option {s}. Usage: ns jobs:work [--once] [--queue <name>]\n", .{argument});
+            std.process.exit(2);
+        }
+    }
+
+    const configured = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, configured);
+    try jobs.ensureSchema(io, allocator);
+    if (try resolveMailSettings(init, io, allocator)) |mail_settings| jobs.mail_settings = mail_settings;
+
+    std.debug.print("Running jobs from queue \x1b[36m{s}\x1b[0m{s}.\n", .{ queue, if (once) " (once)" else " (Ctrl+C to stop)" });
+    while (true) {
+        const ran = jobs.runOnce(io, allocator, queue) catch |err| {
+            std.debug.print("\x1b[31mjob runner: {}\x1b[0m\n", .{err});
+            std.process.exit(1);
+        };
+        if (once) {
+            if (!ran) std.debug.print("No pending jobs.\n", .{});
+            return;
+        }
+        if (!ran) std.Io.sleep(io, std.Io.Duration.fromMilliseconds(1000), .awake) catch {};
+    }
+}
+
+fn runJobsList(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const configured = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, configured);
+    try jobs.ensureSchema(io, allocator);
+
+    var entries: std.ArrayListUnmanaged(jobs.Entry) = .empty;
+    defer jobs.freeList(allocator, &entries);
+    try jobs.list(io, allocator, &entries, 50);
+    if (entries.items.len == 0) {
+        std.debug.print("No jobs.\n", .{});
+        return;
+    }
+    for (entries.items) |entry| {
+        std.debug.print("{s}  {s}  {s}  attempts {d}  {s}\n", .{
+            entry.id, entry.queue, entry.state, entry.attempts, entry.last_error orelse "",
+        });
+    }
 }
 
 fn printMailTestHelp() !void {
@@ -1416,6 +1513,18 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
+    }
+    if (std.mem.eql(u8, first_arg, "jobs:work") or std.mem.eql(u8, first_arg, "jobs:list")) {
+        const is_work = std.mem.eql(u8, first_arg, "jobs:work");
+        var job_args: std.ArrayList([]const u8) = .empty;
+        defer job_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try job_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
+                return if (is_work) printJobsWorkHelp() else printJobsListHelp();
+            }
+        }
+        return if (is_work) runJobsWork(init, job_args.items) else runJobsList(init);
     }
     if (std.mem.eql(u8, first_arg, "mail:test")) {
         var mail_args: std.ArrayList([]const u8) = .empty;
