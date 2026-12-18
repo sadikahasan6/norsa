@@ -122,6 +122,101 @@ const KEYWORDS = {
       "- Throws when the statement fails, with the database's own error message.",
     ].join("\n"),
   },
+  mail: {
+    insert: "mail(\"${1:to@example.com}\", \"${2:Subject}\", \"${3:Body}\")$0",
+    doc: [
+      "**`mail(to, subject, body, html?)`** - asks the server to send an email (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    mail(\"you@example.com\", \"Receipt\", \"Thanks for your order!\");",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Configured by `MAIL_*` in `.env`; check it with `ns mail:test`.",
+      "- Only calls written in this project's sources are accepted, and the recipient must be a string literal.",
+    ].join("\n"),
+  },
+  upload: {
+    insert: "upload(${1:file})$0",
+    doc: [
+      "**`upload(file, fields?)`** - stores a file on the server (inside `<norsa:script>`)",
+      "",
+      "```nsn",
+      "<norsa:script>",
+      "    const stored = upload(file);",
+      "    // { key, url, size, type, width, height }",
+      "</norsa:script>",
+      "```",
+      "",
+      "- Images (PNG, JPEG, GIF, WebP) and PDF only; size capped by `STORAGE_MAX_BYTES`.",
+      "- Large photos: `shrinkImage(file, 1024)` first.",
+    ].join("\n"),
+  },
+  validate: {
+    insert: "validate(${1:value}, { required: true })$0",
+    doc: [
+      "**`validate(value, rules)`** - checks one value",
+      "",
+      "- Returns `{ ok, value, errors, message }`.",
+      "- Rules: `required, email, url, integer, number, min, max, minValue, maxValue, oneOf, pattern, custom`.",
+    ].join("\n"),
+  },
+  validateFields: {
+    insert: "validateFields(${1:values}, { ${2:name}: { required: true } })$0",
+    doc: [
+      "**`validateFields(values, schema)`** - checks a whole form",
+      "",
+      "- Returns `{ ok, values, errors }` with one message per field.",
+    ].join("\n"),
+  },
+  setLocale: {
+    insert: "setLocale(\"${1:bn}\")$0",
+    doc: [
+      "**`setLocale(locale)`** - switches the active language",
+      "",
+      "- Remembered in localStorage and reflected in `<html lang>`.",
+      "- Catalogs come from `setMessages({ en: {...}, bn: {...} })`; strings are read with `t(\"key\")`.",
+    ].join("\n"),
+  },
+  getLocale: {
+    insert: "getLocale()$0",
+    doc: ["**`getLocale()`** - the active language code (e.g. `en`, `bn`)."].join("\n"),
+  },
+  setMessages: {
+    insert: "setMessages({ en: { ${1:key}: \"${2:Text}\" } })$0",
+    doc: ["**`setMessages(catalogs)`** - registers translation catalogs keyed by locale."].join("\n"),
+  },
+  t: {
+    insert: "t(\"${1:key}\")$0",
+    doc: [
+      "**`t(key, params?)`** - translates a message",
+      "",
+      "- Falls back to `en`, then to the key itself; `{name}` placeholders come from `params`.",
+      "- `tp(key, count)` picks `key.one` / `key.other`.",
+    ].join("\n"),
+  },
+  model: {
+    insert: "model(\"${1:orders}\", { ${2:find}: \"SELECT * FROM ${1:orders} WHERE id = $1\" })$0",
+    doc: [
+      "**`model(name, statements)`** - groups named SQL under one object",
+      "",
+      "```nsn",
+      "const Orders = model(\"orders\", { find: \"SELECT * FROM orders WHERE id = $1\" });",
+      "Orders.find(42).first;",
+      "```",
+      "",
+      "- Each method returns `{ rows, first }`; the SQL must be written literally in the project.",
+    ].join("\n"),
+  },
+  shrinkImage: {
+    insert: "shrinkImage(${1:file}, ${2:1024}).then((small) => { $0 })",
+    doc: ["**`shrinkImage(file, maxSize)`** - resizes an image in the browser before upload; resolves with a PNG `File`."].join("\n"),
+  },
+  tx: {
+    insert: "tx(() => { ${1:query(...);} })$0",
+    doc: ["**`tx(fn)`** - runs every `query()` inside `fn` in one transaction: all commit, or all roll back."].join("\n"),
+  },
   ws: {
     insert: "ws(\"/_norsa/ws/${1:room}\", (msg) => {\n  $0\n})",
     doc: [

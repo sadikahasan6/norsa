@@ -49,5 +49,58 @@
       "</${1:Name}>"
     ],
     "description": "Capitalized Norsa component element with a slot"
+  },
+
+  "Norsa Script Block": {
+    "prefix": "norsa:script",
+    "body": [
+      "<norsa:script>",
+      "    $0",
+      "</norsa:script>"
+    ],
+    "description": "Client-side state and handlers for the page"
+  },
+  "Norsa Data Block": {
+    "prefix": "norsa:data",
+    "body": [
+      "<norsa:data>",
+      "    ${1:posts}: SELECT * FROM ${2:posts}",
+      "</norsa:data>"
+    ],
+    "description": "Server-run SELECT declarations seeded into the page"
+  },
+  "Norsa API Block": {
+    "prefix": "norsa:api",
+    "body": [
+      "<norsa:api>",
+      "    GET ${1:list}: SELECT * FROM ${2:items} ORDER BY id",
+      "    POST ${3:create}(${4:name}: required): INSERT INTO ${2:items} (${4:name}) VALUES ($body.${4:name})",
+      "</norsa:api>"
+    ],
+    "description": "Declarative JSON endpoints under src/api/**"
+  },
+  "Norsa Mail": {
+    "prefix": "mail",
+    "body": [
+      "mail(\"${1:to@example.com}\", \"${2:Subject}\", \"${3:Body}\");$0"
+    ],
+    "description": "Send an email through the server"
+  },
+  "Norsa Upload": {
+    "prefix": "upload",
+    "body": [
+      "const stored = upload(${1:file});$0"
+    ],
+    "description": "Store a file on the server"
+  },
+  "Norsa Validate": {
+    "prefix": "validate",
+    "body": [
+      "const check = validateFields(${1:values}, {",
+      "    ${2:email}: { required: true, email: true },",
+      "});",
+      "if (!check.ok) { ${3:errors} = check.errors; flush(); return; }$0"
+    ],
+    "description": "Validate form values before using them"
   }
 }

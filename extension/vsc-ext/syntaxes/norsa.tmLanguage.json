@@ -16,6 +16,9 @@
       "include": "#norsa-data"
     },
     {
+      "include": "#norsa-api"
+    },
+    {
       "include": "#tag-with-expression-attr"
     },
     {
@@ -145,8 +148,8 @@
           "name": "support.variable.norsa"
         },
         {
-          "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), ws(path, ...) joins a /_norsa/ws/<room> room, flush() re-renders bindings, onMount(fn), onDestroy(fn).",
-          "match": "(?<![.\\w$])(query|formData|goto|redirect|ws|flush|onMount|onDestroy)(?![\\w$])",
+          "comment": "Globals the runtime registers for every page: query(sql), formData(), goto(url), redirect(url), ws(path, ...), flush(), onMount(fn), onDestroy(fn), tx(fn), mail(...), upload(file), validate(...), validateFields(...), setLocale/getLocale/setMessages, model(name, statements) and shrinkImage(file, max).",
+          "match": "(?<![.\\w$])(query|formData|goto|redirect|ws|flush|onMount|onDestroy|tx|mail|upload|validate|validateFields|setLocale|getLocale|setMessages|model|shrinkImage)(?![\\w$])",
           "name": "support.function.norsa"
         },
         {
@@ -163,6 +166,66 @@
         },
         {
           "include": "source.js"
+        }
+      ]
+    },
+    "norsa-api": {
+      "comment": "<norsa:api> block: declarative JSON endpoints. Each line is `METHOD name(rules)?: SQL`; the SQL runs server-side with protocol parameters.",
+      "name": "meta.block.norsa-api.html",
+      "begin": "(?i)(<)(norsa:api)(?=[\\s/>])(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(>)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "end": "(?i)(</)(norsa:api)(\\s*>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.tag.begin.html"
+        },
+        "2": {
+          "name": "entity.name.tag.html"
+        },
+        "3": {
+          "name": "punctuation.definition.tag.end.html"
+        }
+      },
+      "contentName": "source.sql",
+      "patterns": [
+        {
+          "comment": "The method and endpoint name before the colon: POST create(number: required): INSERT ...",
+          "match": "^[ \\t]*((GET|POST|PUT|PATCH|DELETE))[ \\t]+([A-Za-z_][\\w]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.norsa"
+            },
+            "3": {
+              "name": "variable.other.object.property.norsa"
+            }
+          }
+        },
+        {
+          "comment": "Validation rules in the parentheses after the endpoint name.",
+          "match": "\\([^)]*\\)(?=[ \\t]*:)",
+          "name": "meta.parameter.norsa"
+        },
+        {
+          "comment": "Server-bound tokens: $body.field, $query.name, $slug, $user.username, $header.x_api_key, $verify.hmac.",
+          "match": "\\$(body|query|user|header|verify)(\\.[\\w.]+)?",
+          "name": "variable.parameter.norsa"
+        },
+        {
+          "match": "\\$slug\\b",
+          "name": "variable.parameter.norsa"
+        },
+        {
+          "include": "source.sql"
         }
       ]
     },
