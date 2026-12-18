@@ -16,7 +16,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
 
-[08 · Components Browse all 55 norsa-components with previews and API references. Browse components →](/components)
+[08 · Components Browse all 56 norsa-components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 

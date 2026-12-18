@@ -1158,6 +1158,19 @@ fn printDbStudioHelp() !void {
     );
 }
 
+fn printInitMailHelp() !void {
+    std.debug.print(
+        "\x1b[32mConfigure outgoing email in .env.\x1b[0m\n" ++
+            "Usage: ns init mail\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Writes MAIL_HOST, MAIL_PORT, MAIL_ENCRYPTION and MAIL_FROM with\n" ++
+            "  local-development defaults (a local SMTP server on port 25).\n" ++
+            "  Existing values are updated in place; other lines stay as they are.\n" ++
+            "  Send a test with `ns mail:test`.\n",
+        .{},
+    );
+}
+
 fn printInitHelp() !void {
     std.debug.print(
         "\x1b[32mCreate a Norsa project in the current directory.\x1b[0m\n" ++
@@ -1439,6 +1452,14 @@ pub fn run(init: std.process.Init) !void {
                 std.process.exit(2);
             }
             return initializeAuth(init);
+        }
+        if (std.mem.eql(u8, next_arg, "mail")) {
+            while (args_it.next()) |argument| {
+                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitMailHelp();
+                std.debug.print("Unknown option for `ns init mail`: {s}. Usage: ns init mail [--help]\n", .{argument});
+                std.process.exit(2);
+            }
+            return initializeMail(init);
         }
         if (std.mem.eql(u8, next_arg, "data")) {
             while (args_it.next()) |argument| {
@@ -2286,6 +2307,35 @@ fn activeEnvLine(contents: []const u8, key: []const u8) bool {
 fn keyGroup(key: []const u8) []const u8 {
     const underscore = std.mem.indexOfScalar(u8, key, '_') orelse return key;
     return key[0..underscore];
+}
+
+/// `ns init mail`: writes the MAIL_* block into `.env` with local defaults.
+fn initializeMail(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init mail");
+
+    const cwd = std.Io.Dir.cwd();
+    var contents = cwd.readFileAlloc(io, ".env", allocator, .limited(env_file_limit)) catch |err| switch (err) {
+        error.FileNotFound => try allocator.dupe(u8, fresh_env_header),
+        else => return err,
+    };
+    const settings = [_]struct { key: []const u8, value: []const u8 }{
+        .{ .key = "MAIL_HOST", .value = "127.0.0.1" },
+        .{ .key = "MAIL_PORT", .value = "25" },
+        .{ .key = "MAIL_ENCRYPTION", .value = "none" },
+        .{ .key = "MAIL_FROM", .value = "Norsa <norsa@localhost>" },
+    };
+    for (settings) |setting| {
+        const next = try setEnvValue(allocator, contents, setting.key, setting.value);
+        allocator.free(contents);
+        contents = next;
+    }
+    try cwd.writeFile(io, .{ .sub_path = ".env", .data = contents });
+    allocator.free(contents);
+
+    std.debug.print("Mail configured: SMTP \x1b[36m{s}:{s}\x1b[0m. Edit MAIL_* in .env for another server.\n", .{ "127.0.0.1", "25" });
+    std.debug.print("Send a test with \x1b[36mns mail:test --to you@example.com\x1b[0m.\n", .{});
 }
 
 /// Rewrites the lines for `key` so `key=value` is what the `.env` reader finds

@@ -16,10 +16,11 @@ Version 0.1.4. Every page below is also one plain-text file, so a client can rea
 - [Development toolbar](https://sadikahasan6.github.io/norsa/llms/devtools.txt): Every page served by ns dev carries a small dev bar in the bottom-right corner. Click the Norsa leaf — or press Ctrl+Shift+D — and a taskbar...
 - [Production](https://sadikahasan6.github.io/norsa/llms/production.txt): Norsa builds a static bundle plus a small server that can resolve dynamic routes. You can deploy either one, or both — and the standalone server...
 - [Benchmarks](https://sadikahasan6.github.io/norsa/llms/benchmarks.txt): Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Every framework serves the same two endpoints — /plaintext (“Hello,...
+- [Mail](https://sadikahasan6.github.io/norsa/llms/mail.txt): Norsa sends email over SMTP. Settings live in MAIL_* variables (exported or in .env), the same way DB_* configures the database, and ns mail:test...
 
 ## Components
 
-All 55 components, each with a live preview, install snippet, usage code, and API reference:
+All 56 components, each with a live preview, install snippet, usage code, and API reference:
 
 - [Accordion](https://sadikahasan6.github.io/norsa/components/accordion/): A vertically stacked set of headings that reveal content.
 - [Alert](https://sadikahasan6.github.io/norsa/components/alert/): Displays a callout for user attention.
@@ -27,6 +28,7 @@ All 55 components, each with a live preview, install snippet, usage code, and AP
 - [AspectRatio](https://sadikahasan6.github.io/norsa/components/aspect-ratio/): Displays content within a fixed aspect ratio.
 - [Avatar](https://sadikahasan6.github.io/norsa/components/avatar/): An image element with a fallback for representing the user.
 - [Badge](https://sadikahasan6.github.io/norsa/components/badge/): Displays a badge or a component that looks like a badge.
+- [Barcode](https://sadikahasan6.github.io/norsa/components/barcode/): Renders a QR (2D) or Code 128 (linear) barcode as SVG.
 - [Breadcrumb](https://sadikahasan6.github.io/norsa/components/breadcrumb/): Displays the path to the current resource using a hierarchy of links.
 - [Button](https://sadikahasan6.github.io/norsa/components/button/): Displays a button or a component that looks like a button.
 - [ButtonGroup](https://sadikahasan6.github.io/norsa/components/button-group/): Groups related buttons into a single visual unit.

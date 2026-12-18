@@ -40,7 +40,7 @@ ORDER = [
 ]
 # Every routable page in the site, for sitemap.xml.
 PAGES_ROOT = ROOT / "site/src/pages"
-# Component showcase pages, listed in llms.txt so an agent can find all 55
+# Component showcase pages, listed in llms.txt so an agent can find all 56
 # without crawling the site. Descriptions come from each page's meta tag.
 COMPONENTS_ROOT = PAGES_ROOT / "components"
 
@@ -249,7 +249,7 @@ def write_llm(written, texts):
         "",
         "## Components",
         "",
-        "All 55 components, each with a live preview, install snippet, usage code, and API reference:",
+        "All 56 components, each with a live preview, install snippet, usage code, and API reference:",
         "",
     ]
     for page in sorted(COMPONENTS_ROOT.glob("*/page.nsn")):
