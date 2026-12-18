@@ -621,6 +621,29 @@ return { rows: rows, first: rows.length > 0 ? rows[0] : null };
 }
 return m;
 };
-if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields, t: globalThis.t, tp: globalThis.tp, setLocale: globalThis.setLocale, getLocale: globalThis.getLocale, setMessages: globalThis.setMessages, model: globalThis.model });
+// `shrinkImage(file, maxSize)` scales an image down in the browser
+// (canvas) before upload, so large photos never leave the machine at
+// full size. Resolves with the original file when it already fits.
+globalThis.shrinkImage = (file, maxSize) => new Promise((resolve, reject) => {
+const limit = Number(maxSize) || 1024;
+const url = URL.createObjectURL(file);
+const image = new Image();
+image.onload = () => {
+const scale = Math.min(1, limit / Math.max(image.width, image.height));
+if (scale >= 1) { URL.revokeObjectURL(url); resolve(file); return; }
+const canvas = document.createElement('canvas');
+canvas.width = Math.max(1, Math.round(image.width * scale));
+canvas.height = Math.max(1, Math.round(image.height * scale));
+canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+canvas.toBlob((blob) => {
+URL.revokeObjectURL(url);
+if (!blob) { reject(new Error('shrinkImage: could not encode the image')); return; }
+resolve(new File([blob], (file.name || 'image') + '.png', { type: 'image/png' }));
+}, 'image/png');
+};
+image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('shrinkImage: not an image')); };
+image.src = url;
+});
+if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields, t: globalThis.t, tp: globalThis.tp, setLocale: globalThis.setLocale, getLocale: globalThis.getLocale, setMessages: globalThis.setMessages, model: globalThis.model, shrinkImage: globalThis.shrinkImage });
 globalThis.__n = __n;
 })();
