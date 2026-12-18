@@ -609,14 +609,28 @@ fn loadMailAllowlist(io: std.Io, allocator: std.mem.Allocator) void {
     mail.loadProjectStatements(io, allocator) catch |err| std.debug.print("mail allowlist: {}\n", .{err});
 }
 
-/// STORAGE_PATH and STORAGE_MAX_BYTES for uploaded files.
+/// STORAGE_* (and S3_* when the driver is s3) for uploaded files.
 fn setupStorage(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
-    const path = (envSetting(init, io, allocator, "STORAGE_PATH") catch null) orelse storage.default_path;
-    const limit = if (envSetting(init, io, allocator, "STORAGE_MAX_BYTES") catch null) |value|
-        (std.fmt.parseInt(usize, value, 10) catch storage.default_max_bytes)
+    const get = struct {
+        fn value(i: std.process.Init, io_: std.Io, a: std.mem.Allocator, key: []const u8) ?[]const u8 {
+            return envSetting(i, io_, a, key) catch null;
+        }
+    }.value;
+    const driver_value = get(init, io, allocator, "STORAGE_DRIVER") orelse "local";
+    const limit = if (get(init, io, allocator, "STORAGE_MAX_BYTES")) |text|
+        (std.fmt.parseInt(usize, text, 10) catch storage.default_max_bytes)
     else
         storage.default_max_bytes;
-    storage.configure(path, std.math.clamp(limit, 1024, 512 * 1024 * 1024));
+    storage.configure(.{
+        .driver = if (std.ascii.eqlIgnoreCase(driver_value, "s3")) .s3 else .local,
+        .path = get(init, io, allocator, "STORAGE_PATH") orelse storage.default_path,
+        .max_bytes = std.math.clamp(limit, 1024, 512 * 1024 * 1024),
+        .s3_endpoint = get(init, io, allocator, "S3_ENDPOINT") orelse "",
+        .s3_bucket = get(init, io, allocator, "S3_BUCKET") orelse "",
+        .s3_region = get(init, io, allocator, "S3_REGION") orelse "us-east-1",
+        .s3_access_key = get(init, io, allocator, "S3_ACCESS_KEY") orelse "",
+        .s3_secret_key = get(init, io, allocator, "S3_SECRET_KEY") orelse "",
+    });
 }
 
 /// Appends `text` as a JSON string literal. `<`, `>` and `&` are escaped so a

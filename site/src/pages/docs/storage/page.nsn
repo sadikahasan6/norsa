@@ -50,7 +50,20 @@ STORAGE_MAX_BYTES=8388608      # 8 MiB per file</code></pre>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Where the files live</h2>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
-    By default they are plain files in <code class="font-mono">storage/uploads/</code> next to your project - easy to inspect, back up, or copy to a CDN. Add <code class="font-mono">storage/</code> to <code class="font-mono">.gitignore</code>. An S3-compatible backend is planned; the URL the component returns is already relative, so switching later keeps pages unchanged.
+    By default they are plain files in <code class="font-mono">storage/uploads/</code> next to your project - easy to inspect, back up, or copy to a CDN. Add <code class="font-mono">storage/</code> to <code class="font-mono">.gitignore</code>.
+</p>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    For deployments, switch to any S3-compatible store (AWS S3, MinIO, Cloudflare R2, B2, Spaces). Requests are signed with AWS Signature Version 4, and <code class="font-mono">/uploads/&lt;name&gt;</code> keeps working by proxying reads from the bucket, so page URLs never change:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># .env
+STORAGE_DRIVER=s3
+S3_ENDPOINT=http://127.0.0.1:9000   # MinIO locally, or https://s3.amazonaws.com
+S3_BUCKET=my-app-uploads
+S3_REGION=us-east-1
+S3_ACCESS_KEY=...
+S3_SECRET_KEY=...</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    The bucket must already exist. For a local test, run <code class="font-mono">minio server ~/minio-data</code> and point <code class="font-mono">S3_ENDPOINT</code> at it.
 </p>
 
 <div class="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">

@@ -46,6 +46,20 @@ The type comes from the file's leading bytes, never from the client's filename o
 
 ## Where the files live
 
-By default they are plain files in `storage/uploads/` next to your project - easy to inspect, back up, or copy to a CDN. Add `storage/` to `.gitignore`. An S3-compatible backend is planned; the URL the component returns is already relative, so switching later keeps pages unchanged.
+By default they are plain files in `storage/uploads/` next to your project - easy to inspect, back up, or copy to a CDN. Add `storage/` to `.gitignore`.
+
+For deployments, switch to any S3-compatible store (AWS S3, MinIO, Cloudflare R2, B2, Spaces). Requests are signed with AWS Signature Version 4, and `/uploads/<name>` keeps working by proxying reads from the bucket, so page URLs never change:
+
+```
+# .env
+STORAGE_DRIVER=s3
+S3_ENDPOINT=http://127.0.0.1:9000   # MinIO locally, or https://s3.amazonaws.com
+S3_BUCKET=my-app-uploads
+S3_REGION=us-east-1
+S3_ACCESS_KEY=...
+S3_SECRET_KEY=...
+```
+
+The bucket must already exist. For a local test, run `minio server ~/minio-data` and point `S3_ENDPOINT` at it.
 
 [← Jobs](/docs/jobs) [Production →](/docs/production)

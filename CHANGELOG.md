@@ -29,6 +29,9 @@
   WebP, PDF; SVG and others are refused so nothing scriptable is served
   inline), size is capped by `STORAGE_MAX_BYTES` (8 MiB default), and files
   are served from `/uploads/<name>` in development and production alike.
+  `STORAGE_DRIVER=s3` stores into any S3-compatible bucket instead
+  (`S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`),
+  signing every request with AWS SigV4 and proxying reads from the bucket.
 - Validation helpers in the runtime: `validate(value, rules)` and
   `validateFields(values, schema)` with required, email, url, integer,
   number, min, max, minValue, maxValue, oneOf, pattern, matches and custom
