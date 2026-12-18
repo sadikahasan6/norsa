@@ -424,6 +424,23 @@ This is the friendly layer, not the security one: keep real invariants in the da
 
 `t(key, params)` looks a message up in the active locale, falls back to `en`, then to the key itself, and fills `{name}` placeholders from `params`. `tp(key, count)` picks `key.one` or `key.other`. `setLocale` remembers the choice in localStorage and updates `<html lang>`; catalogs come from `setMessages`, so an app can load them from its own files or database.
 
+## Models
+
+```
+<norsa:script>
+  const Orders = model("orders", {
+    find: "SELECT * FROM orders WHERE id = $1",
+    byStatus: "SELECT * FROM orders WHERE status = $1",
+    create: "INSERT INTO orders (code, total) VALUES ($1, $2)"
+  });
+
+  const order = Orders.find(42).first;   // row or null
+  Orders.create("AZM-1", 1200);
+</norsa:script>
+```
+
+`model(name, statements)` groups named, parameterized SQL under one object. Each method calls `query()` and returns `{ rows, first }`. The SQL text is written literally in your sources, so the server's statement allowlist accepts it - a model is organization, not magic.
+
 ## WebSockets
 
 `ws(path, onMessage, onStatus?)` connects the page to a room on the same server, at `/_norsa/ws/<room>` — the path after the prefix names the room, so `/_norsa/ws/chat/lobby` and `/_norsa/ws/room/42` are different rooms. Anything a client sends with `socket.send(data)`, every client in the room receives through its `onMessage` callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears `"open"`, `"close"` and `"error"`.
