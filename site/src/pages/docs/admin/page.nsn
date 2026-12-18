@@ -1,0 +1,37 @@
+<norsa:head>
+    <title>Admin scaffolding — Norsa</title>
+</norsa:head>
+
+<Badge variant="secondary">Tooling</Badge>
+<h1 class="mt-4 text-4xl font-bold tracking-tight">Admin scaffolding</h1>
+<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">ns init admin</code> reads the project database and writes CRUD pages for every user table under <code class="font-mono">src/pages/+admin/</code> - an overview, a searchable list, and an edit/create page - built with norsa-components.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Generate</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init db        # a database must be configured
+ns init admin
+ns dev             # then open /admin</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    For each table (skipping <code class="font-mono">norsa_*</code> and engine internals) it writes:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>src/pages/+admin/page.nsn              overview of every table
+src/pages/+admin/&lt;table&gt;/page.nsn      list: search, pagination, delete
+src/pages/+admin/&lt;table&gt;/[slug]/page.nsn
+                                      edit one row, or create with /new</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    The <code class="font-mono">+admin</code> folder needs a signed-in session, so run <code class="font-mono">ns init auth</code> too (or put the pages behind your own guard).
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Nothing is magic</h2>
+<ul class="mt-4 list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li>The pages are ordinary <code class="font-mono">.nsn</code> files: edit them, rename them, or delete the ones you do not want.</li>
+    <li>Writes go through <code class="font-mono">query(sql, params)</code> with the SQL written literally in the page, so the statement allowlist accepts it and values travel as parameters.</li>
+    <li>Re-running <code class="font-mono">ns init admin</code> overwrites the generated pages - customize after generating, or regenerate into a clean tree.</li>
+    <li>Generated forms are generic: business rules (approvals, stock, permissions) still belong in your own code.</li>
+</ul>
+
+<div class="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
+    <a href="/docs/testing" class="font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← Testing</a>
+    <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production →</a>
+</div>

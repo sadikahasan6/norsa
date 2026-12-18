@@ -34,6 +34,7 @@ comptime {
 // together. `main.zig` and `standalone.zig` are entry points and are left
 // out here.
 test {
+    _ = @import("admin.zig");
     _ = @import("api.zig");
     _ = @import("auth.zig");
     _ = @import("bindings.zig");

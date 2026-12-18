@@ -21,6 +21,7 @@ const request_body = @import("body.zig");
 const ws = @import("ws.zig");
 const bindings = @import("bindings.zig");
 const navigation = @import("navigation.zig");
+const admin = @import("admin.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const imap = @import("imap.zig");
@@ -2006,6 +2007,14 @@ pub fn run(init: std.process.Init) !void {
             }
             return initializeAuth(init);
         }
+        if (std.mem.eql(u8, next_arg, "admin")) {
+            while (args_it.next()) |argument| {
+                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitAdminHelp();
+                std.debug.print("Unknown option for `ns init admin`: {s}. Usage: ns init admin [--help]\n", .{argument});
+                std.process.exit(2);
+            }
+            return initializeAdmin(init);
+        }
         if (std.mem.eql(u8, next_arg, "mail")) {
             while (args_it.next()) |argument| {
                 if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitMailHelp();
@@ -2865,6 +2874,42 @@ fn activeEnvLine(contents: []const u8, key: []const u8) bool {
 fn keyGroup(key: []const u8) []const u8 {
     const underscore = std.mem.indexOfScalar(u8, key, '_') orelse return key;
     return key[0..underscore];
+}
+
+fn printInitAdminHelp() !void {
+    std.debug.print(
+        "\x1b[32mGenerate an admin panel from the project database.\x1b[0m\n" ++
+            "Usage: ns init admin\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  Writes CRUD pages under src/pages/+admin/ (protected by the +folder\n" ++
+            "  convention) for every user table: an overview, a searchable list\n" ++
+            "  and an edit/create page. Pages are ordinary .nsn files built with\n" ++
+            "  norsa-components - edit or delete them freely. Needs a configured\n" ++
+            "  database (`ns init db`).\n",
+        .{},
+    );
+}
+
+fn initializeAdmin(init: std.process.Init) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    try requireProject(io, "ns init admin");
+    const configured = (try resolveDbSettings(init, io, allocator)) orelse {
+        std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, configured);
+    const tables = admin.readSchema(io, allocator) catch |err| {
+        std.debug.print("\x1b[31mCould not read the schema: {}\x1b[0m\n", .{err});
+        std.process.exit(1);
+    };
+    defer admin.freeSchema(allocator, tables);
+    if (tables.len == 0) {
+        std.debug.print("No tables found in the database. Create some first.\n", .{});
+        return;
+    }
+    try admin.generate(init, tables);
+    std.debug.print("Admin pages: \x1b[32mcreated src/pages/+admin/\x1b[0m for {d} table(s).\n", .{tables.len});
 }
 
 /// `ns init mail`: writes the MAIL_* block into `.env` with local defaults.

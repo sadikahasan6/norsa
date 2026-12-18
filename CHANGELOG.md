@@ -74,6 +74,10 @@
 - SMTP robustness: EHLO capabilities are tracked (AUTH is only offered when
   advertised), STARTTLS re-issues EHLO, and TLS buffering matches the std
   client's requirements.
+- Admin scaffolding: `ns init admin` introspects the project database
+  (SQLite or Postgres) and writes CRUD pages for every user table under
+  `src/pages/+admin/` - overview, searchable/paginated list, and edit/create
+  pages with norsa-components, using parameterized SQL from the page sources.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time
