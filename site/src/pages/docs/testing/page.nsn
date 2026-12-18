@@ -1,0 +1,61 @@
+<norsa:head>
+    <title>Testing — Norsa</title>
+</norsa:head>
+
+<Badge variant="secondary">Tooling</Badge>
+<h1 class="mt-4 text-4xl font-bold tracking-tight">Testing</h1>
+<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">ns test</code> starts your app on a free port, sends the requests written in <code class="font-mono">test/*.test</code> files, checks the answers, and stops the server. No test framework to install and nothing to configure.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Write a test</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># test/home.test
+# The home page renders.
+GET /
+  expect 200
+  expect body contains "Checkout"
+
+# Signing in redirects to the protected page.
+POST /auth?/signin
+  body email=tester@localhost&amp;password=secret
+  header accept: application/json
+  expect 303
+
+# Unknown routes are 404s.
+GET /nope
+  expect 404</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    A line starting with an HTTP method (<code class="font-mono">GET</code>, <code class="font-mono">POST</code>, <code class="font-mono">PUT</code>, <code class="font-mono">PATCH</code>, <code class="font-mono">DELETE</code>, <code class="font-mono">HEAD</code>) starts a request; indented lines belong to it:
+</p>
+<div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="min-w-[36rem] w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400"><tr><th class="px-4 py-3">Directive</th><th class="px-4 py-3">Meaning</th></tr></thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3 font-mono">expect &lt;status&gt;</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The response status, e.g. <code class="font-mono">expect 200</code>.</td></tr>
+            <tr><td class="px-4 py-3 font-mono">expect body contains &lt;text&gt;</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The body contains the text (quotes around it are optional).</td></tr>
+            <tr><td class="px-4 py-3 font-mono">body &lt;payload&gt;</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The request body sent with POST/PUT/PATCH.</td></tr>
+            <tr><td class="px-4 py-3 font-mono">header &lt;name&gt;: &lt;value&gt;</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Adds a request header.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Lines starting with <code class="font-mono">#</code> are comments. A failing check prints the method, the target, what was expected, and a preview of the response.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Run it</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build          # tests run the built bundle
+ns test           # every .test under test/ or tests/
+ns test test/auth.test   # just one file or folder</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    The server runs with the project's own <code class="font-mono">.env</code> and database, so tests see the same data the app does. Point <code class="font-mono">DB_DATABASE</code> at a copy (SQLite) if a run must not touch the real data. The process exits non-zero when any file fails, which is what CI needs.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">What is not covered</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    These are HTTP-level tests: they check what the server sends, not what happens after the browser runs your page scripts. For the browser half (clicks, bindings, uploads) use a browser runner such as Playwright against <code class="font-mono">ns dev</code>.
+</p>
+
+<div class="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-6 text-sm dark:border-slate-800">
+    <a href="/docs/jobs" class="font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">← Jobs</a>
+    <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production →</a>
+</div>

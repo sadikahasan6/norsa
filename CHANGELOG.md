@@ -43,6 +43,11 @@
 - Jobs gained an `http` payload type (GET or POST to a URL, failing on
   4xx/5xx) and `ns jobs:retry <id>` to requeue a failed or finished job.
 - Production docs now include a Docker recipe for the standalone binary.
+- `ns test`: runs the project's HTTP tests from `test/` or `tests/`
+  (`*.test` files) against `ns serve` on a free port. Requests are
+  `METHOD /target` lines with `expect <status>`, `expect body contains <text>`,
+  `body <payload>` and `header <name>: <value>` directives; failures print the
+  response. Exits non-zero for CI.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

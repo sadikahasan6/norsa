@@ -60,6 +60,7 @@ test {
     _ = @import("studio.zig");
     _ = @import("styles.zig");
     _ = @import("template.zig");
+    _ = @import("test_runner.zig");
     _ = @import("worker_pool.zig");
     _ = @import("ws.zig");
     _ = @import("sqlite/sqlite.zig");

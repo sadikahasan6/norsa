@@ -25,6 +25,7 @@ const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const jobs = @import("jobs.zig");
 const storage = @import("storage.zig");
+const test_runner = @import("test_runner.zig");
 const mail = @import("mail.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
@@ -848,6 +849,7 @@ fn printHelp() !void {
             "  db:restore    Put back the newest automatic backup copy (SQLite)\n" ++
             "  db:migrate    Apply pending migrations from migrations/\n" ++
             "  mail:test     Send a test email through the MAIL_* settings\n" ++
+            "  test          Run the project's HTTP tests (test/*.test)\n" ++
             "  jobs:work     Run pending background jobs (--once, --queue <name>)\n" ++
             "  jobs:list     Show the newest background jobs\n" ++
             "  jobs:schedule Manage recurring (cron) job entries\n" ++
@@ -1526,7 +1528,7 @@ pub fn run(init: std.process.Init) !void {
     var args_it = try std.process.Args.Iterator.initAllocator(init.minimal.args, init.gpa);
     defer args_it.deinit();
 
-    _ = args_it.next();
+    const argv0 = args_it.next() orelse "ns";
     const first_arg = args_it.next() orelse return printWelcome();
 
     if (std.mem.eql(u8, first_arg, "--help") or std.mem.eql(u8, first_arg, "-h")) return printHelp();
@@ -1541,6 +1543,18 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         }
         return upgrade(init);
+    }
+    if (std.mem.eql(u8, first_arg, "test")) {
+        var test_args: std.ArrayList([]const u8) = .empty;
+        defer test_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
+                std.debug.print("Run the project's HTTP tests from test/ or tests/ (*.test).\nUsage: ns test [paths...]\n", .{});
+                return;
+            }
+            try test_args.append(std.heap.page_allocator, argument);
+        }
+        return test_runner.run(init, .{ .argv0 = argv0, .paths = test_args.items });
     }
     if (std.mem.eql(u8, first_arg, "dev")) {
         var dev_args: std.ArrayList([]const u8) = .empty;

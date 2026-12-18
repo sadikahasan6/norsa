@@ -18,6 +18,7 @@ Plain text copies of the site docs. Edit the `.nsn` page in
 - [Scripts](scripts.md) — `site/src/pages/docs/scripts/page.nsn`
 - [Uploads & storage](storage.md) — `site/src/pages/docs/storage/page.nsn`
 - [Templates & components](templates.md) — `site/src/pages/docs/templates/page.nsn`
+- [Testing](testing.md) — `site/src/pages/docs/testing/page.nsn`
 
 The same docs as files an AI client can fetch: `site/public/llms.txt`
 (a short index) and `site/public/llms-full.txt` (every page in one file).
