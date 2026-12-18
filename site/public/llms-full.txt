@@ -795,6 +795,7 @@ Every page served by `ns dev` carries a small dev bar in the bottom-right corner
 - Timers — Server render time, time to first byte, DOM content loaded, load event, transfer size, navigation type, uptime, and JS heap usage — plus a waterfall timeline of the render phases (routing, page read, component expansion, layout expansion, binding compilation, assembly), each bar positioned by start offset and duration on a shared time axis.
 - Routes — The matched route, its page file, and the layout chain — plus, at the bottom, every route in the project as clickable links with a filter box.
 - Components — Each component file the render expanded, with use counts ( ×N when a component appears more than once).
+- Jobs — Queue counts by state, the newest ten jobs with their last error, and the recurring (cron) entries with their last run. Read from the project database through a dev-only endpoint.
 - Database — Connection status with a dot: green when connected, red when the connection failed or no DB_* settings exist. Queries executed in this tab and the last SQL statement, with status and duration. For SQLite the row also shows the file size, re-read on each page load. A Mail section counts mail(...) calls made in this tab, with the last recipient, subject, status and duration.
 - Hot reload — Watcher state, poll interval, and counters for polls, reloads, re-renders, and navigations — plus Re-render now and Reload page actions.
 - Logs — console.warn and console.error output, uncaught errors, and unhandled promise rejections captured in this tab.

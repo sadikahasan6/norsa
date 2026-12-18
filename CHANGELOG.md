@@ -86,6 +86,9 @@
   from the file header, checked against `STORAGE_MAX_DIMENSION` (8000
   default), and included as `width`/`height`. `shrinkImage(file, maxSize)`
   rescales an image in the browser with a canvas before upload.
+- Dev toolbar: a Jobs tab shows queue counts, recent jobs and cron
+  entries, read from the project database through the dev-only
+  `/__norsa_jobs` endpoint.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

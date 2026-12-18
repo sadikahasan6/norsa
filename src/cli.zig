@@ -3952,6 +3952,100 @@ const DevIdleGuard = struct {
     }
 };
 
+/// Queue counts, recent jobs and schedule entries for the Jobs tab.
+fn devJobsJson(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    try out.appendSlice(allocator, "{\"configured\":");
+    try out.appendSlice(allocator, if (db.configured) "true" else "false");
+    try out.appendSlice(allocator, ",\"counts\":{");
+    if (db.configured) {
+        if (db.pgQuery(io, arena, "SELECT state, COUNT(*) AS n FROM norsa_jobs GROUP BY state", &.{})) |counts| {
+            for (counts.rows, 0..) |row, index| {
+                if (index > 0) try out.append(allocator, ',');
+                const state_text = switch (row[0]) {
+                    .text => |value| value,
+                    else => "?",
+                };
+                try db.appendJsonString(allocator, &out, state_text);
+                const count = switch (row[1]) {
+                    .integer => |value| value,
+                    else => 0,
+                };
+                try out.print(allocator, ":{d}", .{count});
+            }
+        } else |_| {}
+    }
+    try out.appendSlice(allocator, "},\"jobs\":[");
+    if (db.configured) {
+        if (db.pgQuery(io, arena, "SELECT id, queue, state, attempts, coalesce(last_error, '') FROM norsa_jobs ORDER BY created_at DESC LIMIT 10", &.{})) |recent| {
+            for (recent.rows, 0..) |row, index| {
+                if (index > 0) try out.append(allocator, ',');
+                const id = switch (row[0]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                const queue = switch (row[1]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                const state_text = switch (row[2]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                const attempts = switch (row[3]) {
+                    .integer => |value| value,
+                    else => 0,
+                };
+                const last_error = switch (row[4]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                try out.appendSlice(allocator, "{\"id\":");
+                try db.appendJsonString(allocator, &out, id);
+                try out.appendSlice(allocator, ",\"queue\":");
+                try db.appendJsonString(allocator, &out, queue);
+                try out.appendSlice(allocator, ",\"state\":");
+                try db.appendJsonString(allocator, &out, state_text);
+                try out.print(allocator, ",\"attempts\":{d},\"last_error\":", .{attempts});
+                try db.appendJsonString(allocator, &out, last_error);
+                try out.append(allocator, '}');
+            }
+        } else |_| {}
+    }
+    try out.appendSlice(allocator, "],\"schedule\":[");
+    if (db.configured) {
+        if (db.pgQuery(io, arena, "SELECT name, cron, coalesce(last_run, 0) FROM norsa_jobs_schedule ORDER BY name", &.{})) |entries| {
+            for (entries.rows, 0..) |row, index| {
+                if (index > 0) try out.append(allocator, ',');
+                const name = switch (row[0]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                const cron = switch (row[1]) {
+                    .text => |value| value,
+                    else => "",
+                };
+                const last_run = switch (row[2]) {
+                    .integer => |value| value,
+                    else => 0,
+                };
+                try out.appendSlice(allocator, "{\"name\":");
+                try db.appendJsonString(allocator, &out, name);
+                try out.appendSlice(allocator, ",\"cron\":");
+                try db.appendJsonString(allocator, &out, cron);
+                try out.print(allocator, ",\"last_run\":{d}}}", .{last_run});
+            }
+        } else |_| {}
+    }
+    try out.appendSlice(allocator, "]}");
+    return out.toOwnedSlice(allocator);
+}
+
 fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     const allocator = std.heap.page_allocator;
     // Each request reads context recorded for it alone; a failure from the
@@ -4024,6 +4118,27 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
                 .{ .name = "cache-control", .value = "no-store" },
             },
         });
+        return;
+    }
+
+    // The dev toolbar's Jobs tab reads the queue and schedule from here.
+    if (std.mem.eql(u8, pollPathname(request.head.target), "/__norsa_jobs")) {
+        if (devJobsJson(io, allocator)) |json| {
+            defer allocator.free(json);
+            try request.respond(json, .{
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+        } else |_| {
+            try request.respond("{\"configured\":false}", .{
+                .extra_headers = &.{
+                    .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+                    .{ .name = "cache-control", .value = "no-store" },
+                },
+            });
+        }
         return;
     }
 
@@ -5000,7 +5115,7 @@ const debug_bar_client =
     \\const defaults = {
     \\  open: false, tab: 'request', light: false, requests: 0, polls: 0, queries: 0, mails: 0,
     \\  reloads: 0, renders: 0, navs: 0, lastReload: null, lastRender: null,
-    \\  lastNav: null, logs: [], lastQuery: null, lastMail: null
+    \\  lastNav: null, logs: [], lastQuery: null, lastMail: null, jobs: null
     \\};
     \\const saved = (() => {
     \\  try {
@@ -5143,6 +5258,7 @@ const debug_bar_client =
     \\  '<button class="nd-tab" data-tab="routes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="5" r="2"></circle><path d="M8 19h6a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h7"></path></svg><span>Routes</span></button>' +
     \\  '<button class="nd-tab" data-tab="components"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"></path><path d="M4 7.5 12 12l8-4.5M12 12v9"></path></svg><span>Components</span></button>' +
     \\  '<button class="nd-tab" data-tab="database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg><span class="nd-tab-dot nd-bad" id="nd-db-tab-dot"></span><span>Database</span></button>' +
+    \\  '<button class="nd-tab" data-tab="jobs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path><circle cx="12" cy="12" r="4"></circle></svg><span>Jobs</span></button>' +
     \\  '<button class="nd-tab" data-tab="hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 4v5h-5"></path></svg><span>Hot reload</span></button>' +
     \\  '<button class="nd-tab" data-tab="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="m7 9 3 3-3 3M13 15h4"></path></svg><span>Logs</span></button>' +
     \\  '</nav>' +
@@ -5503,6 +5619,41 @@ const debug_bar_client =
     \\  }
     \\  return frag;
     \\};
+    \\const renderJobs = () => {
+    \\  const frag = document.createDocumentFragment();
+    \\  const info = state.jobs;
+    \\  if (!info) {
+    \\    frag.appendChild(note('Loading…'));
+    \\    fetch('/__norsa_jobs', { cache: 'no-store' }).then((response) => response.json()).then((data) => {
+    \\      state.jobs = data;
+    \\      if (state.open && state.tab === 'jobs') renderBody();
+    \\    }).catch(() => {
+    \\      state.jobs = { configured: false };
+    \\      if (state.open && state.tab === 'jobs') renderBody();
+    \\    });
+    \\    return frag;
+    \\  }
+    \\  if (!info.configured) {
+    \\    frag.appendChild(note('No database configured, so there is no job queue.'));
+    \\    return frag;
+    \\  }
+    \\  frag.appendChild(section('Queue'));
+    \\  const counts = info.counts || {};
+    \\  const names = Object.keys(counts);
+    \\  if (!names.length) frag.appendChild(note('No jobs in the queue.'));
+    \\  for (const name of names) frag.appendChild(row(name, counts[name], name === 'failed' ? 'bad' : name === 'pending' ? 'info' : 'ok'));
+    \\  frag.appendChild(section('Recent jobs'));
+    \\  const jobs = info.jobs || [];
+    \\  if (!jobs.length) frag.appendChild(note('No jobs yet.'));
+    \\  for (const job of jobs) {
+    \\    frag.appendChild(row(String(job.id).slice(0, 12), job.queue + ' · ' + job.state + ' · attempts ' + job.attempts + (job.last_error ? ' · ' + job.last_error : ''), job.state === 'failed' ? 'bad' : job.state === 'done' ? 'ok' : 'info'));
+    \\  }
+    \\  frag.appendChild(section('Schedule'));
+    \\  const schedule = info.schedule || [];
+    \\  if (!schedule.length) frag.appendChild(note('No recurring entries. Add one with ns jobs:schedule add.'));
+    \\  for (const entry of schedule) frag.appendChild(row(entry.name, entry.cron + ' · last run ' + (entry.last_run ? new Date(entry.last_run * 60000).toLocaleString() : 'never')));
+    \\  return frag;
+    \\};
     \\const renderDatabase = () => {
     \\  const frag = document.createDocumentFragment();
     \\  const database = dbInfo();
@@ -5601,7 +5752,7 @@ const debug_bar_client =
     \\};
     \\const renderBody = () => {
     \\  const info = serverInfo();
-    \\  const builders = { request: renderRequest, routes: renderRoutes, components: renderComponents, timers: renderTimers, database: renderDatabase, hot: renderHot, logs: renderLogs };
+    \\  const builders = { request: renderRequest, routes: renderRoutes, components: renderComponents, timers: renderTimers, database: renderDatabase, jobs: renderJobs, hot: renderHot, logs: renderLogs };
     \\  const builder = builders[state.tab] || renderRequest;
     \\  // Rebuilding a tab preserves the reader's place in the panel instead of
     \\  // jumping back to the top.
