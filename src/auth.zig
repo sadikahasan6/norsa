@@ -24,12 +24,15 @@
 
 const std = @import("std");
 const db = @import("db.zig");
+const mail = @import("mail.zig");
 const request_body = @import("body.zig");
 const security_headers = @import("security_headers.zig");
 
 pub const cookie_name = "norsa_session";
 const session_days = 30;
 const min_password_len = 8;
+/// A reset link lives for one hour.
+const reset_ttl_ms: i64 = 60 * 60 * 1000;
 
 pub const csrf_cookie_name = "norsa_csrf";
 
@@ -330,7 +333,13 @@ pub fn ensureSchema(io: std.Io, allocator: std.mem.Allocator) !void {
     else
         "ALTER TABLE norsa_users ADD COLUMN IF NOT EXISTS avatar TEXT";
     _ = query(io, arena, alter, &.{}) catch {};
+    // One row per outstanding password reset; the token itself is never
+    // stored, only its SHA-256 hash.
+    _ = query(io, arena, "CREATE TABLE IF NOT EXISTS norsa_resets (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)", &.{}) catch {};
 }
+
+/// Absolute site URL for links in email, when the project sets one.
+pub var site_url: ?[]const u8 = null;
 
 /// Registers a user and opens a session for them.
 pub fn signUp(
@@ -618,7 +627,9 @@ pub fn handle(
 
     const known = std.mem.eql(u8, action, "signup") or
         std.mem.eql(u8, action, "signin") or
-        std.mem.eql(u8, action, "signout");
+        std.mem.eql(u8, action, "signout") or
+        std.mem.eql(u8, action, "forgot") or
+        std.mem.eql(u8, action, "reset");
     if (!known) {
         try security_headers.respond(allocator, request, .not_found, "Not Found\n", &.{
             .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
@@ -645,6 +656,13 @@ pub fn handle(
         csrf_header_len = n;
     }
     const csrf_header: ?[]const u8 = if (csrf_header_len > 0) csrf_header_buf[0..csrf_header_len] else null;
+    var host_buf: [256]u8 = undefined;
+    const host: []const u8 = blk: {
+        const value = headerValue(request, "host") orelse "";
+        const n = @min(value.len, host_buf.len);
+        @memcpy(host_buf[0..n], value[0..n]);
+        break :blk host_buf[0..n];
+    };
 
     // JSON mode (fetch-driven forms): credential outcomes answer JSON
     // instead of redirects, so a page can show "wrong username or password"
@@ -688,7 +706,9 @@ pub fn handle(
     // into a denial of service by an attacker. The key is the action plus the
     // submitted username (truncated if very long), so one account's attempts do
     // not lock out another.
-    if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup")) {
+    if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup") or
+        std.mem.eql(u8, action, "forgot") or std.mem.eql(u8, action, "reset"))
+    {
         var rate_key_buf: [256]u8 = undefined;
         const rate_key = rateKey(&rate_key_buf, action, username);
         if (!rateLimitGlobal(io) or !rateLimit(io, rate_key)) {
@@ -711,6 +731,67 @@ pub fn handle(
     if (std.mem.eql(u8, action, "signout")) {
         if (current_token) |value| signOut(io, arena, value) catch {};
         return redirectTo(request, allocator, "/auth", try clearCookieAlloc(allocator, secure), secure);
+    }
+
+    if (std.mem.eql(u8, action, "forgot")) {
+        // The answer never says whether the account exists.
+        if (username.len > 0) {
+            const params = [_]std.json.Value{.{ .string = username }};
+            if (query(io, arena, "SELECT id FROM norsa_users WHERE username = $1", &params)) |found| {
+                if (found.rows.len > 0) {
+                    if (cellInteger(found.rows[0][0])) |user_id| {
+                        var random: [32]u8 = undefined;
+                        io.random(&random);
+                        const token = try hexAlloc(arena, &random);
+                        const token_hash = try sha256HexAlloc(arena, token);
+                        const now_ms: i64 = @intCast(@divFloor(std.Io.Clock.real.now(io).toNanoseconds(), std.time.ns_per_ms));
+                        const insert = [_]std.json.Value{
+                            .{ .string = token_hash },
+                            .{ .integer = user_id },
+                            .{ .integer = now_ms + reset_ttl_ms },
+                        };
+                        _ = query(io, arena, "INSERT INTO norsa_resets (token_hash, user_id, expires_at) VALUES ($1, $2, $3)", &insert) catch {};
+                        sendResetMail(io, allocator, host, username, token) catch |err| {
+                            std.debug.print("auth: could not send the reset mail: {}\n", .{err});
+                        };
+                    }
+                }
+            } else |_| {}
+        }
+        if (wants_json) return respondJson(request, "{\"ok\":true,\"redirect\":\"/auth?mode=signin\"}");
+        return redirectTo(request, allocator, "/auth?mode=signin&notice=If+that+account+exists%2C+a+reset+link+was+sent.", null, secure);
+    }
+
+    if (std.mem.eql(u8, action, "reset")) {
+        const token = try formValueAlloc(arena, body, "token") orelse "";
+        const failure = struct {
+            fn respond(req: *std.http.Server.Request, a: std.mem.Allocator, sec: bool, message: []const u8) !bool {
+                const location = try std.fmt.allocPrint(a, "/auth?mode=reset&error={s}", .{message});
+                defer a.free(location);
+                try security_headers.respond(a, req, .see_other, "", &.{
+                    .{ .name = "location", .value = location },
+                    .{ .name = "cache-control", .value = "no-store" },
+                }, sec);
+                return true;
+            }
+        }.respond;
+        if (password.len < min_password_len) return failure(request, allocator, secure, "Password+must+be+at+least+8+characters");
+        if (token.len == 0) return failure(request, allocator, secure, "Invalid+or+expired+reset+link");
+        const token_hash = try sha256HexAlloc(arena, token);
+        const params = [_]std.json.Value{.{ .string = token_hash }};
+        const found = query(io, arena, "SELECT user_id, expires_at FROM norsa_resets WHERE token_hash = $1", &params) catch return failure(request, allocator, secure, "Invalid+or+expired+reset+link");
+        if (found.rows.len == 0) return failure(request, allocator, secure, "Invalid+or+expired+reset+link");
+        const user_id = cellInteger(found.rows[0][0]) orelse return failure(request, allocator, secure, "Invalid+or+expired+reset+link");
+        const expires_at = cellInteger(found.rows[0][1]) orelse 0;
+        const now_ms: i64 = @intCast(@divFloor(std.Io.Clock.real.now(io).toNanoseconds(), std.time.ns_per_ms));
+        if (expires_at < now_ms) return failure(request, allocator, secure, "Invalid+or+expired+reset+link");
+
+        const hash = hashPassword(io, arena, password) catch return failure(request, allocator, secure, "Could+not+save+the+password");
+        const update = [_]std.json.Value{ .{ .string = hash }, .{ .integer = user_id } };
+        _ = query(io, arena, "UPDATE norsa_users SET password_hash = $1 WHERE id = $2", &update) catch return failure(request, allocator, secure, "Could+not+save+the+password");
+        _ = query(io, arena, "DELETE FROM norsa_resets WHERE token_hash = $1", &params) catch {};
+        if (wants_json) return respondJson(request, "{\"ok\":true,\"redirect\":\"/auth?mode=signin\"}");
+        return redirectTo(request, allocator, "/auth?mode=signin", null, secure);
     }
 
     const result = if (std.mem.eql(u8, action, "signup")) blk: {
@@ -795,6 +876,42 @@ fn respondJson(request: *std.http.Server.Request, body: []const u8) !bool {
         },
     });
     return true;
+}
+
+fn hexAlloc(allocator: std.mem.Allocator, bytes: []const u8) ![]u8 {
+    const hex = "0123456789abcdef";
+    const out = try allocator.alloc(u8, bytes.len * 2);
+    for (bytes, 0..) |byte, index| {
+        out[index * 2] = hex[byte >> 4];
+        out[index * 2 + 1] = hex[byte & 0xf];
+    }
+    return out;
+}
+
+fn sha256HexAlloc(allocator: std.mem.Allocator, text: []const u8) ![]u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(text, &digest, .{});
+    return hexAlloc(allocator, &digest);
+}
+
+/// Emails the reset link. Uses SITE_URL when the project sets one, else the
+/// Host of the request over http.
+fn sendResetMail(io: std.Io, allocator: std.mem.Allocator, host: []const u8, to: []const u8, token: []const u8) !void {
+    const settings = mail.configuredSettings() orelse return error.MailNotConfigured;
+    const fallback = try std.fmt.allocPrint(allocator, "http://{s}", .{host});
+    defer allocator.free(fallback);
+    const base = std.mem.trimEnd(u8, site_url orelse fallback, "/");
+    const link = try std.fmt.allocPrint(allocator, "{s}/auth?mode=reset&token={s}", .{ base, token });
+    defer allocator.free(link);
+    const body = try std.fmt.allocPrint(allocator,
+        "Use this link to choose a new password (valid for one hour):\n\n{s}\n\nIf you did not ask for this, ignore this email.\n", .{link});
+    defer allocator.free(body);
+    const recipients = [_][]const u8{to};
+    try mail.send(io, allocator, settings, .{
+        .to = &recipients,
+        .subject = "Reset your Norsa password",
+        .text = body,
+    });
 }
 
 fn redirectTo(

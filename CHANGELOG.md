@@ -67,6 +67,13 @@
   plain/STARTTLS, exact literal handling) and `ns mail:read` to list folders,
   list the newest messages of one, or print a whole message with
   `--show <seq>`.
+- Password reset through mail: `POST /_norsa/auth/forgot` mails a one-hour
+  link (`norsa_resets` stores only the token's SHA-256) and
+  `POST /_norsa/auth/reset` sets the new password. The demo auth page gained
+  the forgot/reset forms, and `SITE_URL` controls the link's base.
+- SMTP robustness: EHLO capabilities are tracked (AUTH is only offered when
+  advertised), STARTTLS re-issues EHLO, and TLS buffering matches the std
+  client's requirements.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

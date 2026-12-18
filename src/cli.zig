@@ -606,6 +606,7 @@ fn resolveMailSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Al
 /// Hands the mail settings and the `mail(...)` allowlist to the mail module.
 fn setupMail(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
     if (resolveMailSettings(init, io, allocator) catch null) |settings| mail.configure(settings);
+    auth.site_url = envSetting(init, io, allocator, "SITE_URL") catch null;
     loadMailAllowlist(io, allocator);
 }
 
@@ -1518,7 +1519,7 @@ fn runMailRead(init: std.process.Init, read_args: []const []const u8) !void {
     };
     const settings = imap.Settings{
         .host = (try envSetting(init, io, allocator, "MAIL_HOST")) orelse "127.0.0.1",
-        .port = if (try envSetting(init, io, allocator, "MAIL_PORT")) |value| (parsePort(value) catch 143) else 143,
+        .port = if (try envSetting(init, io, allocator, "MAIL_IMAP_PORT")) |value| (parsePort(value) catch 143) else 143,
         .encryption = switch (encryption) {
             .none => .none,
             .starttls => .starttls,

@@ -16,7 +16,12 @@
     // A failure redirect from a plain (non-fetch) post names the form that
     // failed, so the error shows on the tab the visitor was using.
     let authError = "";
-    let mode = page.query.mode === "signin" ? "signin" : "signup";
+    let notice = page.query.notice || "";
+    let resetToken = page.query.token || "";
+    let mode = page.query.mode === "signin" ? "signin"
+        : page.query.mode === "forgot" ? "forgot"
+        : page.query.mode === "reset" ? "reset"
+        : "signup";
 
     onMount(async () => {
         if (page.query && page.query.error) authError = page.query.error;
@@ -26,9 +31,11 @@
             const form = event.target;
             if (!form || !form.getAttribute) return;
             const action = form.getAttribute('action') || '';
-            if (action !== '/_norsa/auth/signin' && action !== '/_norsa/auth/signup') return;
+            if (action !== '/_norsa/auth/signin' && action !== '/_norsa/auth/signup' && action !== '/_norsa/auth/forgot' && action !== '/_norsa/auth/reset') return;
             event.preventDefault();
-            if (action === '/_norsa/auth/signup') handleSignup(event); else handleSignin(event);
+            if (action === '/_norsa/auth/signup') handleSignup(event);
+            else if (action === '/_norsa/auth/signin') handleSignin(event);
+            else submitAuth(event.target);
         };
         document.addEventListener('submit', onSubmit);
         onDestroy(() => { document.removeEventListener('submit', onSubmit); });
@@ -56,6 +63,12 @@
     fn showSignin() {
         mode = "signin";
         authError = "";
+    }
+
+    fn showForgot() {
+        mode = "forgot";
+        authError = "";
+        notice = "";
     }
 
     // Posts the form by fetch with `Accept: application/json`, so the auth
@@ -164,6 +177,10 @@
                 </Button>
             </div>
 
+            {#if notice !== ''}
+            <div class="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300">{notice}</div>
+            {/if}
+
             {#if authError !== ''}
             <div class="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
                 <svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -199,7 +216,7 @@
                     Create account
                 </Button>
             </form>
-            {:else}
+            {:else}{#if mode === 'signin'}
             <form method="POST" action="/_norsa/auth/signin" class="space-y-4">
                 <input type="hidden" name="_csrf" value="" />
                 <div class="space-y-1.5">
@@ -213,7 +230,35 @@
                 <Button type="button" onclick={handleSignin} className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
                     Sign in
                 </Button>
+                <button type="button" onclick={showForgot} class="block w-full text-center text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">Forgot password?</button>
             </form>
+            {:else}{#if mode === 'forgot'}
+            <form method="POST" action="/_norsa/auth/forgot" class="space-y-4">
+                <input type="hidden" name="_csrf" value="" />
+                <p class="text-sm text-slate-600 dark:text-slate-400">Enter your username and we will email a reset link if the account exists.</p>
+                <div class="space-y-1.5">
+                    <label for="forgot-username" class="text-sm font-medium">Username</label>
+                    <Input id="forgot-username" type="text" placeholder="ada" name="username" required autocomplete="username" className="h-10" />
+                </div>
+                <Button type="submit" className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                    Send reset link
+                </Button>
+                <button type="button" onclick={showSignin} class="block w-full text-center text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">Back to sign in</button>
+            </form>
+            {:else}
+            <form method="POST" action="/_norsa/auth/reset" class="space-y-4">
+                <input type="hidden" name="_csrf" value="" />
+                <input type="hidden" name="token" value={resetToken} />
+                <p class="text-sm text-slate-600 dark:text-slate-400">Choose a new password for your account.</p>
+                <div class="space-y-1.5">
+                    <label for="reset-password" class="text-sm font-medium">New password</label>
+                    <Input id="reset-password" type="password" placeholder="At least 8 characters" name="password" required minlength="8" autocomplete="new-password" className="h-10" />
+                </div>
+                <Button type="submit" className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                    Save password
+                </Button>
+            </form>
+            {/if}{/if}
             {/if}
 
             <p class="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">

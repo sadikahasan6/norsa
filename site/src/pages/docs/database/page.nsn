@@ -138,6 +138,22 @@ ns init auth</code></pre>
 <pre class="mt-5 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;#if norsa.signedIn&#125;
   &lt;p&gt;Hello, &#123;norsa.user.name&#125;&lt;/p&gt;
 &#123;/if&#125;</code></pre>
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Password reset</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    With mail configured, the auth module can mail a reset link. Two extra endpoints join the table above:
+</p>
+<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="w-full text-left font-mono text-xs">
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-2.5 text-slate-500">POST</td><td class="px-4 py-2.5">/_norsa/auth/forgot</td><td class="px-4 py-2.5 text-slate-500">username &rarr; mails a reset link</td></tr>
+            <tr><td class="px-4 py-2.5 text-slate-500">POST</td><td class="px-4 py-2.5">/_norsa/auth/reset</td><td class="px-4 py-2.5 text-slate-500">token + password &rarr; new password</td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    The answer to <code class="font-mono">forgot</code> is always the same, so it never reveals whether an account exists. Only a SHA-256 hash of the one-hour token is stored (<code class="font-mono">norsa_resets</code>), and it is deleted as soon as the password changes. The link points at <code class="font-mono">/auth?mode=reset&amp;token=…</code>; set <code class="font-mono">SITE_URL</code> in <code class="font-mono">.env</code> so the link uses your public address instead of the request's Host.
+</p>
+
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">CSRF protection</h2>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     Norsa protects form actions with a double-submit cookie. The server sets a random token in an HttpOnly-ish cookie and the same value must be echoed back in the request body or an <code class="font-mono">X-CSRF-Token</code> header. A cross-site attacker can make the browser send the cookie, but cannot read its value, so they cannot forge the matching field.

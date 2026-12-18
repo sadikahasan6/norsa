@@ -87,8 +87,9 @@ pub fn send(io: std.Io, allocator: std.mem.Allocator, settings: Settings, messag
     var conn = Conn{ .io = io, .allocator = allocator, .stream = stream };
     defer conn.deinit();
 
-    var rbuf: [4096]u8 = undefined;
-    var wbuf: [4096]u8 = undefined;
+    // STARTTLS layers TLS over these, so they must hold a full TLS record.
+    var rbuf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined;
+    var wbuf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined;
     conn.reader_impl = stream.reader(io, &rbuf);
     conn.writer_impl = stream.writer(io, &wbuf);
     conn.reader = &conn.reader_impl.interface;
@@ -109,22 +110,27 @@ pub fn send(io: std.Io, allocator: std.mem.Allocator, settings: Settings, messag
     const ehlo_domain = ehlo_alloc orelse from_domain;
 
     // EHLO first; servers that do not know it still answer HELO.
-    {
-        const line = try std.fmt.allocPrint(allocator, "EHLO {s}", .{ehlo_domain});
-        defer allocator.free(line);
-        conn.command(line, 250) catch {
-            const helo = try std.fmt.allocPrint(allocator, "HELO {s}", .{ehlo_domain});
-            defer allocator.free(helo);
-            try conn.command(helo, 250);
-        };
-    }
+    const ehlo_line = try std.fmt.allocPrint(allocator, "EHLO {s}", .{ehlo_domain});
+    defer allocator.free(ehlo_line);
+    conn.command(ehlo_line, 250) catch {
+        const helo = try std.fmt.allocPrint(allocator, "HELO {s}", .{ehlo_domain});
+        defer allocator.free(helo);
+        try conn.command(helo, 250);
+    };
 
     if (settings.encryption == .starttls) {
         try conn.command("STARTTLS", 220);
         try conn.startTls(settings);
+        // RFC 3207: the capabilities are re-discovered after STARTTLS.
+        try conn.command(ehlo_line, 250);
     }
 
+    const advertises_auth = std.mem.indexOf(u8, conn.last_reply[0..conn.last_reply_len], "AUTH") != null;
     if (settings.username) |username| {
+        if (!advertises_auth) {
+            // Port 25 usually takes local mail without AUTH; offering
+            // credentials anyway would be answered with a rejection.
+        } else {
         const password = settings.password orelse "";
         const raw = try std.fmt.allocPrint(allocator, "\x00{s}\x00{s}", .{ username, password });
         defer allocator.free(raw);
@@ -134,6 +140,7 @@ pub fn send(io: std.Io, allocator: std.mem.Allocator, settings: Settings, messag
         const line = try std.fmt.allocPrint(allocator, "AUTH PLAIN {s}", .{encoded});
         defer allocator.free(line);
         try conn.command(line, 235);
+        }
     }
 
     {
@@ -352,6 +359,9 @@ const Conn = struct {
     reader: *std.Io.Reader = undefined,
     writer: *std.Io.Writer = undefined,
     tls_client: ?std.crypto.tls.Client = null,
+    /// The last complete reply, so EHLO's capabilities can be inspected.
+    last_reply: [1024]u8 = undefined,
+    last_reply_len: usize = 0,
     tls_read_buf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined,
     tls_write_buf: [std.crypto.tls.Client.min_buffer_len]u8 = undefined,
     ca_bundle: std.crypto.Certificate.Bundle = .empty,
@@ -370,6 +380,7 @@ const Conn = struct {
     fn expect(self: *Conn, code: u16, failed: anyerror) !void {
         var last_line: []const u8 = "";
         var line_buf: [512]u8 = undefined;
+        self.last_reply_len = 0;
         while (true) {
             // takeDelimiterExclusive does not consume a delimiter that sits
             // at the start of the buffer, so skip stray CR/LF bytes first.
@@ -388,6 +399,14 @@ const Conn = struct {
             const copy_len = @min(line.len, line_buf.len);
             @memcpy(line_buf[0..copy_len], line[0..copy_len]);
             last_line = line_buf[0..copy_len];
+            const room = self.last_reply.len - self.last_reply_len;
+            const added = @min(line.len, room);
+            @memcpy(self.last_reply[self.last_reply_len..][0..added], line[0..added]);
+            self.last_reply_len += added;
+            if (self.last_reply_len < self.last_reply.len) {
+                self.last_reply[self.last_reply_len] = ' ';
+                self.last_reply_len += 1;
+            }
             if (!more) {
                 if (line_code != code) {
                     std.debug.print("mail: server answered {s}\n", .{last_line});
@@ -401,8 +420,15 @@ const Conn = struct {
     fn command(self: *Conn, line: []const u8, code: u16) !void {
         try self.writer.writeAll(line);
         try self.writer.writeAll("\r\n");
-        try self.writer.flush();
+        try self.flushOut();
         try self.expect(code, SendError.UnexpectedReply);
+    }
+
+    /// The TLS writer fills the plain writer's buffer; that one must reach
+    /// the socket too.
+    fn flushOut(self: *Conn) !void {
+        try self.writer.flush();
+        if (self.tls_client != null) try self.writer_impl.interface.flush();
     }
 
     /// Sends the message body with dot-stuffing and the final `.` line.
@@ -415,13 +441,17 @@ const Conn = struct {
         }
         if (!at_line_start) try self.writer.writeAll("\r\n");
         try self.writer.writeAll(".\r\n");
-        try self.writer.flush();
+        try self.flushOut();
     }
 
     /// STARTTLS: flushes the plain writer, then layers TLS over the same
     /// stream and switches the reader/writer to it.
     fn startTls(self: *Conn, settings: Settings) !void {
         try self.writer_impl.interface.flush();
+        // The server waits for our handshake, so anything still buffered is
+        // trailing junk from the last plain line and would corrupt TLS.
+        const leftover = self.reader_impl.interface.buffered();
+        if (leftover.len > 0) _ = self.reader_impl.interface.take(leftover.len) catch {};
         var entropy: [std.crypto.tls.Client.Options.entropy_len]u8 = undefined;
         self.io.random(&entropy);
         const now = std.Io.Clock.real.now(self.io);
@@ -515,6 +545,10 @@ pub fn configure(settings: Settings) void {
 
 pub fn isConfigured() bool {
     return server_configured;
+}
+
+pub fn configuredSettings() ?Settings {
+    return if (server_configured) server_settings else null;
 }
 
 /// Registers every `mail(...)` call found in `src/` so the browser endpoint

@@ -144,6 +144,15 @@ Send `Accept: application/json` with a sign-in or sign-up POST and the endpoint 
 {/if}
 ```
 
+## Password reset
+
+With mail configured, the auth module can mail a reset link. Two extra endpoints join the table above:
+
+- POST — /_norsa/auth/forgot — username → mails a reset link
+- POST — /_norsa/auth/reset — token + password → new password
+
+The answer to `forgot` is always the same, so it never reveals whether an account exists. Only a SHA-256 hash of the one-hour token is stored (`norsa_resets`), and it is deleted as soon as the password changes. The link points at `/auth?mode=reset&token=…`; set `SITE_URL` in `.env` so the link uses your public address instead of the request's Host.
+
 ## CSRF protection
 
 Norsa protects form actions with a double-submit cookie. The server sets a random token in an HttpOnly-ish cookie and the same value must be echoed back in the request body or an `X-CSRF-Token` header. A cross-site attacker can make the browser send the cookie, but cannot read its value, so they cannot forge the matching field.
