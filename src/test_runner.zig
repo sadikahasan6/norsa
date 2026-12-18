@@ -154,8 +154,8 @@ fn runRequest(
     };
     const body = response.written();
     if (expected_status) |code| {
-        if (@intFromEnum(result.status) != code) {
-            const message = try std.fmt.allocPrint(allocator, "expected status {d}, got {d}", .{ code, @intFromEnum(result.status) });
+        if (@backingInt(result.status) != code) {
+            const message = try std.fmt.allocPrint(allocator, "expected status {d}, got {d}", .{ code, @backingInt(result.status) });
             try failures.append(allocator, .{ .method = request.method, .target = request.target, .message = message, .body = try allocator.dupe(u8, body) });
             return;
         }

@@ -80,11 +80,11 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
     var bit = bundle.iterator();
     while (bit.next()) |entry| {
         const asset = entry.value_ptr.*;
-        const block = try std.fmt.allocPrint(allocator, "HTTP/1.1 {d} \r\ncontent-type: {s}\r\ncache-control: {s}\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\nContent-Length: {d}\r\n\r\n", .{ @intFromEnum(asset.status), asset.content_type, asset.cache_control, asset.body.len });
+        const block = try std.fmt.allocPrint(allocator, "HTTP/1.1 {d} \r\ncontent-type: {s}\r\ncache-control: {s}\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\nContent-Length: {d}\r\n\r\n", .{ @backingInt(asset.status), asset.content_type, asset.cache_control, asset.body.len });
         try headers.put(allocator, entry.key_ptr.*, block);
     }
     if (!headers.contains("/404.html")) {
-        const block = try std.fmt.allocPrint(allocator, "HTTP/1.1 {d} \r\ncontent-type: {s}\r\ncache-control: {s}\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\nContent-Length: {d}\r\n\r\n", .{ @intFromEnum(not_found.status), not_found.content_type, not_found.cache_control, not_found.body.len });
+        const block = try std.fmt.allocPrint(allocator, "HTTP/1.1 {d} \r\ncontent-type: {s}\r\ncache-control: {s}\r\nx-content-type-options: nosniff\r\nx-frame-options: DENY\r\nreferrer-policy: no-referrer\r\nContent-Length: {d}\r\n\r\n", .{ @backingInt(not_found.status), not_found.content_type, not_found.cache_control, not_found.body.len });
         try headers.put(allocator, "/404.html", block);
     }
 
@@ -170,7 +170,3 @@ const Context = struct {
         res.written = true;
     }
 };
-
-
-
-

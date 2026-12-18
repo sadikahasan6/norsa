@@ -29,7 +29,6 @@ pub const maxImageBytes: usize = 256 * 1024 * 1024;
 /// much disk space (10 x a small database file).
 pub const maxBackups: usize = 10;
 /// Prefix for every backup file name. Kept short because pruning matches it.
-
 /// Owned handle to one database file plus its cached geometry.
 ///
 /// Lifetime: created by `open`, released by `close`. The `threaded` IO

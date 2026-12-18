@@ -1346,7 +1346,6 @@ fn scanLoopTokens(allocator: std.mem.Allocator, chunk: []const u8, stack: *std.A
     }
 }
 
-
 /// Expands every component tag in `source`, which came from `file` (empty
 /// when unknown: the caller's context is left alone then). Naming the file on
 /// the way in is what lets a failure inside this source name it back.
@@ -2590,7 +2589,8 @@ test "component type declarations provide default and usage props to bindings" {
         "<button class=\"{baseline} {variant} {size}\"></button>",
         component_script,
         "variant=\"secondary\" size=\"lg\" aria-label=\"action\"",
-        1, false,
+        1,
+        false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2632,7 +2632,8 @@ test "mutable component state exports a live getter" {
         "<ul class=\"{menuShow ? 'bg-blue-500' : 'bg-green-500'}\"></ul><button onclick={toggleMenu}></button>",
         "let menuShow = false;\nfunction toggleMenu() { menuShow = !menuShow; }",
         "",
-        1, false,
+        1,
+        false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2653,7 +2654,8 @@ test "conditional component href prop selects link branch and binds href" {
         markup,
         "let variant = 'button';",
         "href=\"/docs\"",
-        1, false,
+        1,
+        false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2912,7 +2914,8 @@ test "component default() props bind arbitrary values" {
         "<span>{year}-{month}-{selected}</span>",
         component_script,
         "year=\"2025\" month=\"12\"",
-        1, false,
+        1,
+        false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);
@@ -2932,7 +2935,8 @@ test "multi-line props are escaped into valid javascript" {
         "<pre>{code}</pre>",
         component_script,
         "code=\"line one\nline two\"",
-        1, false,
+        1,
+        false,
     );
     defer allocator.free(prepared.markup);
     defer allocator.free(prepared.javascript);

@@ -183,7 +183,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             // List of modules available for import in source files part of the
             // root module.
-                            .imports = &.{
+            .imports = &.{
                 .{ .name = "ns", .module = mod },
                 .{ .name = "build_options", .module = build_options.createModule() },
                 .{ .name = "standalone_bytes", .module = standalone_bytes },

@@ -722,4 +722,3 @@ test "reopening a database whose schema page 1 is an interior page keeps all tab
     try std.testing.expectEqual(@as(usize, 1), written.rows.len);
     try std.testing.expectEqualStrings("still here", written.rows[0][0].text);
 }
-

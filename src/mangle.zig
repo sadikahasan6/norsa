@@ -305,7 +305,7 @@ fn atRuleOpensRuleList(prelude: []const u8) bool {
     while (end < prelude.len and (std.ascii.isAlphabetic(prelude[end]) or prelude[end] == '-')) end += 1;
     const name = prelude[1..end];
     const list = [_][]const u8{
-        "media", "supports", "layer", "container", "keyframes",
+        "media", "supports",       "layer",    "container", "keyframes",
         "scope", "starting-style", "document",
     };
     for (list) |item| {
@@ -371,7 +371,10 @@ pub fn reserveJsStrings(mapping: *Mapping, src: []const u8) !void {
                     while (i < src.len) {
                         if (src[i] == '{') depth += 1;
                         if (src[i] == '}') {
-                            if (depth == 0) { i += 1; break; }
+                            if (depth == 0) {
+                                i += 1;
+                                break;
+                            }
                             depth -= 1;
                         }
                         i += 1;
@@ -1150,10 +1153,9 @@ fn rewriteTag(allocator: Allocator, tag: []const u8, mapping: *const Mapping) Al
 
 fn isIdrefAttr(name: []const u8) bool {
     const list = [_][]const u8{
-        "for", "form", "list", "headers", "itemref",
-        "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns",
-        "aria-activedescendant", "aria-flowto", "aria-details",
-        "aria-errormessage", "popovertarget", "commandfor",
+        "for",             "form",             "list",              "headers",       "itemref",
+        "aria-labelledby", "aria-describedby", "aria-controls",     "aria-owns",     "aria-activedescendant",
+        "aria-flowto",     "aria-details",     "aria-errormessage", "popovertarget", "commandfor",
     };
     for (list) |item| {
         if (std.ascii.eqlIgnoreCase(name, item)) return true;
@@ -1377,9 +1379,9 @@ fn templateHasExpr(raw: []const u8) bool {
 fn jsOpLen(src: []const u8) usize {
     const ops = [_][]const u8{
         ">>>=", "===", "!==", "**=", "&&=", "||=", "??=", ">>>", "...",
-        "=>",  "==",  "!=",  "<=",  ">=",  "+=",  "-=",  "*=",  "/=",
-        "%=",  "&=",  "|=",  "^=",  "&&",  "||",  "??",  "?.",  "++",
-        "--",  "**",  "<<",  ">>",
+        "=>",   "==",  "!=",  "<=",  ">=",  "+=",  "-=",  "*=",  "/=",
+        "%=",   "&=",  "|=",  "^=",  "&&",  "||",  "??",  "?.",  "++",
+        "--",   "**",  "<<",  ">>",
     };
     for (ops) |op| {
         if (std.mem.startsWith(u8, src, op)) return op.len;
@@ -1389,8 +1391,9 @@ fn jsOpLen(src: []const u8) usize {
 
 fn expectsValue(word: []const u8) bool {
     const list = [_][]const u8{
-        "return", "typeof", "instanceof", "in", "of", "new",
-        "delete", "void", "do", "else", "case", "throw", "yield", "await",
+        "return", "typeof", "instanceof", "in",   "of",   "new",
+        "delete", "void",   "do",         "else", "case", "throw",
+        "yield",  "await",
     };
     for (list) |item| {
         if (std.mem.eql(u8, word, item)) return true;
@@ -1642,10 +1645,10 @@ fn encodeJsString(allocator: Allocator, out: *std.ArrayList(u8), value: []const 
 
 fn isIdrefProperty(name: []const u8) bool {
     const list = [_][]const u8{
-        "htmlFor", "form", "list", "headers", "itemRef",
-        "ariaLabelledby", "ariaDescribedby", "ariaControls", "ariaOwns",
-        "ariaActivedescendant", "ariaFlowto", "ariaDetails", "ariaErrormessage",
-        "ariaLabelledBy", "ariaDescribedBy", "ariaFlowTo", "ariaErrorMessage",
+        "htmlFor",        "form",             "list",             "headers",        "itemRef",
+        "ariaLabelledby", "ariaDescribedby",  "ariaControls",     "ariaOwns",       "ariaActivedescendant",
+        "ariaFlowto",     "ariaDetails",      "ariaErrormessage", "ariaLabelledBy", "ariaDescribedBy",
+        "ariaFlowTo",     "ariaErrorMessage",
     };
     for (list) |item| {
         if (std.ascii.eqlIgnoreCase(name, item)) return true;
@@ -1659,31 +1662,28 @@ fn isFragmentProperty(name: []const u8) bool {
 
 fn isNonClassProperty(name: []const u8) bool {
     const list = [_][]const u8{
-        "textContent", "innerText", "title", "value", "placeholder", "alt",
-        "ariaLabel", "src", "action", "method", "target", "rel", "type",
-        "name", "role", "tabIndex", "download", "accept", "autocomplete",
-        "content", "lang", "dir", "draggable", "spellcheck", "translate",
-        "contentEditable", "inputMode", "enterKeyHint", "autofocus",
-        "disabled", "checked", "selected", "readOnly", "required", "multiple",
-        "min", "max", "step", "pattern", "minLength", "maxLength", "rows",
-        "cols", "wrap", "size", "srcset", "sizes", "loading", "decoding",
-        "referrerPolicy", "crossOrigin", "integrity", "as", "media", "charset",
-        "coords", "shape", "isMap", "width", "height", "viewBox", "fill",
-        "stroke", "d", "cx", "cy", "r", "x", "y", "x1", "y1", "x2", "y2",
-        "points", "transform", "opacity", "offset", "stopColor", "strokeWidth",
-        "strokeLinecap", "strokeLinejoin", "ariaHidden", "ariaExpanded",
-        "ariaPressed", "ariaSelected", "ariaChecked", "ariaDisabled",
-        "ariaBusy", "ariaCurrent", "ariaLive", "ariaAtomic", "ariaRelevant",
-        "ariaModal", "ariaMultiLine", "ariaMultiSelectable", "ariaOrientation",
-        "ariaPlaceholder", "ariaReadOnly", "ariaRequired", "ariaSort",
-        "ariaValueMax", "ariaValueMin", "ariaValueNow", "ariaValueText",
-        "ariaKeyShortcuts", "ariaRoledescription", "ariaBraillelabel",
-        "ariaBrailleRoleDescription", "ariaColCount", "ariaColIndex",
-        "ariaColSpan", "ariaRowCount", "ariaRowIndex", "ariaRowSpan",
-        "ariaPosInSet", "ariaSetSize", "ariaLevel", "ariaDropEffect",
-        "ariaGrabbed", "ariaInvalid", "ariaDescription", "ariaErrorMessage",
-        "ariaDetails", "ariaFlowTo", "ariaLabelledBy", "ariaDescribedBy",
-        "ariaControls", "ariaOwns", "ariaActivedescendant", "ariaErrormessage",
+        "textContent",     "innerText",        "title",                "value",               "placeholder",         "alt",
+        "ariaLabel",       "src",              "action",               "method",              "target",              "rel",
+        "type",            "name",             "role",                 "tabIndex",            "download",            "accept",
+        "autocomplete",    "content",          "lang",                 "dir",                 "draggable",           "spellcheck",
+        "translate",       "contentEditable",  "inputMode",            "enterKeyHint",        "autofocus",           "disabled",
+        "checked",         "selected",         "readOnly",             "required",            "multiple",            "min",
+        "max",             "step",             "pattern",              "minLength",           "maxLength",           "rows",
+        "cols",            "wrap",             "size",                 "srcset",              "sizes",               "loading",
+        "decoding",        "referrerPolicy",   "crossOrigin",          "integrity",           "as",                  "media",
+        "charset",         "coords",           "shape",                "isMap",               "width",               "height",
+        "viewBox",         "fill",             "stroke",               "d",                   "cx",                  "cy",
+        "r",               "x",                "y",                    "x1",                  "y1",                  "x2",
+        "y2",              "points",           "transform",            "opacity",             "offset",              "stopColor",
+        "strokeWidth",     "strokeLinecap",    "strokeLinejoin",       "ariaHidden",          "ariaExpanded",        "ariaPressed",
+        "ariaSelected",    "ariaChecked",      "ariaDisabled",         "ariaBusy",            "ariaCurrent",         "ariaLive",
+        "ariaAtomic",      "ariaRelevant",     "ariaModal",            "ariaMultiLine",       "ariaMultiSelectable", "ariaOrientation",
+        "ariaPlaceholder", "ariaReadOnly",     "ariaRequired",         "ariaSort",            "ariaValueMax",        "ariaValueMin",
+        "ariaValueNow",    "ariaValueText",    "ariaKeyShortcuts",     "ariaRoledescription", "ariaBraillelabel",    "ariaBrailleRoleDescription",
+        "ariaColCount",    "ariaColIndex",     "ariaColSpan",          "ariaRowCount",        "ariaRowIndex",        "ariaRowSpan",
+        "ariaPosInSet",    "ariaSetSize",      "ariaLevel",            "ariaDropEffect",      "ariaGrabbed",         "ariaInvalid",
+        "ariaDescription", "ariaErrorMessage", "ariaDetails",          "ariaFlowTo",          "ariaLabelledBy",      "ariaDescribedBy",
+        "ariaControls",    "ariaOwns",         "ariaActivedescendant", "ariaErrormessage",
     };
     for (list) |item| {
         if (std.ascii.eqlIgnoreCase(name, item)) return true;
@@ -1693,31 +1693,29 @@ fn isNonClassProperty(name: []const u8) bool {
 
 fn isSkipCall(name: []const u8) bool {
     const list = [_][]const u8{
-        "alert", "confirm", "prompt", "fetch", "setTimeout", "setInterval",
-        "clearTimeout", "clearInterval", "addEventListener", "removeEventListener",
-        "dispatchEvent", "matchMedia", "getComputedStyle", "requestAnimationFrame",
-        "cancelAnimationFrame", "queueMicrotask", "postMessage", "open", "close",
-        "print", "focus", "blur", "scrollTo", "scrollBy", "scroll", "moveTo",
-        "moveBy", "resizeTo", "resizeBy", "getSelection", "createElement",
-        "createTextNode", "createComment", "createDocumentFragment",
-        "createAttribute", "createEvent", "getElementsByTagName",
-        "getElementsByName", "getElementsByTagNameNS", "removeAttribute",
-        "hasAttribute", "toggleAttribute", "getAttributeNames", "getAttributeNode",
-        "setAttributeNode", "removeAttributeNode", "log", "warn", "error", "info",
-        "debug", "trace", "table", "dir", "assert", "count", "time", "timeEnd",
-        "group", "groupEnd", "clear", "parse", "stringify", "getItem", "setItem",
-        "removeItem", "key", "pushState", "replaceState", "go", "back", "forward",
-        "assign", "replace", "reload", "encodeURI", "decodeURI",
-        "encodeURIComponent", "decodeURIComponent", "parseInt", "parseFloat",
-        "isNaN", "isFinite", "atob", "btoa", "require", "eval", "Function",
-        "URL", "URLSearchParams", "Event", "CustomEvent", "Error", "RegExp",
-        "Date", "Map", "Set", "WeakMap", "WeakSet", "Promise", "Array",
-        "Object", "String", "Number", "Boolean", "Math", "JSON", "Intl",
-        "Reflect", "Proxy", "Symbol", "BigInt", "Blob", "File", "FileReader",
-        "FormData", "Headers", "Request", "Response", "Image", "Audio", "Worker",
-        "WebSocket", "MutationObserver", "IntersectionObserver", "ResizeObserver",
-        "PerformanceObserver", "DOMParser", "XMLSerializer", "TextEncoder",
-        "TextDecoder", "AbortController", "AbortSignal", "CSS",
+        "alert",                "confirm",               "prompt",                 "fetch",                  "setTimeout",           "setInterval",
+        "clearTimeout",         "clearInterval",         "addEventListener",       "removeEventListener",    "dispatchEvent",        "matchMedia",
+        "getComputedStyle",     "requestAnimationFrame", "cancelAnimationFrame",   "queueMicrotask",         "postMessage",          "open",
+        "close",                "print",                 "focus",                  "blur",                   "scrollTo",             "scrollBy",
+        "scroll",               "moveTo",                "moveBy",                 "resizeTo",               "resizeBy",             "getSelection",
+        "createElement",        "createTextNode",        "createComment",          "createDocumentFragment", "createAttribute",      "createEvent",
+        "getElementsByTagName", "getElementsByName",     "getElementsByTagNameNS", "removeAttribute",        "hasAttribute",         "toggleAttribute",
+        "getAttributeNames",    "getAttributeNode",      "setAttributeNode",       "removeAttributeNode",    "log",                  "warn",
+        "error",                "info",                  "debug",                  "trace",                  "table",                "dir",
+        "assert",               "count",                 "time",                   "timeEnd",                "group",                "groupEnd",
+        "clear",                "parse",                 "stringify",              "getItem",                "setItem",              "removeItem",
+        "key",                  "pushState",             "replaceState",           "go",                     "back",                 "forward",
+        "assign",               "replace",               "reload",                 "encodeURI",              "decodeURI",            "encodeURIComponent",
+        "decodeURIComponent",   "parseInt",              "parseFloat",             "isNaN",                  "isFinite",             "atob",
+        "btoa",                 "require",               "eval",                   "Function",               "URL",                  "URLSearchParams",
+        "Event",                "CustomEvent",           "Error",                  "RegExp",                 "Date",                 "Map",
+        "Set",                  "WeakMap",               "WeakSet",                "Promise",                "Array",                "Object",
+        "String",               "Number",                "Boolean",                "Math",                   "JSON",                 "Intl",
+        "Reflect",              "Proxy",                 "Symbol",                 "BigInt",                 "Blob",                 "File",
+        "FileReader",           "FormData",              "Headers",                "Request",                "Response",             "Image",
+        "Audio",                "Worker",                "WebSocket",              "MutationObserver",       "IntersectionObserver", "ResizeObserver",
+        "PerformanceObserver",  "DOMParser",             "XMLSerializer",          "TextEncoder",            "TextDecoder",          "AbortController",
+        "AbortSignal",          "CSS",
     };
     for (list) |item| {
         if (std.mem.eql(u8, name, item)) return true;
@@ -1824,10 +1822,10 @@ fn continuesJsExpr(src: []const u8, tok: Token) bool {
     if (tok.kind != .punct) return false;
     const text = tokText(src, tok);
     const ops = [_][]const u8{
-        ".", "?.", "(", "[", "+", "-", "*", "/", "%", "**", "?", ":",
-        "&&", "||", "??", "=", "+=", "-=", "*=", "/=", "%=", "===", "==",
-        "!==", "!=", "<", ">", "<=", ">=", "&", "|", "^", "<<", ">>",
-        ">>>", "=>", ",",
+        ".",  "?.", "(",  "[",  "+",  "-",  "*",  "/",  "%",  "**",  "?",   ":",
+        "&&", "||", "??", "=",  "+=", "-=", "*=", "/=", "%=", "===", "==",  "!==",
+        "!=", "<",  ">",  "<=", ">=", "&",  "|",  "^",  "<<", ">>",  ">>>", "=>",
+        ",",
     };
     for (ops) |op| {
         if (std.mem.eql(u8, text, op)) return true;

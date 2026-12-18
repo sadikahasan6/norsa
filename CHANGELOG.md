@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 — 2026-12-18
 
 - Outgoing email: `src/mail.zig` speaks SMTP (plain, STARTTLS, or implicit
   TLS), builds MIME messages (text, or multipart with an HTML part), and is

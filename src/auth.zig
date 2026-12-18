@@ -969,8 +969,7 @@ fn sendResetMail(io: std.Io, allocator: std.mem.Allocator, host: []const u8, to:
     const base = std.mem.trimEnd(u8, site_url orelse fallback, "/");
     const link = try std.fmt.allocPrint(allocator, "{s}/auth?mode=reset&token={s}", .{ base, token });
     defer allocator.free(link);
-    const body = try std.fmt.allocPrint(allocator,
-        "Use this link to choose a new password (valid for one hour):\n\n{s}\n\nIf you did not ask for this, ignore this email.\n", .{link});
+    const body = try std.fmt.allocPrint(allocator, "Use this link to choose a new password (valid for one hour):\n\n{s}\n\nIf you did not ask for this, ignore this email.\n", .{link});
     defer allocator.free(body);
     const recipients = [_][]const u8{to};
     try mail.send(io, allocator, settings, .{
@@ -1010,8 +1009,7 @@ fn sendVerification(io: std.Io, allocator: std.mem.Allocator, host: []const u8, 
     const base = std.mem.trimEnd(u8, site_url orelse fallback, "/");
     const link = try std.fmt.allocPrint(allocator, "{s}/_norsa/auth/verify?token={s}", .{ base, token });
     defer allocator.free(link);
-    const body_text = try std.fmt.allocPrint(allocator,
-        "Confirm your email address (valid for one hour):\n\n{s}\n\nIf you did not create this account, ignore this email.\n", .{link});
+    const body_text = try std.fmt.allocPrint(allocator, "Confirm your email address (valid for one hour):\n\n{s}\n\nIf you did not create this account, ignore this email.\n", .{link});
     defer allocator.free(body_text);
     const recipients = [_][]const u8{username};
     try mail.send(io, allocator, settings, .{

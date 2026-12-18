@@ -505,9 +505,7 @@ fn s3Request(io: std.Io, allocator: std.mem.Allocator, spec: S3Request) !struct 
 
     // Canonical headers, sorted by name.
     const content_type = spec.content_type orelse "application/octet-stream";
-    const canonical_headers = try std.fmt.allocPrint(allocator,
-        "content-type:{s}\nhost:{s}\nx-amz-content-sha256:{s}\nx-amz-date:{s}\n",
-        .{ content_type, authority, payload_hash, stamp });
+    const canonical_headers = try std.fmt.allocPrint(allocator, "content-type:{s}\nhost:{s}\nx-amz-content-sha256:{s}\nx-amz-date:{s}\n", .{ content_type, authority, payload_hash, stamp });
     defer allocator.free(canonical_headers);
     const signed_headers = "content-type;host;x-amz-content-sha256;x-amz-date";
 
@@ -525,17 +523,20 @@ fn s3Request(io: std.Io, allocator: std.mem.Allocator, spec: S3Request) !struct 
 
     var secret_buf: [256]u8 = undefined;
     const prefixed = std.fmt.bufPrint(&secret_buf, "AWS4{s}", .{settings_value.s3_secret_key}) catch return error.SecretTooLong;
-    var k_date: [32]u8 = undefined; hmac(prefixed, date, &k_date);
-    var k_region: [32]u8 = undefined; hmac(&k_date, settings_value.s3_region, &k_region);
-    var k_service: [32]u8 = undefined; hmac(&k_region, "s3", &k_service);
-    var k_signing: [32]u8 = undefined; hmac(&k_service, "aws4_request", &k_signing);
-    var signature: [32]u8 = undefined; hmac(&k_signing, string_to_sign, &signature);
+    var k_date: [32]u8 = undefined;
+    hmac(prefixed, date, &k_date);
+    var k_region: [32]u8 = undefined;
+    hmac(&k_date, settings_value.s3_region, &k_region);
+    var k_service: [32]u8 = undefined;
+    hmac(&k_region, "s3", &k_service);
+    var k_signing: [32]u8 = undefined;
+    hmac(&k_service, "aws4_request", &k_signing);
+    var signature: [32]u8 = undefined;
+    hmac(&k_signing, string_to_sign, &signature);
     const signature_hex = try hexLower(allocator, &signature);
     defer allocator.free(signature_hex);
 
-    const authorization = try std.fmt.allocPrint(allocator,
-        "AWS4-HMAC-SHA256 Credential={s}/{s}, SignedHeaders={s}, Signature={s}",
-        .{ settings_value.s3_access_key, scope, signed_headers, signature_hex });
+    const authorization = try std.fmt.allocPrint(allocator, "AWS4-HMAC-SHA256 Credential={s}/{s}, SignedHeaders={s}, Signature={s}", .{ settings_value.s3_access_key, scope, signed_headers, signature_hex });
     defer allocator.free(authorization);
 
     var client: std.http.Client = .{ .allocator = allocator, .io = io };
@@ -562,20 +563,20 @@ fn s3Request(io: std.Io, allocator: std.mem.Allocator, spec: S3Request) !struct 
 fn s3Put(io: std.Io, allocator: std.mem.Allocator, key: []const u8, content_type: []const u8, data: []const u8) !void {
     const result = try s3Request(io, allocator, .{ .method = "PUT", .key = key, .content_type = content_type, .payload = data });
     defer allocator.free(result.body);
-    if (@intFromEnum(result.status) < 200 or @intFromEnum(result.status) >= 300) {
-        std.debug.print("s3 put {s}: {d} {s}\\n", .{ key, @intFromEnum(result.status), result.body });
+    if (@backingInt(result.status) < 200 or @backingInt(result.status) >= 300) {
+        std.debug.print("s3 put {s}: {d} {s}\\n", .{ key, @backingInt(result.status), result.body });
         return error.StorageWriteFailed;
     }
 }
 
 fn s3Get(io: std.Io, allocator: std.mem.Allocator, key: []const u8) !?[]u8 {
     const result = try s3Request(io, allocator, .{ .method = "GET", .key = key, .content_type = null, .payload = "" });
-    if (@intFromEnum(result.status) == 404) {
+    if (@backingInt(result.status) == 404) {
         allocator.free(result.body);
         return null;
     }
-    if (@intFromEnum(result.status) < 200 or @intFromEnum(result.status) >= 300) {
-        std.debug.print("s3 get {s}: {d} {s}\\n", .{ key, @intFromEnum(result.status), result.body });
+    if (@backingInt(result.status) < 200 or @backingInt(result.status) >= 300) {
+        std.debug.print("s3 get {s}: {d} {s}\\n", .{ key, @backingInt(result.status), result.body });
         allocator.free(result.body);
         return error.StorageReadFailed;
     }

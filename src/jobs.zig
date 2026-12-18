@@ -197,8 +197,8 @@ fn runPayload(io: std.Io, arena: std.mem.Allocator, payload: []const u8) !void {
             .response_writer = &response.writer,
             .redirect_behavior = .not_allowed,
         });
-        if (@intFromEnum(result.status) >= 400) {
-            std.debug.print("http job {s}: {d} {s}\n", .{ url, @intFromEnum(result.status), response.written() });
+        if (@backingInt(result.status) >= 400) {
+            std.debug.print("http job {s}: {d} {s}\n", .{ url, @backingInt(result.status), response.written() });
             return error.HttpStatusFailed;
         }
         return;

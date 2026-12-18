@@ -121,13 +121,11 @@ pub fn readSchema(io: std.Io, allocator: std.mem.Allocator) ![]Table {
             };
             if (skipped(name)) continue;
             const params = [_]std.json.Value{.{ .string = name }};
-            const info = try db.pgQuery(io, arena,
-                "SELECT c.column_name, c.data_type, c.is_nullable, " ++
-                    "EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu " ++
-                    "ON tc.constraint_name = kcu.constraint_name WHERE tc.table_name = c.table_name AND kcu.column_name = c.column_name AND tc.constraint_type = 'PRIMARY KEY'), " ++
-                    "c.column_default IS NOT NULL " ++
-                    "FROM information_schema.columns c WHERE c.table_name = $1 ORDER BY c.ordinal_position",
-                &params);
+            const info = try db.pgQuery(io, arena, "SELECT c.column_name, c.data_type, c.is_nullable, " ++
+                "EXISTS (SELECT 1 FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu " ++
+                "ON tc.constraint_name = kcu.constraint_name WHERE tc.table_name = c.table_name AND kcu.column_name = c.column_name AND tc.constraint_type = 'PRIMARY KEY'), " ++
+                "c.column_default IS NOT NULL " ++
+                "FROM information_schema.columns c WHERE c.table_name = $1 ORDER BY c.ordinal_position", &params);
             var columns: std.ArrayListUnmanaged(Column) = .empty;
             for (info.rows) |column_row| {
                 const column_name = switch (column_row[0]) {
@@ -254,9 +252,7 @@ fn overview(allocator: std.mem.Allocator, tables: []const Table) ![]u8 {
         \\
     );
     for (tables) |table| {
-        try out.print(allocator,
-            "    let count_{s} = Number((query(\"SELECT COUNT(*) AS n FROM {s}\").rows[0] || {{}}).n || 0);\n",
-            .{ table.name, table.name });
+        try out.print(allocator, "    let count_{s} = Number((query(\"SELECT COUNT(*) AS n FROM {s}\").rows[0] || {{}}).n || 0);\n", .{ table.name, table.name });
     }
     try out.appendSlice(allocator,
         \\</norsa:script>
@@ -389,12 +385,10 @@ fn listPage(allocator: std.mem.Allocator, table: Table) ![]u8 {
         \\</div>
         \\
     , .{
-        select_cols.items, table.name, pk_name, pk_name,
-        table.name, pk_name,
-        title, table.name, table.name, title,
-        head_cells.items, pk_name, body_cells.items,
-        table.name, pk_name,
-        table.name,
+        select_cols.items, table.name, pk_name,          pk_name,
+        table.name,        pk_name,    title,            table.name,
+        table.name,        title,      head_cells.items, pk_name,
+        body_cells.items,  table.name, pk_name,          table.name,
     });
     return out.toOwnedSlice(allocator);
 }
@@ -455,7 +449,7 @@ fn editPage(allocator: std.mem.Allocator, table: Table) ![]u8 {
             \\        const {s} = document.getElementById("f-{s}");
             \\        const {s}Value = {s} ? ({s}) : ({s});
             \\
-            , .{ column.name, column.name, column.name, column.name, read_expr, read_default });
+        , .{ column.name, column.name, column.name, column.name, read_expr, read_default });
 
         try form_fields.print(allocator,
             \\      <div class="mt-5">
@@ -463,7 +457,7 @@ fn editPage(allocator: std.mem.Allocator, table: Table) ![]u8 {
             \\        <Input id="f-{s}" type="{s}" value={{row ? row.{s} : ""}} className="mt-1.5" />
             \\      </div>
             \\
-            , .{ column.name, label(column), column.name, inputType(column), column.name });
+        , .{ column.name, label(column), column.name, inputType(column), column.name });
     }
 
     var out: std.ArrayList(u8) = .empty;
@@ -514,13 +508,28 @@ fn editPage(allocator: std.mem.Allocator, table: Table) ![]u8 {
         \\
     , .{
         title,
-        select_cols.items, table.name, pk_name, id_value,
-        reads.items,
-        table.name, insert_cols.items, placeholders.items, try paramNames(allocator, writable),
-        table.name, set_clause.items, pk_name, writable.len + 1, try paramNames(allocator, writable), id_value,
+        select_cols.items,
         table.name,
-        table.name, pk_name, id_value, table.name,
-        title, title,
+        pk_name,
+        id_value,
+        reads.items,
+        table.name,
+        insert_cols.items,
+        placeholders.items,
+        try paramNames(allocator, writable),
+        table.name,
+        set_clause.items,
+        pk_name,
+        writable.len + 1,
+        try paramNames(allocator, writable),
+        id_value,
+        table.name,
+        table.name,
+        pk_name,
+        id_value,
+        table.name,
+        title,
+        title,
         form_fields.items,
         table.name,
     });

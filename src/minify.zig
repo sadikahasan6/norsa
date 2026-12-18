@@ -689,7 +689,7 @@ fn atRuleOpensRuleList(prelude: []const u8) bool {
     while (end < prelude.len and (std.ascii.isAlphabetic(prelude[end]) or prelude[end] == '-')) end += 1;
     const name = prelude[1..end];
     const list = [_][]const u8{
-        "media", "supports", "layer", "container", "keyframes",
+        "media", "supports",       "layer",    "container", "keyframes",
         "scope", "starting-style", "document",
     };
     for (list) |item| {

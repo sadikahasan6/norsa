@@ -6867,7 +6867,7 @@ fn testWsHandshake(stream: std.Io.net.Stream, io: std.Io, target: []const u8, ex
     try writer_impl.interface.flush();
     var total: usize = 0;
     while (std.mem.indexOf(u8, buffer[0..total], "\r\n\r\n") == null) {
-        try testReadExact(stream, io, buffer[total..total + 1]);
+        try testReadExact(stream, io, buffer[total .. total + 1]);
         total += 1;
     }
     try std.testing.expect(std.mem.startsWith(u8, buffer[0..total], "HTTP/1.1 101"));
@@ -6979,7 +6979,7 @@ test "a cross-origin websocket handshake is refused" {
 
     var total: usize = 0;
     while (std.mem.indexOf(u8, buffer[0..total], "\r\n\r\n") == null) {
-        try testReadExact(client.?, io, buffer[total..total + 1]);
+        try testReadExact(client.?, io, buffer[total .. total + 1]);
         total += 1;
     }
     try std.testing.expect(std.mem.startsWith(u8, buffer[0..total], "HTTP/1.1 403"));

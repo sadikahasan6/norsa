@@ -131,15 +131,15 @@ pub fn send(io: std.Io, allocator: std.mem.Allocator, settings: Settings, messag
             // Port 25 usually takes local mail without AUTH; offering
             // credentials anyway would be answered with a rejection.
         } else {
-        const password = settings.password orelse "";
-        const raw = try std.fmt.allocPrint(allocator, "\x00{s}\x00{s}", .{ username, password });
-        defer allocator.free(raw);
-        const encoded = try allocator.alloc(u8, std.base64.standard.Encoder.calcSize(raw.len));
-        defer allocator.free(encoded);
-        _ = std.base64.standard.Encoder.encode(encoded, raw);
-        const line = try std.fmt.allocPrint(allocator, "AUTH PLAIN {s}", .{encoded});
-        defer allocator.free(line);
-        try conn.command(line, 235);
+            const password = settings.password orelse "";
+            const raw = try std.fmt.allocPrint(allocator, "\x00{s}\x00{s}", .{ username, password });
+            defer allocator.free(raw);
+            const encoded = try allocator.alloc(u8, std.base64.standard.Encoder.calcSize(raw.len));
+            defer allocator.free(encoded);
+            _ = std.base64.standard.Encoder.encode(encoded, raw);
+            const line = try std.fmt.allocPrint(allocator, "AUTH PLAIN {s}", .{encoded});
+            defer allocator.free(line);
+            try conn.command(line, 235);
         }
     }
 

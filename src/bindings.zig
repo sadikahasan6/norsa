@@ -1625,11 +1625,12 @@ const Compiler = struct {
             // follows the template for first paint / no-JS readers. The
             // loop factory removes non-template children on its first run
             // and re-clones identically, so hydration agrees either way.
-            if (!saw_inst) { if (self.evalStatic(expr)) |iterable| {
-                if (iterable == .array and iterable.array.items.len <= 200) {
-                    try self.appendEachClones(&self.html, body_html.items, rec_text.items, rec_attr.items, rec_ifs.items, ident, iterable.array.items);
+            if (!saw_inst) {
+                if (self.evalStatic(expr)) |iterable| {
+                    if (iterable == .array and iterable.array.items.len <= 200) {
+                        try self.appendEachClones(&self.html, body_html.items, rec_text.items, rec_attr.items, rec_ifs.items, ident, iterable.array.items);
+                    }
                 }
-            }
             }
             try self.html.appendSlice(self.a, "</span>");
             try self.emitJs("__n.each({s}, () => ({s}), (prefix, {s}, __ni) => {{\n", .{ try self.jsId(id), expr, ident });

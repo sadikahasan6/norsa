@@ -377,7 +377,7 @@ fn HashContext(comptime K: type) type {
                         }
                     },
                 },
-                .@"enum" => hashValue(hasher, @intFromEnum(value)),
+                .@"enum" => hashValue(hasher, @backingInt(value)),
                 .error_set => hashValue(hasher, @intFromError(value)),
                 .bool => hasher.update(if (value) &.{1} else &.{0}),
                 .pointer => hasher.update(value), // validateLabelType ensures this was a []u8
