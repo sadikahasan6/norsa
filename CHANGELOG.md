@@ -57,6 +57,9 @@
   build info), optionally protected by `METRICS_TOKEN` (Bearer). Request
   latency is recorded in both servers, and `LOG_FORMAT=json` prints one JSON
   access-log line per request. Disabled by default at no cost.
+- `model(name, { method: "SQL" })` groups named parameterized statements in
+  page scripts (`Order.find(1).first`); the statement scanner registers
+  SQL-looking literals inside `model(...)` calls for the query allowlist.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

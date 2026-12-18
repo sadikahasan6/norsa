@@ -1258,6 +1258,60 @@ fn collectStatements(
         errdefer allocator.free(copy);
         try out.put(allocator, copy, {});
     }
+
+    // `model(name, { method: "SQL …" })` groups statements under one object;
+    // every SQL-looking literal inside such a call is registered too.
+    cursor = 0;
+    while (std.mem.indexOfPos(u8, source, cursor, "model(")) |at| {
+        cursor = at + "model(".len;
+        var depth: usize = 1;
+        var quote: ?u8 = null;
+        var i = cursor;
+        while (i < source.len and depth > 0) : (i += 1) {
+            const c = source[i];
+            if (quote) |open| {
+                if (c == '\\') {
+                    i += 1;
+                } else if (c == open) {
+                    quote = null;
+                }
+                continue;
+            }
+            switch (c) {
+                '"', '\'', '`' => quote = c,
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                else => {},
+            }
+        }
+        const end = i;
+        var scan = cursor;
+        while (scan < end) {
+            const quote_start = std.mem.indexOfAny(u8, source[scan..end], "\"'`") orelse break;
+            const start = scan + quote_start;
+            const q = source[start];
+            const literal = statementLiteral(source, start + 1, q) orelse {
+                scan = start + 1;
+                continue;
+            };
+            scan = start + 1 + literal.len;
+            const sql = std.mem.trim(u8, literal, " \t\r\n");
+            if (!looksLikeSql(sql) or out.contains(sql)) continue;
+            const copy = try allocator.dupe(u8, sql);
+            errdefer allocator.free(copy);
+            try out.put(allocator, copy, {});
+        }
+    }
+}
+
+/// True for text starting with a SQL keyword, so model metadata like
+/// `"orders"` or `"find"` is not registered as a statement.
+fn looksLikeSql(text: []const u8) bool {
+    const keywords = [_][]const u8{ "SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "CREATE", "ALTER", "DROP" };
+    for (keywords) |keyword| {
+        if (std.ascii.startsWithIgnoreCase(text, keyword)) return true;
+    }
+    return false;
 }
 
 /// The text between `start` and its closing `quote`, or null when the literal

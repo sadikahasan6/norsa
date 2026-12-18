@@ -683,7 +683,25 @@ pub const runtime_js =
     \\try { document.documentElement.lang = stored; } catch (e) {}
     \\}
     \\} catch (e) {}
-    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields, t: globalThis.t, tp: globalThis.tp, setLocale: globalThis.setLocale, getLocale: globalThis.getLocale, setMessages: globalThis.setMessages });
+    \\// `model(name, statements)` groups named SQL under one object:
+    \\// const Orders = model("orders", { find: "SELECT ... WHERE id = $1" });
+    \\// Orders.find(42).first   // -> row or null
+    \\// Every method is parameterized and synchronous; the SQL text must be
+    \\// written literally in the project sources, as the server allowlist
+    \\// requires. Calls return { rows, first }.
+    \\globalThis.model = (name, statements) => {
+    \\const m = { name: name };
+    \\for (const key in statements || {}) {
+    \\const sql = typeof statements[key] === 'string' ? statements[key] : String((statements[key] || {}).sql || '');
+    \\m[key] = (...params) => {
+    \\const result = query(sql, params);
+    \\const rows = result && result.rows ? result.rows : [];
+    \\return { rows: rows, first: rows.length > 0 ? rows[0] : null };
+    \\};
+    \\}
+    \\return m;
+    \\};
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields, t: globalThis.t, tp: globalThis.tp, setLocale: globalThis.setLocale, getLocale: globalThis.getLocale, setMessages: globalThis.setMessages, model: globalThis.model });
 ;
 
 // ───────────────────────────── compiler ─────────────────────────────
