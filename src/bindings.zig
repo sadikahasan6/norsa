@@ -569,6 +569,23 @@ pub const runtime_js =
     \\}
     \\};
     \\}
+    \\// `mail(to, subject, body, html?)` asks the server to send an email.
+    \\// Only calls written in this project's sources are accepted: the
+    \\// server holds that allowlist, and the recipient must be a literal
+    \\// there, so the browser can never pick an arbitrary address.
+    \\globalThis.mail = (to, subject, body, html) => {
+    \\const request = new XMLHttpRequest();
+    \\request.open('POST', '/_norsa/mail', false);
+    \\request.setRequestHeader('content-type', 'application/json');
+    \\const csrfMatch = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
+    \\if (csrfMatch) request.setRequestHeader('x-csrf-token', decodeURIComponent(csrfMatch[1]));
+    \\const args = [to, subject, body].map((v) => (v == null ? '' : String(v)));
+    \\if (html != null && html !== '') args.push(String(html));
+    \\request.send(JSON.stringify({ args }));
+    \\if (request.status < 200 || request.status >= 400)
+    \\throw new Error('mail failed (' + request.status + '): ' + request.responseText);
+    \\return JSON.parse(request.responseText || '{}');
+    \\};
     \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx });
 ;
 

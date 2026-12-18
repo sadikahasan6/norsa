@@ -44,6 +44,20 @@ ns mail:test --to you@example.com --subject "Hello" --body "It works."
 
 Without `--to` it sends to `admin@localhost`. The message is plain text with a proper `From`, `To`, `Subject`, `Date`, and `Message-ID`.
 
+## Send from a page
+
+```
+<norsa:script>
+  fn subscribe() {
+    mail("owner@example.com", "New subscriber", "Someone joined.");
+  }
+</norsa:script>
+
+<button onclick={subscribe}>Subscribe</button>
+```
+
+`mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address.
+
 ## Local development
 
 A local mail server such as [Stalwart](https://stalw.art) on `127.0.0.1` needs no credentials on port 25. For authenticated submission, point `MAIL_PORT` at 587 (`starttls`) or 465 (`tls`) and set `MAIL_USERNAME` and `MAIL_PASSWORD`.

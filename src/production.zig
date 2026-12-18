@@ -14,6 +14,7 @@ const template = @import("template.zig");
 const minify = @import("minify.zig");
 const mangle = @import("mangle.zig");
 const db = @import("db.zig");
+const mail = @import("mail.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
@@ -1350,6 +1351,50 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     }
 }
 
+/// `POST /_norsa/mail`: the browser side of `mail(...)`. The body is
+/// `{"args": [...]}`; the server only sends calls written in the project.
+fn respondMailRequest(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Server.Request, body: []const u8, secure: bool) !void {
+    const bad_request = struct {
+        fn respond(a: std.mem.Allocator, req: *std.http.Server.Request, sec: bool) !void {
+            try security_headers.respond(a, req, .bad_request, "{\"ok\":false,\"error\":\"expected {\\\"args\\\": [strings]}\"}", &.{
+                .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+            }, sec);
+        }
+    }.respond;
+
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, body, .{}) catch return bad_request(allocator, request, secure);
+    defer parsed.deinit();
+    const args_value = switch (parsed.value) {
+        .object => |object| object.get("args") orelse return bad_request(allocator, request, secure),
+        else => return bad_request(allocator, request, secure),
+    };
+    var args: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer args.deinit(allocator);
+    switch (args_value) {
+        .array => |items| for (items.items) |item| switch (item) {
+            .string => |text| try args.append(allocator, text),
+            else => return bad_request(allocator, request, secure),
+        },
+        else => return bad_request(allocator, request, secure),
+    }
+
+    mail.dispatch(io, allocator, args.items) catch |err| {
+        const status: std.http.Status = switch (err) {
+            error.MailNotConfigured => .service_unavailable,
+            error.MailNotAllowed, error.NoRecipients => .forbidden,
+            else => .bad_gateway,
+        };
+        std.debug.print("mail: {}\n", .{err});
+        try security_headers.respond(allocator, request, status, "{\"ok\":false,\"error\":\"mail not sent\"}", &.{
+            .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+        }, secure);
+        return;
+    };
+    try security_headers.respond(allocator, request, .ok, "{\"ok\":true}", &.{
+        .{ .name = "content-type", .value = "application/json; charset=utf-8" },
+    }, secure);
+}
+
 fn respondTooLarge(allocator: std.mem.Allocator, request: *std.http.Server.Request, secure: bool) !void {
     var headers: std.ArrayList(std.http.Header) = .empty;
     defer headers.deinit(allocator);
@@ -1581,6 +1626,29 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
             return;
         }
         try db.respondQueryRequest(io, allocator, request, context.max_request_bytes, secure);
+        return;
+    }
+    if (request.head.method == .POST and std.mem.eql(u8, path, "/_norsa/mail")) {
+        var m_csrf_buf: [128]u8 = undefined;
+        const m_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &m_csrf_buf);
+        const m_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto }) or
+            !auth.csrfValidAlloc(allocator, "", m_csrf_cookie, m_csrf_header))
+        {
+            try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
+            return;
+        }
+        const mail_body = request_body.readAlloc(allocator, request, context.max_request_bytes) catch |err| switch (err) {
+            error.BodyTooLarge => {
+                try respondTooLarge(allocator, request, secure);
+                return;
+            },
+            else => return err,
+        };
+        defer allocator.free(mail_body);
+        try respondMailRequest(io, allocator, request, mail_body, secure);
         return;
     }
     if (try auth.handle(io, allocator, request, target, .{

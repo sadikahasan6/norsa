@@ -8,6 +8,11 @@
   `MAIL_ENCRYPTION`, `MAIL_FROM`, and `MAIL_INSECURE` like the `DB_*` settings.
   `ns mail:test [--to <address>] [--subject <text>] [--body <text>]` sends a
   test message, and `ns init` writes the mail block into `.env`.
+  Page scripts call `mail(to, subject, body, html?)`, which posts to
+  `POST /_norsa/mail` (same-origin + CSRF checked). The server only sends
+  calls written in the project sources: literal arguments must match exactly,
+  non-literals match anything, and the recipient must be a literal, so the
+  endpoint cannot become an open relay.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

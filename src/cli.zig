@@ -573,6 +573,40 @@ fn resolveDbSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allo
     };
 }
 
+/// MAIL_* settings, or null when the project sets none: `mail(...)` from the
+/// browser then answers `MailNotConfigured` instead of pretending to send.
+fn resolveMailSettings(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) !?mail.Settings {
+    const host = try envSetting(init, io, allocator, "MAIL_HOST");
+    const port = try envSetting(init, io, allocator, "MAIL_PORT");
+    const encryption_value = try envSetting(init, io, allocator, "MAIL_ENCRYPTION");
+    const username = try envSetting(init, io, allocator, "MAIL_USERNAME");
+    const password = try envSetting(init, io, allocator, "MAIL_PASSWORD");
+    const from = try envSetting(init, io, allocator, "MAIL_FROM");
+    const insecure_value = try envSetting(init, io, allocator, "MAIL_INSECURE");
+    if (host == null and port == null and encryption_value == null and username == null and
+        password == null and from == null and insecure_value == null) return null;
+    const encryption = if (encryption_value) |text| mail.parseEncryption(text) else .none;
+    return .{
+        .host = host orelse "127.0.0.1",
+        .port = if (port) |text| (parsePort(text) catch mail.defaultPort(encryption)) else mail.defaultPort(encryption),
+        .encryption = encryption,
+        .username = username,
+        .password = password,
+        .from = from orelse "Norsa <norsa@localhost>",
+        .insecure = if (insecure_value) |text| std.mem.eql(u8, text, "1") or std.ascii.eqlIgnoreCase(text, "true") else false,
+    };
+}
+
+/// Hands the mail settings and the `mail(...)` allowlist to the mail module.
+fn setupMail(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    if (resolveMailSettings(init, io, allocator) catch null) |settings| mail.configure(settings);
+    loadMailAllowlist(io, allocator);
+}
+
+fn loadMailAllowlist(io: std.Io, allocator: std.mem.Allocator) void {
+    mail.loadProjectStatements(io, allocator) catch |err| std.debug.print("mail allowlist: {}\n", .{err});
+}
+
 /// Appends `text` as a JSON string literal. `<`, `>` and `&` are escaped so a
 /// database error containing markup (or `</script>`) can never end the script
 /// tag the notice travels in.
@@ -3058,6 +3092,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     const trust_proxy_proto = try resolveTrustProxyProto(init, io, allocator);
     const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator, false);
     api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
+    setupMail(init, io, allocator);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -3155,6 +3190,8 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     } else |err| std.debug.print("\x1b[31mmigrations: {}\x1b[0m\n", .{err});
     // Only the `query()` statements written in the project sources may run.
     db.loadProjectStatements(io, allocator) catch |err| std.debug.print("query allowlist: {}\n", .{err});
+    // Same for `mail(...)`: the endpoint only sends calls the project wrote.
+    setupMail(init, io, allocator);
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -3495,6 +3532,46 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
             return;
         }
         try db.respondQueryRequest(io, allocator, request, db.default_max_request_bytes, false);
+        return;
+    }
+
+    // `POST /_norsa/mail` is what the browser's `mail(...)` talks to.
+    if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/mail")) {
+        var m_csrf_buf: [128]u8 = undefined;
+        const m_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &m_csrf_buf);
+        const m_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, "", m_csrf_cookie, m_csrf_header)) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
+        const mail_body = request_body.readAlloc(allocator, request, db.default_max_request_bytes) catch |err| switch (err) {
+            error.BodyTooLarge => {
+                try request.respond("Request body too large\n", .{ .status = .payload_too_large });
+                return;
+            },
+            else => return err,
+        };
+        defer allocator.free(mail_body);
+        mail.dispatchJson(io, allocator, mail_body) catch |err| {
+            const status: std.http.Status = switch (err) {
+                error.MailNotConfigured => .service_unavailable,
+                error.MailNotAllowed, error.NoRecipients => .forbidden,
+                error.InvalidMailPayload => .bad_request,
+                else => .bad_gateway,
+            };
+            std.debug.print("mail: {}\n", .{err});
+            try request.respond("{\"ok\":false,\"error\":\"mail not sent\"}", .{
+                .status = status,
+                .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
+            });
+            return;
+        };
+        try request.respond("{\"ok\":true}", .{
+            .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
+        });
         return;
     }
 

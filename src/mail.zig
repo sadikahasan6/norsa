@@ -430,3 +430,251 @@ test "buildMessage writes headers, text, and an HTML alternative" {
     try std.testing.expect(std.mem.indexOf(u8, both, "multipart/alternative") != null);
     try std.testing.expect(std.mem.indexOf(u8, both, "<b>rich</b>") != null);
 }
+
+// --- Project mail calls ----------------------------------------------------
+//
+// Page scripts run in the browser, so `mail(...)` there posts to
+// `/_norsa/mail` and the server sends it. The server keeps an allowlist of
+// the calls written in the project sources, like the SQL allowlist behind
+// `query()`: literal arguments must match exactly and non-literals match
+// anything. The recipient is required to be a literal, so the endpoint can
+// never be turned into an open relay.
+
+const Arg = union(enum) {
+    literal: []u8,
+    any: void,
+};
+
+const Template = struct {
+    args: []Arg,
+};
+
+var allowed: std.ArrayListUnmanaged(Template) = .empty;
+var allowed_mutex: std.Io.Mutex = .init;
+var server_settings: Settings = .{};
+var server_configured: bool = false;
+
+/// The MAIL_* settings resolved at startup by `ns dev`, `ns serve`, or the
+/// standalone server.
+pub fn configure(settings: Settings) void {
+    server_settings = settings;
+    server_configured = true;
+}
+
+pub fn isConfigured() bool {
+    return server_configured;
+}
+
+/// Registers every `mail(...)` call found in `src/` so the browser endpoint
+/// may only send what the project itself wrote.
+pub fn loadProjectStatements(io: std.Io, allocator: std.mem.Allocator) !void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var found: std.ArrayListUnmanaged(Template) = .empty;
+    errdefer freeTemplates(allocator, &found);
+
+    var src = std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true }) catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    defer src.close(io);
+
+    var walker = try src.walk(arena);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        if (!std.mem.endsWith(u8, entry.basename, ".nsn") and
+            !std.mem.endsWith(u8, entry.basename, ".html")) continue;
+        const source = src.readFileAlloc(io, entry.path, arena, .limited(4 * 1024 * 1024)) catch continue;
+        try collectMailCalls(allocator, &found, source);
+    }
+
+    allowed_mutex.lockUncancelable(io);
+    defer allowed_mutex.unlock(io);
+    freeTemplates(allocator, &allowed);
+    allowed = found;
+}
+
+fn freeTemplates(allocator: std.mem.Allocator, list: *std.ArrayListUnmanaged(Template)) void {
+    for (list.items) |template| {
+        for (template.args) |arg| switch (arg) {
+            .literal => |text| allocator.free(text),
+            .any => {},
+        };
+        allocator.free(template.args);
+    }
+    list.deinit(allocator);
+    list.* = .empty;
+}
+
+fn collectMailCalls(allocator: std.mem.Allocator, out: *std.ArrayListUnmanaged(Template), source: []const u8) !void {
+    var cursor: usize = 0;
+    while (std.mem.indexOfPos(u8, source, cursor, "mail(")) |at| {
+        cursor = at + "mail(".len;
+        var parsed = (try parseCallArgs(allocator, source, cursor)) orelse continue;
+        defer parsed.deinit(allocator);
+        cursor = parsed.end;
+        if (parsed.args.items.len == 0) continue;
+        if (parsed.args.items[0] != .literal) {
+            std.debug.print("mail: skipped a mail(...) call whose recipient is not a string literal\n", .{});
+            continue;
+        }
+        var args = try allocator.alloc(Arg, parsed.args.items.len);
+        errdefer allocator.free(args);
+        for (parsed.args.items, 0..) |arg, index| {
+            args[index] = switch (arg) {
+                .literal => |text| .{ .literal = try allocator.dupe(u8, text) },
+                .any => .any,
+            };
+        }
+        try out.append(allocator, .{ .args = args });
+    }
+}
+
+const ParsedCall = struct {
+    args: std.ArrayListUnmanaged(Arg) = .empty,
+    end: usize = 0,
+
+    fn deinit(self: *ParsedCall, allocator: std.mem.Allocator) void {
+        for (self.args.items) |arg| switch (arg) {
+            .literal => |text| allocator.free(text),
+            .any => {},
+        };
+        self.args.deinit(allocator);
+    }
+};
+
+/// Splits the arguments of a call starting right after `(`.
+fn parseCallArgs(allocator: std.mem.Allocator, source: []const u8, start: usize) !?ParsedCall {
+    var parsed = ParsedCall{};
+    errdefer parsed.deinit(allocator);
+    var depth: usize = 0;
+    var quote: ?u8 = null;
+    var arg_start = start;
+    var i = start;
+    while (i < source.len) : (i += 1) {
+        const c = source[i];
+        if (quote) |open| {
+            if (c == '\\') {
+                i += 1;
+            } else if (c == open) {
+                quote = null;
+            }
+            continue;
+        }
+        switch (c) {
+            '"', '\'', '`' => quote = c,
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => {
+                if (depth == 0) {
+                    if (c == ')') {
+                        try parsed.args.append(allocator, try classifyArg(allocator, source[arg_start..i]));
+                        parsed.end = i + 1;
+                        return parsed;
+                    }
+                } else {
+                    depth -= 1;
+                }
+            },
+            ',' => if (depth == 0 and quote == null) {
+                try parsed.args.append(allocator, try classifyArg(allocator, source[arg_start..i]));
+                arg_start = i + 1;
+            },
+            else => {},
+        }
+    }
+    return null;
+}
+
+fn classifyArg(allocator: std.mem.Allocator, raw: []const u8) !Arg {
+    const text = std.mem.trim(u8, raw, " \t\r\n");
+    if (text.len >= 2) {
+        const quote = text[0];
+        if ((quote == '"' or quote == '\'' or quote == '`') and text[text.len - 1] == quote) {
+            const inner = text[1 .. text.len - 1];
+            if (std.mem.indexOfScalar(u8, inner, quote) == null and std.mem.indexOfScalar(u8, inner, '\\') == null) {
+                return .{ .literal = try allocator.dupe(u8, inner) };
+            }
+        }
+    }
+    return .any;
+}
+
+fn templateAllowed(io: std.Io, args: []const []const u8) bool {
+    allowed_mutex.lockUncancelable(io);
+    defer allowed_mutex.unlock(io);
+    outer: for (allowed.items) |template| {
+        if (template.args.len != args.len) continue;
+        for (template.args, 0..) |arg, index| switch (arg) {
+            .literal => |text| if (!std.mem.eql(u8, text, args[index])) continue :outer,
+            .any => {},
+        };
+        return true;
+    }
+    return false;
+}
+
+pub const DispatchError = error{
+    MailNotConfigured,
+    MailNotAllowed,
+    NoRecipients,
+};
+
+/// Sends one `mail(to, subject, body, html?)` call from a page script.
+pub fn dispatch(io: std.Io, allocator: std.mem.Allocator, args: []const []const u8) !void {
+    if (args.len == 0) return DispatchError.NoRecipients;
+    if (!server_configured) return DispatchError.MailNotConfigured;
+    if (!templateAllowed(io, args)) {
+        // A call added since the last scan (an edit under `ns dev`).
+        loadProjectStatements(io, allocator) catch {};
+        if (!templateAllowed(io, args)) return DispatchError.MailNotAllowed;
+    }
+    const to = [_][]const u8{args[0]};
+    try send(io, allocator, server_settings, .{
+        .to = &to,
+        .subject = if (args.len > 1) args[1] else "",
+        .text = if (args.len > 2) args[2] else "",
+        .html = if (args.len > 3 and args[3].len > 0) args[3] else null,
+    });
+}
+
+test "mail call scanning pins literals and requires a literal recipient" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const allocator = arena_state.allocator();
+    var out: std.ArrayListUnmanaged(Template) = .empty;
+    defer freeTemplates(allocator, &out);
+    try collectMailCalls(allocator, &out, "mail(\"a@b.c\", subject, \"Hi\", opts);");
+    try std.testing.expectEqual(@as(usize, 1), out.items.len);
+    try std.testing.expectEqual(@as(usize, 4), out.items[0].args.len);
+    try std.testing.expectEqualStrings("a@b.c", out.items[0].args[0].literal);
+    try std.testing.expect(out.items[0].args[1] == .any);
+    try std.testing.expectEqualStrings("Hi", out.items[0].args[2].literal);
+
+    try collectMailCalls(allocator, &out, "mail(to, \"s\", \"b\");");
+    try std.testing.expectEqual(@as(usize, 1), out.items.len);
+}
+
+pub const PayloadError = error{InvalidMailPayload} || std.json.ParseError(std.json.Scanner) || std.mem.Allocator.Error;
+
+/// Parses the browser payload `{"args": [strings]}` and dispatches it.
+pub fn dispatchJson(io: std.Io, allocator: std.mem.Allocator, body: []const u8) !void {
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, body, .{}) catch return PayloadError.InvalidMailPayload;
+    defer parsed.deinit();
+    const args_value = switch (parsed.value) {
+        .object => |object| object.get("args") orelse return PayloadError.InvalidMailPayload,
+        else => return PayloadError.InvalidMailPayload,
+    };
+    var args: std.ArrayListUnmanaged([]const u8) = .empty;
+    defer args.deinit(allocator);
+    switch (args_value) {
+        .array => |items| for (items.items) |item| switch (item) {
+            .string => |text| try args.append(allocator, text),
+            else => return PayloadError.InvalidMailPayload,
+        },
+        else => return PayloadError.InvalidMailPayload,
+    }
+    try dispatch(io, allocator, args.items);
+}
