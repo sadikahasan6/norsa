@@ -4595,9 +4595,9 @@ const debug_bar_client =
     \\// navigation and a reload in the same tab, while the server fields come
     \\// from the document currently on screen.
     \\const defaults = {
-    \\  open: false, tab: 'request', light: false, requests: 0, polls: 0, queries: 0,
+    \\  open: false, tab: 'request', light: false, requests: 0, polls: 0, queries: 0, mails: 0,
     \\  reloads: 0, renders: 0, navs: 0, lastReload: null, lastRender: null,
-    \\  lastNav: null, logs: [], lastQuery: null
+    \\  lastNav: null, logs: [], lastQuery: null, lastMail: null
     \\};
     \\const saved = (() => {
     \\  try {
@@ -4877,14 +4877,22 @@ const debug_bar_client =
     \\    return open.apply(this, arguments);
     \\  };
     \\  XMLHttpRequest.prototype.send = function (payload) {
-    \\    const isQuery = (this.__norsaUrl || '').indexOf('/_norsa/query') >= 0;
-    \\    if (!isQuery) return send.apply(this, arguments);
+    \\    const url = this.__norsaUrl || '';
+    \\    const isQuery = url.indexOf('/_norsa/query') >= 0;
+    \\    const isMail = url.indexOf('/_norsa/mail') >= 0;
+    \\    if (!isQuery && !isMail) return send.apply(this, arguments);
     \\    const started = performance.now();
-    \\    let sql = '';
-    \\    try { sql = (JSON.parse(String(payload)) || {}).sql || ''; } catch (e) {}
+    \\    let parsed = {};
+    \\    try { parsed = JSON.parse(String(payload)) || {}; } catch (e) {}
     \\    const record = (status) => {
-    \\      state.queries += 1;
-    \\      state.lastQuery = { sql: String(sql), ms: Math.round((performance.now() - started) * 10) / 10, status: status, at: Date.now() };
+    \\      if (isMail) {
+    \\        const args = Array.isArray(parsed.args) ? parsed.args : [];
+    \\        state.mails += 1;
+    \\        state.lastMail = { to: String(args[0] || ''), subject: String(args[1] || ''), ms: Math.round((performance.now() - started) * 10) / 10, status: status, at: Date.now() };
+    \\      } else {
+    \\        state.queries += 1;
+    \\        state.lastQuery = { sql: String(parsed.sql || ''), ms: Math.round((performance.now() - started) * 10) / 10, status: status, at: Date.now() };
+    \\      }
     \\      save();
     \\      if (state.open && state.tab === 'database') renderBody();
     \\    };
@@ -5129,6 +5137,17 @@ const debug_bar_client =
     \\  } else {
     \\    frag.appendChild(note('No query(sql, params) call has run in this tab yet.'));
     \\  }
+    \\  frag.appendChild(section('Mail'));
+    \\  frag.appendChild(row('Sent', state.mails, null, null, { key: 'mails' }));
+    \\  if (state.lastMail) {
+    \\    const last = state.lastMail;
+    \\    frag.appendChild(row('Last status', last.status, last.status >= 400 ? 'warn' : 'ok'));
+    \\    frag.appendChild(row('Last duration', fmtMs(last.ms)));
+    \\    frag.appendChild(row('Last recipient', last.to || '(none)', null, true));
+    \\    if (last.subject) frag.appendChild(row('Last subject', last.subject, null, true));
+    \\  } else {
+    \\    frag.appendChild(note('No mail(...) call has run in this tab yet.'));
+    \\  }
     \\  return frag;
     \\};
     \\const action = (label, run) => {
@@ -5264,10 +5283,10 @@ const debug_bar_client =
     \\  });
     \\}
     \\host.querySelector('#nd-reset').addEventListener('click', () => {
-    \\  state.requests = 0; state.polls = 0; state.queries = 0;
+    \\  state.requests = 0; state.polls = 0; state.queries = 0; state.mails = 0;
     \\  state.reloads = 0; state.renders = 0; state.navs = 0;
     \\  state.lastReload = null; state.lastRender = null; state.lastNav = null;
-    \\  state.lastQuery = null; state.logs = [];
+    \\  state.lastQuery = null; state.lastMail = null; state.logs = [];
     \\  save();
     \\  renderBody();
     \\});
