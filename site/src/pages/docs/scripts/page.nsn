@@ -78,6 +78,33 @@
     The form posts to <code class="font-mono">?/save</code>; the page that comes back reads the fields with <code class="font-mono">formData()</code> and runs <code class="font-mono">save()</code>. <code class="font-mono">query(sql, params)</code> is synchronous, so the insert completes before the <code class="font-mono">goto</code> that follows it. The empty-field guard keeps a render without submitted fields from running the action a second time.
 </p>
 
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Validation</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:script&gt;
+  let errors = &#123;&#125;;
+
+  fn save() &#123;
+    const data = formData();
+    const check = validateFields(&#123; email: data.email, password: data.password &#125;, &#123;
+      email: &#123; required: true, email: true &#125;,
+      password: &#123; required: true, min: 8 &#125;
+    &#125;);
+    if (!check.ok) &#123;
+      errors = check.errors;
+      flush();
+      return;
+    &#125;
+    query("INSERT INTO users (email, password) VALUES ($1, $2)", [check.values.email, check.values.password]);
+  &#125;
+&lt;/norsa:script&gt;
+
+&lt;p&gt;&#123;errors.email&#125;&lt;/p&gt;</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono">validate(value, rules)</code> checks one value and returns <code class="font-mono">&#123; ok, value, errors, message &#125;</code>; <code class="font-mono">validateFields(values, schema)</code> checks a form and returns <code class="font-mono">&#123; ok, values, errors &#125;</code> with the first message per field. Strings are trimmed, numbers are coerced when the rule asks, and empty optional values skip the other rules. Built-in rules: <code class="font-mono">required, email, url, integer, number, min, max, minValue, maxValue, oneOf, pattern, matches, custom</code>.
+</p>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    This is the friendly layer, not the security one: keep real invariants in the database (<code class="font-mono">NOT NULL</code>, <code class="font-mono">UNIQUE</code>, <code class="font-mono">CHECK</code>) through migrations, since a browser can skip any script.
+</p>
+
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">WebSockets</h2>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     <code class="font-mono text-sm">ws(path, onMessage, onStatus?)</code> connects the page to a room on the same server, at <code class="font-mono text-sm">/_norsa/ws/&lt;room&gt;</code> — the path after the prefix names the room, so <code class="font-mono text-sm">/_norsa/ws/chat/lobby</code> and <code class="font-mono text-sm">/_norsa/ws/room/42</code> are different rooms. Anything a client sends with <code class="font-mono text-sm">socket.send(data)</code>, every client in the room receives through its <code class="font-mono text-sm">onMessage</code> callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears <code class="font-mono text-sm">"open"</code>, <code class="font-mono text-sm">"close"</code> and <code class="font-mono text-sm">"error"</code>.

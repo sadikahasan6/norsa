@@ -29,6 +29,10 @@
   WebP, PDF; SVG and others are refused so nothing scriptable is served
   inline), size is capped by `STORAGE_MAX_BYTES` (8 MiB default), and files
   are served from `/uploads/<name>` in development and production alike.
+- Validation helpers in the runtime: `validate(value, rules)` and
+  `validateFields(values, schema)` with required, email, url, integer,
+  number, min, max, minValue, maxValue, oneOf, pattern, matches and custom
+  rules, value normalization, and per-field messages for form actions.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time
