@@ -1148,6 +1148,17 @@ Without `--to` it sends to `admin@localhost`. The message is plain text with a p
 
 `mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address.
 
+## Read mail (IMAP)
+
+```
+ns mail:read                       # newest 10 in INBOX
+ns mail:read --folder "Junk Mail"   # any folder
+ns mail:read --folders             # list folders
+ns mail:read --show 42             # print one whole message
+```
+
+Reads over IMAP from the same `MAIL_HOST`, `MAIL_USERNAME` and `MAIL_PASSWORD` (port 143 plain or 993 TLS). Servers usually refuse a plaintext login, so set `MAIL_ENCRYPTION=starttls` (or `tls` for 993) - and `MAIL_INSECURE=1` for a self-signed local server. In project code, `src/imap.zig` exposes the same client: `listFolders`, `select`, `searchAll` and `fetch`.
+
 ## Attachments
 
 ```
