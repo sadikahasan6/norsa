@@ -22,6 +22,13 @@
   expressions) that `ns jobs:work` enqueues as ordinary jobs when due, managed
   with `ns jobs:schedule list|add|remove`. Runs are deduplicated per minute and
   a missed minute is skipped, like cron.
+- File uploads: `upload(file)` in page scripts posts to
+  `POST /_norsa/upload` (same-origin + CSRF checked), which stores the file
+  under `STORAGE_PATH` (default `storage/uploads`) and answers
+  `{key, url, size, type}`. Types are sniffed from the bytes (PNG, JPEG, GIF,
+  WebP, PDF; SVG and others are refused so nothing scriptable is served
+  inline), size is capped by `STORAGE_MAX_BYTES` (8 MiB default), and files
+  are served from `/uploads/<name>` in development and production alike.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

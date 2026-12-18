@@ -1,0 +1,51 @@
+<!-- Generated from site/src/pages/docs/storage/page.nsn by scripts/docs-to-text.py. Do not edit by hand. -->
+
+# Uploads & storage
+
+`upload(file)` stores one file on the server and returns its URL. Files are written under `STORAGE_PATH` and served from `/uploads/<name>` by both the development and the production server, independent of any `dist/` build.
+
+## Configure
+
+```
+# .env (both optional)
+STORAGE_PATH=storage/uploads   # where files are written
+STORAGE_MAX_BYTES=8388608      # 8 MiB per file
+```
+
+## Upload from a page
+
+```
+<norsa:script>
+  let avatarUrl = "";
+
+  fn saveAvatar() {
+    const field = document.getElementById("avatar");
+    const file = field && field.files && field.files[0];
+    if (!file) return;
+    const stored = upload(file);
+    avatarUrl = stored.url; // "/uploads/1a2b3c.png"
+  }
+</norsa:script>
+
+<input id="avatar" type="file" accept="image/*" />
+<button type="button" onclick={saveAvatar}>Upload</button>
+<img src={avatarUrl} alt="" />
+```
+
+`upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use.
+
+## What is accepted
+
+- Type — Accepted
+
+- image/png, image/jpeg, image/gif, image/webp — Stored and served inline.
+- application/pdf — Stored and served inline.
+- SVG and everything else — Refused with 415 : SVG can carry script, so it is never served inline.
+
+The type comes from the file's leading bytes, never from the client's filename or `content-type`, and the stored name is random with an extension chosen from the sniffed type. Files larger than `STORAGE_MAX_BYTES` are refused with `413`.
+
+## Where the files live
+
+By default they are plain files in `storage/uploads/` next to your project - easy to inspect, back up, or copy to a CDN. Add `storage/` to `.gitignore`. An S3-compatible backend is planned; the URL the component returns is already relative, so switching later keeps pages unchanged.
+
+[← Jobs](/docs/jobs) [Production →](/docs/production)

@@ -24,6 +24,7 @@ const navigation = @import("navigation.zig");
 const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const jobs = @import("jobs.zig");
+const storage = @import("storage.zig");
 const mail = @import("mail.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
@@ -606,6 +607,16 @@ fn setupMail(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) v
 
 fn loadMailAllowlist(io: std.Io, allocator: std.mem.Allocator) void {
     mail.loadProjectStatements(io, allocator) catch |err| std.debug.print("mail allowlist: {}\n", .{err});
+}
+
+/// STORAGE_PATH and STORAGE_MAX_BYTES for uploaded files.
+fn setupStorage(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const path = (envSetting(init, io, allocator, "STORAGE_PATH") catch null) orelse storage.default_path;
+    const limit = if (envSetting(init, io, allocator, "STORAGE_MAX_BYTES") catch null) |value|
+        (std.fmt.parseInt(usize, value, 10) catch storage.default_max_bytes)
+    else
+        storage.default_max_bytes;
+    storage.configure(path, std.math.clamp(limit, 1024, 512 * 1024 * 1024));
 }
 
 /// Appends `text` as a JSON string literal. `<`, `>` and `&` are escaped so a
@@ -2032,6 +2043,11 @@ fn initializeProject(init: std.process.Init) !void {
         \\# MAIL_FROM=Norsa <norsa@localhost>
         \\# MAIL_INSECURE=1
         \\
+        \\# Uploaded files (`upload(file)` in scripts). Local disk storage;
+        \\# files are served at /uploads/<name>.
+        \\# STORAGE_PATH=storage/uploads
+        \\# STORAGE_MAX_BYTES=8388608
+        \\
     ;
     const library_created = extractStarterLibrary(init) catch |err| return err;
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
@@ -3329,6 +3345,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     const allow_anonymous_queries = try resolveQueryAllowAnonymous(init, io, allocator, false);
     api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
     setupMail(init, io, allocator);
+    setupStorage(init, io, allocator);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -3428,6 +3445,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     db.loadProjectStatements(io, allocator) catch |err| std.debug.print("query allowlist: {}\n", .{err});
     // Same for `mail(...)`: the endpoint only sends calls the project wrote.
     setupMail(init, io, allocator);
+    setupStorage(init, io, allocator);
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -3700,6 +3718,17 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         return;
     }
 
+    if (try storage.readPublic(io, allocator, request.head.target)) |file| {
+        defer allocator.free(file);
+        try request.respond(file, .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = storage.publicContentType(pollPathname(request.head.target)) },
+                .{ .name = "cache-control", .value = "public, max-age=86400" },
+            },
+        });
+        return;
+    }
+
     if (try router.readPublicAsset(io, allocator, request.head.target)) |asset| {
         defer allocator.free(asset);
         try request.respond(asset, .{
@@ -3808,6 +3837,22 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
         try request.respond("{\"ok\":true}", .{
             .extra_headers = &.{.{ .name = "content-type", .value = "application/json; charset=utf-8" }},
         });
+        return;
+    }
+
+    // `POST /_norsa/upload` stores one multipart file and answers its URL.
+    if (request.head.method == .POST and std.mem.eql(u8, target, "/_norsa/upload")) {
+        var u_csrf_buf: [128]u8 = undefined;
+        const u_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &u_csrf_buf);
+        const u_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowed(request) or !auth.csrfValidAlloc(allocator, "", u_csrf_cookie, u_csrf_header)) {
+            try request.respond("Forbidden\n", .{
+                .status = .forbidden,
+                .extra_headers = &.{.{ .name = "content-type", .value = "text/plain; charset=utf-8" }},
+            });
+            return;
+        }
+        try storage.respondUploadRequest(io, allocator, request, false);
         return;
     }
 

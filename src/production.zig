@@ -15,6 +15,7 @@ const minify = @import("minify.zig");
 const mangle = @import("mangle.zig");
 const db = @import("db.zig");
 const mail = @import("mail.zig");
+const storage = @import("storage.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
 const request_body = @import("body.zig");
@@ -1651,6 +1652,21 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
         try respondMailRequest(io, allocator, request, mail_body, secure);
         return;
     }
+    if (request.head.method == .POST and std.mem.eql(u8, path, "/_norsa/upload")) {
+        var u_csrf_buf: [128]u8 = undefined;
+        const u_csrf_cookie = auth.readCookie(request, auth.csrf_cookie_name, &u_csrf_buf);
+        const u_csrf_header = auth.headerValue(request, "x-csrf-token");
+        if (!auth.originAllowedFor(request, .{ .trust_proxy_proto = context.trust_proxy_proto }) or
+            !auth.csrfValidAlloc(allocator, "", u_csrf_cookie, u_csrf_header))
+        {
+            try security_headers.respond(allocator, request, .forbidden, "Forbidden\n", &.{
+                .{ .name = "content-type", .value = "text/plain; charset=utf-8" },
+            }, secure);
+            return;
+        }
+        try storage.respondUploadRequest(io, allocator, request, secure);
+        return;
+    }
     if (try auth.handle(io, allocator, request, target, .{
         .trust_proxy_proto = context.trust_proxy_proto,
     })) return;
@@ -1698,6 +1714,17 @@ fn respondDynamic(context: *const ServeContext, request: *std.http.Server.Reques
             }, secure);
             return;
         }
+    }
+
+    if (try storage.readPublic(io, allocator, target)) |file| {
+        defer allocator.free(file);
+        try request.respond(file, .{
+            .extra_headers = &.{
+                .{ .name = "content-type", .value = storage.publicContentType(target) },
+                .{ .name = "cache-control", .value = "public, max-age=86400" },
+            },
+        });
+        return;
     }
 
     diagnostic.reset();
