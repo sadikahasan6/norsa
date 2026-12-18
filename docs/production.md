@@ -57,6 +57,18 @@ QUERY_ALLOW_ANONYMOUS=1
 
 A page that calls `query(...)` from the browser needs `QUERY_ALLOW_ANONYMOUS=1`; the sample `/data` page gets the line from `ns init db`. Without it those requests answer `401 sign in required`.
 
+## Metrics and logs
+
+Off by default (a few atomics, zero cost when disabled). Enable the Prometheus endpoint and optional JSON access logs from `.env`:
+
+```
+METRICS=1
+METRICS_TOKEN=long-random-secret   # optional: requires Authorization: Bearer …
+LOG_FORMAT=json                   # optional: one JSON line per request
+```
+
+`GET /metrics` answers Prometheus text: request and error counters, a latency histogram, resident memory, uptime, and build info. It is aggregate only - no bodies, SQL, addresses or user data - and answers 404 while `METRICS` is unset, 401/403 without the right token when one is configured.
+
 ## Middleware
 
 A small native chain runs before every request on `ns dev` and `ns serve`. It is plain Zig, configured from `.env` (or exported variables), with no interpreter on the hot path:

@@ -57,6 +57,7 @@ test {
     _ = @import("script.zig");
     _ = @import("security_headers.zig");
     _ = @import("sqlite_db.zig");
+    _ = @import("telemetry.zig");
     _ = @import("storage.zig");
     _ = @import("studio.zig");
     _ = @import("styles.zig");

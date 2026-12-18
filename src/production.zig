@@ -16,6 +16,7 @@ const mangle = @import("mangle.zig");
 const db = @import("db.zig");
 const mail = @import("mail.zig");
 const middleware = @import("middleware.zig");
+const telemetry = @import("telemetry.zig");
 const storage = @import("storage.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
@@ -1305,6 +1306,23 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
             try respondTooLarge(context.allocator, request, secure);
             return;
         }
+    }
+
+    // Request metrics: /metrics answers here when enabled, and every
+    // request's latency is recorded for the histogram.
+    {
+        const started = std.Io.Clock.awake.now(context.io);
+        const method = request.head.method;
+        const target = request.head.target;
+        defer {
+            const elapsed_ns: u64 = blk: {
+                const delta = std.Io.Clock.awake.now(context.io).nanoseconds - started.nanoseconds;
+                break :blk @intCast(@max(delta, 0));
+            };
+            telemetry.recordRequest(elapsed_ns, false);
+            telemetry.logRequest(@tagName(method), target, elapsed_ns, false);
+        }
+        if (try telemetry.respondMetrics(context.io, context.allocator, request, target, auth.headerValue(request, "authorization") orelse "")) return;
     }
 
     // Native middleware (maintenance, canonical host) may answer instead.

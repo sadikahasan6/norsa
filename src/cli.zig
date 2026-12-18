@@ -28,6 +28,7 @@ const storage = @import("storage.zig");
 const test_runner = @import("test_runner.zig");
 const mail = @import("mail.zig");
 const middleware = @import("middleware.zig");
+const telemetry = @import("telemetry.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
 
@@ -656,6 +657,25 @@ fn setupMiddleware(init: std.process.Init, io: std.Io, allocator: std.mem.Alloca
         .maintenance_allow = allow.items,
         .redirect_host = envSetting(init, io, allocator, "MIDDLEWARE_REDIRECT_HOST") catch null,
     });
+}
+
+/// METRICS / METRICS_TOKEN / LOG_FORMAT for the telemetry slice.
+fn setupTelemetry(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const truthy = struct {
+        fn is(value: []const u8) bool {
+            return std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true");
+        }
+    }.is;
+    const enabled = if (envSetting(init, io, allocator, "METRICS") catch null) |value| truthy(value) else false;
+    const json_logs = if (envSetting(init, io, allocator, "LOG_FORMAT") catch null) |value|
+        std.ascii.eqlIgnoreCase(value, "json")
+    else
+        false;
+    telemetry.configure(.{
+        .enabled = enabled,
+        .token = envSetting(init, io, allocator, "METRICS_TOKEN") catch null,
+        .json_logs = json_logs,
+    }, io);
 }
 
 /// Appends `text` as a JSON string literal. `<`, `>` and `&` are escaped so a
@@ -3432,6 +3452,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     setupMail(init, io, allocator);
     setupStorage(init, io, allocator);
     setupMiddleware(init, io, allocator);
+    setupTelemetry(init, io, allocator);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -3533,6 +3554,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     setupMail(init, io, allocator);
     setupStorage(init, io, allocator);
     setupMiddleware(init, io, allocator);
+    setupTelemetry(init, io, allocator);
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -3719,6 +3741,23 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // Each request reads context recorded for it alone; a failure from the
     // previous one on this thread must not leak into this report.
     diagnostic.reset();
+
+    // Request metrics: /metrics answers here when enabled, and every
+    // request's latency is recorded for the histogram.
+    {
+        const started = std.Io.Clock.awake.now(io);
+        const method = request.head.method;
+        const target = request.head.target;
+        defer {
+            const elapsed_ns: u64 = blk: {
+                const delta = std.Io.Clock.awake.now(io).nanoseconds - started.nanoseconds;
+                break :blk @intCast(@max(delta, 0));
+            };
+            telemetry.recordRequest(elapsed_ns, false);
+            telemetry.logRequest(@tagName(method), target, elapsed_ns, false);
+        }
+        if (try telemetry.respondMetrics(io, allocator, request, target, auth.headerValue(request, "authorization") orelse "")) return;
+    }
 
     // Native middleware (maintenance, canonical host) may answer instead.
     {
