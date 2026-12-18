@@ -16,6 +16,8 @@
     // A failure redirect from a plain (non-fetch) post names the form that
     // failed, so the error shows on the tab the visitor was using.
     let authError = "";
+    // Which form is waiting for the server: "signup", "signin", "other" or "".
+    let authBusy = "";
     let notice = page.query.notice || "";
     let resetToken = page.query.token || "";
     let mode = page.query.mode === "signin" ? "signin"
@@ -77,6 +79,8 @@
     // The body is urlencoded (URLSearchParams) — the same fields a native
     // submit would send, CSRF field and sign-up picture data URL included.
     fn submitAuth(form) {
+        const target = form.getAttribute('action') || "";
+        authBusy = target.indexOf('signup') >= 0 ? 'signup' : target.indexOf('signin') >= 0 ? 'signin' : 'other';
         const m = document.cookie.match(/(?:^|; )norsa_csrf=([^;]+)/);
         if (m) {
             const i = form.querySelector('input[name=_csrf]');
@@ -88,6 +92,7 @@
             body: new URLSearchParams(new FormData(form)),
             headers: { accept: 'application/json' },
         }).then((response) => response.json().catch(() => null).then((data) => {
+            authBusy = '';
             if (response.ok && data && data.ok) {
                 goto(data.redirect || '/protected');
                 return;
@@ -95,6 +100,7 @@
             authError = (data && data.error) || 'Could not sign in. Please try again.';
             flush();
         })).catch(() => {
+            authBusy = '';
             authError = 'Could not reach the server. Please try again.';
             flush();
         });
@@ -208,8 +214,9 @@
                     <label for="signup-password" class="text-sm font-medium">Password</label>
                     <Input id="signup-password" type="password" placeholder="At least 8 characters" name="password" required minlength="8" autocomplete="new-password" className="h-10" />
                 </div>
-                <Button type="button" onclick={handleSignup} className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
-                    Create account
+                <Button type="button" onclick={handleSignup} className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                    {#if authBusy === 'signup'}<Spinner />{/if}
+                    {authBusy === 'signup' ? 'Creating account…' : 'Create account'}
                 </Button>
             </form>
             {:else}{#if mode === 'signin'}
@@ -223,8 +230,9 @@
                     <label for="signin-password" class="text-sm font-medium">Password</label>
                     <Input id="signin-password" type="password" placeholder="Your password" name="password" required autocomplete="current-password" className="h-10" />
                 </div>
-                <Button type="button" onclick={handleSignin} className="mt-2 inline-flex h-10 w-full items-center justify-center rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
-                    Sign in
+                <Button type="button" onclick={handleSignin} className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-medium text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-200">
+                    {#if authBusy === 'signin'}<Spinner />{/if}
+                    {authBusy === 'signin' ? 'Signing in…' : 'Sign in'}
                 </Button>
                 <button type="button" onclick={showForgot} class="block w-full text-center text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">Forgot password?</button>
             </form>
