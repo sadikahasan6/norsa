@@ -851,6 +851,7 @@ fn printHelp() !void {
             "  jobs:work     Run pending background jobs (--once, --queue <name>)\n" ++
             "  jobs:list     Show the newest background jobs\n" ++
             "  jobs:schedule Manage recurring (cron) job entries\n" ++
+            "  jobs:retry    Requeue a failed or finished job by id\n" ++
             "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -1662,6 +1663,38 @@ pub fn run(init: std.process.Init) !void {
             std.process.exit(2);
         };
         return serveBundle(init, serve_options.port, serve_options.host, serve_options.static_site, serve_options.base);
+    }
+    if (std.mem.eql(u8, first_arg, "jobs:retry")) {
+        var retry_args: std.ArrayList([]const u8) = .empty;
+        defer retry_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try retry_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) {
+                std.debug.print("Usage: ns jobs:retry <id>\nRequeues a failed or finished job with fresh attempts.\n", .{});
+                return;
+            }
+        }
+        var retry_id: ?[]const u8 = null;
+        for (retry_args.items) |argument| {
+            if (argument.len > 0 and argument[0] != '-') retry_id = argument;
+        }
+        const id = retry_id orelse {
+            std.debug.print("Usage: ns jobs:retry <id>\n", .{});
+            std.process.exit(2);
+        };
+        const retry_db = (try resolveDbSettings(init, init.io, std.heap.page_allocator)) orelse {
+            std.debug.print("No database is configured. Run `ns init db` first.\n", .{});
+            std.process.exit(2);
+        };
+        try applyDbSettings(init.io, retry_db);
+        try jobs.ensureSchema(init.io, std.heap.page_allocator);
+        if (try jobs.retry(init.io, std.heap.page_allocator, id)) {
+            std.debug.print("Requeued \x1b[36m{s}\x1b[0m.\n", .{id});
+        } else {
+            std.debug.print("No job with id \x1b[36m{s}\x1b[0m.\n", .{id});
+            std.process.exit(1);
+        }
+        return;
     }
     if (std.mem.eql(u8, first_arg, "jobs:work") or std.mem.eql(u8, first_arg, "jobs:list") or std.mem.eql(u8, first_arg, "jobs:schedule")) {
         const is_work = std.mem.eql(u8, first_arg, "jobs:work");

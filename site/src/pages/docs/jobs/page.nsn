@@ -25,11 +25,13 @@ VALUES ($1, 'default', $2, 'pending', 0, $3, $3)</code></pre>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">mail</td><td class="px-4 py-3 font-mono text-xs">to, subject, body, html?</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Sends an email with the MAIL_* settings (see <a href="/docs/mail" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Mail</a>).</td></tr>
             <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">sql</td><td class="px-4 py-3 font-mono text-xs">statement, params?</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Runs one SQL statement with protocol parameters.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">http</td><td class="px-4 py-3 font-mono text-xs">url, method?, body?</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Calls a URL (GET, or POST with a body); a 4xx/5xx answer fails the attempt.</td></tr>
         </tbody>
     </table>
 </div>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>{"type": "mail", "to": "you@example.com", "subject": "Receipt", "body": "Thanks!"}
-{"type": "sql", "statement": "DELETE FROM sessions WHERE expires_at &lt; $1", "params": [1766000000000]}</code></pre>
+{"type": "sql", "statement": "DELETE FROM sessions WHERE expires_at &lt; $1", "params": [1766000000000]}
+{"type": "http", "url": "https://hooks.example.com/norsa", "method": "POST", "body": "{\"event\":\"order\"}"}</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     An unknown <code class="font-mono">type</code> fails the attempt like any other error, so a typo shows up in <code class="font-mono">last_error</code> instead of vanishing.
 </p>
@@ -38,7 +40,8 @@ VALUES ($1, 'default', $2, 'pending', 0, $3, $3)</code></pre>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns jobs:work             # drain the default queue forever
 ns jobs:work --once      # run what is pending, then exit
 ns jobs:work --queue email
-ns jobs:list             # newest 50 jobs with state and last error</code></pre>
+ns jobs:list             # newest 50 jobs with state and last error
+ns jobs:retry &lt;id&gt;  # requeue a failed or finished job</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     A worker claims a job atomically (<code class="font-mono">UPDATE … RETURNING</code>), so several workers can share one queue without double-running. A claimed job is invisible for five minutes; if the worker crashes, the job comes back when the lock expires. Failures retry with exponential backoff (1 s doubling, capped at an hour) up to five attempts, then the job is marked <code class="font-mono">failed</code> and keeps its <code class="font-mono">last_error</code> for inspection in <code class="font-mono">ns db:studio</code>.
 </p>

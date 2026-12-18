@@ -40,6 +40,9 @@
   `setLocale(locale)` (remembered in localStorage, updates `<html lang>`),
   `t(key, params)` with `{name}` placeholders and an `en`/key fallback, and
   `tp(key, count)` for `.one`/`.other` plurals.
+- Jobs gained an `http` payload type (GET or POST to a URL, failing on
+  4xx/5xx) and `ns jobs:retry <id>` to requeue a failed or finished job.
+- Production docs now include a Docker recipe for the standalone binary.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

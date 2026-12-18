@@ -80,6 +80,41 @@ NORSA_SIGN_CERT=/path/to/cert.pfx NORSA_SIGN_PASSWORD=... zig build -Dtarget=x86
 
 See `README.md` for the full release steps, certificate options, and verification commands. Users who cannot obtain a certificate can disable Smart App Control temporarily in Windows Security, run the tool, and re-enable it.
 
+## Docker
+
+The standalone server is a static binary, so the runtime image can be empty. Build the bundle and the binary in a Zig stage, then copy three things into `scratch`:
+
+```
+# Dockerfile
+FROM ghcr.io/ziglang/zig:0.17.1 AS build
+WORKDIR /app
+COPY . .
+RUN zig build -Doptimize=ReleaseSmall
+RUN ./zig-out/bin/ns build --binary
+
+FROM scratch
+COPY --from=build /app/dist /app/dist
+COPY --from=build /app/norsa-server /app/norsa-server
+WORKDIR /app
+ENV HOST=0.0.0.0 PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["/app/norsa-server"]
+```
+
+```
+# .dockerignore
+.git
+.zig-cache
+zig-out
+dist
+dist-static
+db
+storage
+.env
+```
+
+Settings come from the environment at run time (`docker run --env-file .env`), and the SQLite database plus uploaded files belong on volumes (`-v $PWD/db:/app/db -v $PWD/storage:/app/storage`). The same image runs on any host or PaaS that accepts a container.
+
 ## Deploy to Vercel
 
 `ns build --vercel` writes `dist-vercel/`: the bundle in `dist/`, a server binary, `server.ts`, `vercel.json`, and `package.json`. The server is a static linux-musl x86_64 binary, so the same folder builds on any machine.

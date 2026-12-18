@@ -124,14 +124,14 @@ pub fn runOnce(io: std.Io, allocator: std.mem.Allocator, queue: []const u8) !boo
 
     runPayload(io, arena, payload) catch |err| {
         const message = try std.fmt.allocPrint(arena, "{}", .{err});
-        const retry: bool = attempts < max_attempts;
+        const will_retry: bool = attempts < max_attempts;
         // Backoff doubles with the attempt count, capped at an hour.
         const shift: u6 = @intCast(@min(attempts, 10));
         const delay: i64 = @min(@as(i64, 1000) << shift, 60 * 60 * 1000);
         const fail_params = [_]std.json.Value{
             .{ .string = id },
-            .{ .string = if (retry) "pending" else "failed" },
-            .{ .integer = if (retry) now + delay else now },
+            .{ .string = if (will_retry) "pending" else "failed" },
+            .{ .integer = if (will_retry) now + delay else now },
             .{ .string = message },
         };
         _ = try db.pgQuery(
@@ -182,6 +182,28 @@ fn runPayload(io: std.Io, arena: std.mem.Allocator, payload: []const u8) !void {
         return;
     }
 
+    if (std.mem.eql(u8, kind, "http")) {
+        const url = jsonString(object, "url") orelse return error.InvalidPayload;
+        const method_text = jsonString(object, "method") orelse "GET";
+        const request_body = jsonString(object, "body");
+        var client: std.http.Client = .{ .allocator = arena, .io = io };
+        defer client.deinit();
+        var response: std.Io.Writer.Allocating = .init(arena);
+        defer response.deinit();
+        const result = try client.fetch(.{
+            .location = .{ .url = url },
+            .method = if (std.ascii.eqlIgnoreCase(method_text, "POST")) .POST else .GET,
+            .payload = request_body,
+            .response_writer = &response.writer,
+            .redirect_behavior = .not_allowed,
+        });
+        if (@intFromEnum(result.status) >= 400) {
+            std.debug.print("http job {s}: {d} {s}\n", .{ url, @intFromEnum(result.status), response.written() });
+            return error.HttpStatusFailed;
+        }
+        return;
+    }
+
     if (std.mem.eql(u8, kind, "sql")) {
         const statement = jsonString(object, "statement") orelse return error.InvalidPayload;
         var params: std.ArrayListUnmanaged(std.json.Value) = .empty;
@@ -194,6 +216,23 @@ fn runPayload(io: std.Io, arena: std.mem.Allocator, payload: []const u8) !void {
     }
 
     return error.UnknownJobType;
+}
+
+/// Puts a failed or finished job back in the queue. Returns false when no
+/// job has that id.
+pub fn retry(io: std.Io, allocator: std.mem.Allocator, id: []const u8) !bool {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const now = nowMs(io);
+    const params = [_]std.json.Value{ .{ .string = id }, .{ .integer = now } };
+    const result = try db.pgQuery(
+        io,
+        arena,
+        "UPDATE norsa_jobs SET state = 'pending', run_at = $2, locked_until = NULL, attempts = 0 WHERE id = $1 RETURNING id",
+        &params,
+    );
+    return result.rows.len > 0;
 }
 
 /// One row for `ns jobs:list`.
