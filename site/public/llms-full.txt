@@ -406,6 +406,24 @@ The form posts to `?/save`; the page that comes back reads the fields with `form
 
 This is the friendly layer, not the security one: keep real invariants in the database (`NOT NULL`, `UNIQUE`, `CHECK`) through migrations, since a browser can skip any script.
 
+## Translations (i18n)
+
+```
+<norsa:script>
+  setMessages({
+    en: { "cart.total": "Total", "items.one": "{count} item", "items.other": "{count} items" },
+    bn: { "cart.total": "মোট", "items.one": "{count} টি পণ্য", "items.other": "{count} টি পণ্য" }
+  });
+  setLocale("bn");
+
+  let items = 2;
+</norsa:script>
+
+<p>{t("cart.total")}: {tp("items", items, { count: items })}</p>
+```
+
+`t(key, params)` looks a message up in the active locale, falls back to `en`, then to the key itself, and fills `{name}` placeholders from `params`. `tp(key, count)` picks `key.one` or `key.other`. `setLocale` remembers the choice in localStorage and updates `<html lang>`; catalogs come from `setMessages`, so an app can load them from its own files or database.
+
 ## WebSockets
 
 `ws(path, onMessage, onStatus?)` connects the page to a room on the same server, at `/_norsa/ws/<room>` — the path after the prefix names the room, so `/_norsa/ws/chat/lobby` and `/_norsa/ws/room/42` are different rooms. Anything a client sends with `socket.send(data)`, every client in the room receives through its `onMessage` callback — the sender included, so a page renders its own messages through the same callback as everyone else's. Objects travel as JSON and arrive parsed; strings go and arrive untouched. The optional status callback hears `"open"`, `"close"` and `"error"`.

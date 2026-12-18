@@ -652,7 +652,38 @@ pub const runtime_js =
     \\}
     \\return { ok: Object.keys(errors).length === 0, values: out, errors };
     \\};
-    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields });
+    \\// i18n: `setMessages({ en: {...}, bn: {...} })` registers catalogs,
+    \\// `setLocale('bn')` switches (remembered in localStorage), and
+    \\// `t('key', { name: 'x' })` looks a message up, falling back to `en`
+    \\// and then to the key itself. `tp` picks `.one`/`.other` by count.
+    \\globalThis.__norsaLocale = 'en';
+    \\globalThis.__norsaMessages = {};
+    \\globalThis.setMessages = (messages) => { globalThis.__norsaMessages = messages || {}; };
+    \\globalThis.setLocale = (locale) => {
+    \\globalThis.__norsaLocale = locale || 'en';
+    \\try { localStorage.setItem('norsa_locale', globalThis.__norsaLocale); } catch (e) {}
+    \\try { document.documentElement.lang = globalThis.__norsaLocale; } catch (e) {}
+    \\return globalThis.__norsaLocale;
+    \\};
+    \\globalThis.getLocale = () => globalThis.__norsaLocale;
+    \\globalThis.t = (key, params) => {
+    \\const catalogs = globalThis.__norsaMessages || {};
+    \\const lookup = (catalog) => (catalog && Object.prototype.hasOwnProperty.call(catalog, key) ? catalog[key] : null);
+    \\let text = lookup(catalogs[globalThis.__norsaLocale || 'en']);
+    \\if (text === null || text === undefined) text = lookup(catalogs.en);
+    \\if (text === null || text === undefined) return key;
+    \\if (params) for (const name in params) text = text.split('{' + name + '}').join(String(params[name]));
+    \\return text;
+    \\};
+    \\globalThis.tp = (key, count, params) => t(key + (count === 1 ? '.one' : '.other'), Object.assign({ count: count }, params || {}));
+    \\try {
+    \\const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('norsa_locale') : null;
+    \\if (stored) {
+    \\globalThis.__norsaLocale = stored;
+    \\try { document.documentElement.lang = stored; } catch (e) {}
+    \\}
+    \\} catch (e) {}
+    \\if (typeof window !== 'undefined') window.Norsa = Object.assign(window.Norsa || {}, { flush: __n.flush, goto: __n_goto, redirect: __n_redirect, ws: __n_ws, onDestroy: __n.onDestroy, onMount: __n.onMount, tx: globalThis.tx, validate: globalThis.validate, validateFields: globalThis.validateFields, t: globalThis.t, tp: globalThis.tp, setLocale: globalThis.setLocale, getLocale: globalThis.getLocale, setMessages: globalThis.setMessages });
 ;
 
 // ───────────────────────────── compiler ─────────────────────────────

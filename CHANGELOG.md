@@ -33,6 +33,10 @@
   `validateFields(values, schema)` with required, email, url, integer,
   number, min, max, minValue, maxValue, oneOf, pattern, matches and custom
   rules, value normalization, and per-field messages for form actions.
+- i18n helpers in the runtime: `setMessages({ locale: { key: text } })`,
+  `setLocale(locale)` (remembered in localStorage, updates `<html lang>`),
+  `t(key, params)` with `{name}` placeholders and an `en`/key fallback, and
+  `tp(key, count)` for `.one`/`.other` plurals.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time
