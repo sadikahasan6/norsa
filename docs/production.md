@@ -57,6 +57,21 @@ QUERY_ALLOW_ANONYMOUS=1
 
 A page that calls `query(...)` from the browser needs `QUERY_ALLOW_ANONYMOUS=1`; the sample `/data` page gets the line from `ns init db`. Without it those requests answer `401 sign in required`.
 
+## Middleware
+
+A small native chain runs before every request on `ns dev` and `ns serve`. It is plain Zig, configured from `.env` (or exported variables), with no interpreter on the hot path:
+
+```
+# Answer 503 everywhere except these path prefixes
+MIDDLEWARE_MAINTENANCE=1
+MIDDLEWARE_MAINTENANCE_ALLOW=/health,/docs
+
+# 308 every request whose Host is not example.com (www -> apex, etc.)
+MIDDLEWARE_REDIRECT_HOST=example.com
+```
+
+Both entries short-circuit the request: the response is sent instead of the normal page, asset, or API answer. Redirects keep the target (path and query) and always point at `https://`. Unset variables disable the entry, so nothing changes by default.
+
 ## Static hosting
 
 If every route is pre-rendered, upload `dist/` to any static host. The filled `404.html` keeps error pages styled even when there is no Norsa server behind them.

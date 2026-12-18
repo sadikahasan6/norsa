@@ -48,6 +48,10 @@
   `METHOD /target` lines with `expect <status>`, `expect body contains <text>`,
   `body <payload>` and `header <name>: <value>` directives; failures print the
   response. Exits non-zero for CI.
+- Native middleware chain in the dev and production servers, configured
+  from `.env`: maintenance mode (`MIDDLEWARE_MAINTENANCE`, with a path
+  allowlist) and canonical host redirects (`MIDDLEWARE_REDIRECT_HOST`,
+  308 to https). Runs as plain Zig before routing, with no interpreter.
 - Production builds mangle CSS class and id names to short `n<number>` codes
   and rewrite them consistently across HTML, CSS, and JavaScript. The mapping is
   written to `dist/_norsa-mangle.json`; dynamic routes rendered at request time

@@ -15,6 +15,7 @@ const minify = @import("minify.zig");
 const mangle = @import("mangle.zig");
 const db = @import("db.zig");
 const mail = @import("mail.zig");
+const middleware = @import("middleware.zig");
 const storage = @import("storage.zig");
 const auth = @import("auth.zig");
 const port_owner = @import("port.zig");
@@ -1302,6 +1303,22 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
         if (declared > @as(u64, context.max_request_bytes)) {
             const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
             try respondTooLarge(context.allocator, request, secure);
+            return;
+        }
+    }
+
+    // Native middleware (maintenance, canonical host) may answer instead.
+    {
+        const host = auth.headerValue(request, "host") orelse "";
+        if (try middleware.check(context.allocator, request.head.target, host)) |blocked| {
+            defer if (blocked.location) |location| context.allocator.free(location);
+            var headers: [1]std.http.Header = undefined;
+            var count: usize = 0;
+            if (blocked.location) |location| {
+                headers[0] = .{ .name = "location", .value = location };
+                count = 1;
+            }
+            try request.respond(blocked.body, .{ .status = blocked.status, .extra_headers = headers[0..count] });
             return;
         }
     }

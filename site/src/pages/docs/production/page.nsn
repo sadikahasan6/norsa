@@ -57,6 +57,20 @@ QUERY_ALLOW_ANONYMOUS=1</code></pre>
     A page that calls <code class="font-mono">query(...)</code> from the browser needs <code class="font-mono">QUERY_ALLOW_ANONYMOUS=1</code>; the sample <code class="font-mono">/data</code> page gets the line from <code class="font-mono">ns init db</code>. Without it those requests answer <code class="font-mono">401 sign in required</code>.
 </p>
 
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Middleware</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    A small native chain runs before every request on <code class="font-mono">ns dev</code> and <code class="font-mono">ns serve</code>. It is plain Zig, configured from <code class="font-mono">.env</code> (or exported variables), with no interpreter on the hot path:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># Answer 503 everywhere except these path prefixes
+MIDDLEWARE_MAINTENANCE=1
+MIDDLEWARE_MAINTENANCE_ALLOW=/health,/docs
+
+# 308 every request whose Host is not example.com (www -> apex, etc.)
+MIDDLEWARE_REDIRECT_HOST=example.com</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Both entries short-circuit the request: the response is sent instead of the normal page, asset, or API answer. Redirects keep the target (path and query) and always point at <code class="font-mono">https://</code>. Unset variables disable the entry, so nothing changes by default.
+</p>
+
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Static hosting</h2>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
     If every route is pre-rendered, upload <code class="font-mono">dist/</code> to any static host. The filled <code class="font-mono">404.html</code> keeps error pages styled even when there is no Norsa server behind them.

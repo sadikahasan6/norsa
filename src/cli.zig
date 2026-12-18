@@ -27,6 +27,7 @@ const jobs = @import("jobs.zig");
 const storage = @import("storage.zig");
 const test_runner = @import("test_runner.zig");
 const mail = @import("mail.zig");
+const middleware = @import("middleware.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
 
@@ -631,6 +632,29 @@ fn setupStorage(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator
         .s3_region = get(init, io, allocator, "S3_REGION") orelse "us-east-1",
         .s3_access_key = get(init, io, allocator, "S3_ACCESS_KEY") orelse "",
         .s3_secret_key = get(init, io, allocator, "S3_SECRET_KEY") orelse "",
+    });
+}
+
+/// MIDDLEWARE_* settings for the native middleware chain.
+fn setupMiddleware(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const truthy = struct {
+        fn is(value: []const u8) bool {
+            return std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true");
+        }
+    }.is;
+    const maintenance = if (envSetting(init, io, allocator, "MIDDLEWARE_MAINTENANCE") catch null) |value| truthy(value) else false;
+    var allow: std.ArrayListUnmanaged([]const u8) = .empty;
+    if (envSetting(init, io, allocator, "MIDDLEWARE_MAINTENANCE_ALLOW") catch null) |text| {
+        var items = std.mem.splitScalar(u8, text, ',');
+        while (items.next()) |item| {
+            const trimmed = std.mem.trim(u8, item, " \t");
+            if (trimmed.len > 0) allow.append(allocator, trimmed) catch {};
+        }
+    }
+    middleware.configure(.{
+        .maintenance = maintenance,
+        .maintenance_allow = allow.items,
+        .redirect_host = envSetting(init, io, allocator, "MIDDLEWARE_REDIRECT_HOST") catch null,
     });
 }
 
@@ -3407,6 +3431,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
     setupMail(init, io, allocator);
     setupStorage(init, io, allocator);
+    setupMiddleware(init, io, allocator);
 
     std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
     if (trust_proxy_proto) {
@@ -3507,6 +3532,7 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     // Same for `mail(...)`: the endpoint only sends calls the project wrote.
     setupMail(init, io, allocator);
     setupStorage(init, io, allocator);
+    setupMiddleware(init, io, allocator);
 
     // Refuse to share a port with a server that is already running. This check
     // is what identifies a duplicate: `reuse_address` also sets SO_REUSEPORT,
@@ -3693,6 +3719,22 @@ fn respondToRequest(io: std.Io, request: *std.http.Server.Request) !void {
     // Each request reads context recorded for it alone; a failure from the
     // previous one on this thread must not leak into this report.
     diagnostic.reset();
+
+    // Native middleware (maintenance, canonical host) may answer instead.
+    {
+        const host = auth.headerValue(request, "host") orelse "";
+        if (try middleware.check(allocator, request.head.target, host)) |blocked| {
+            defer if (blocked.location) |location| allocator.free(location);
+            var headers: [1]std.http.Header = undefined;
+            var count: usize = 0;
+            if (blocked.location) |location| {
+                headers[0] = .{ .name = "location", .value = location };
+                count = 1;
+            }
+            try request.respond(blocked.body, .{ .status = blocked.status, .extra_headers = headers[0..count] });
+            return;
+        }
+    }
 
     // WebSocket rooms (`/_norsa/ws/<room>`, the browser's `ws()` helper) are
     // answered before every file route: the upgrade takes the connection

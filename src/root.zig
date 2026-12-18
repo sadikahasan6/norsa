@@ -43,6 +43,7 @@ test {
     _ = @import("db.zig");
     _ = @import("diagnostic.zig");
     _ = @import("mangle.zig");
+    _ = @import("middleware.zig");
     _ = @import("mail.zig");
     _ = @import("jobs.zig");
     _ = @import("migrate.zig");
