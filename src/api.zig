@@ -43,6 +43,8 @@ pub const Decl = struct {
     method: Method,
     name: []u8,
     sql: []u8,
+    /// Raw text inside `name(...)`, empty when the endpoint declares none.
+    rules: []u8,
 };
 
 pub fn isApiPath(pathname: []const u8) bool {
@@ -105,8 +107,15 @@ pub fn parseAlloc(allocator: std.mem.Allocator, source: []const u8) ![]Decl {
             const sp = std.mem.indexOfAny(u8, line, " \t") orelse return error.InvalidApiBlock;
             const method = methodOf(line[0..sp]) orelse return error.InvalidApiBlock;
             const rest = std.mem.trim(u8, line[sp..], " \t\r");
-            const colon = std.mem.indexOfScalar(u8, rest, ':') orelse return error.InvalidApiBlock;
-            const name = std.mem.trim(u8, rest[0..colon], " \t\r");
+            const colon = topLevelColon(rest) orelse return error.InvalidApiBlock;
+            var name = std.mem.trim(u8, rest[0..colon], " \t\r");
+            var rules: []const u8 = "";
+            if (std.mem.indexOfScalar(u8, name, '(')) |open| {
+                const close = std.mem.lastIndexOfScalar(u8, name, ')') orelse return error.InvalidApiBlock;
+                if (close < open) return error.InvalidApiBlock;
+                rules = std.mem.trim(u8, name[open + 1 .. close], " \t\r");
+                name = std.mem.trim(u8, name[0..open], " \t\r");
+            }
             const sql = std.mem.trim(u8, rest[colon + 1 ..], " \t\r");
             if (!data.validName(name) or sql.len == 0 or !db.isRunnableStatement(sql)) {
                 return error.InvalidApiBlock;
@@ -116,6 +125,7 @@ pub fn parseAlloc(allocator: std.mem.Allocator, source: []const u8) ![]Decl {
                 .method = method,
                 .name = try allocator.dupe(u8, name),
                 .sql = try allocator.dupe(u8, sql),
+                .rules = try allocator.dupe(u8, rules),
             });
         }
     }
@@ -126,6 +136,7 @@ fn freeDecls(allocator: std.mem.Allocator, decls: []Decl) void {
     for (decls) |decl| {
         allocator.free(decl.name);
         allocator.free(decl.sql);
+        allocator.free(decl.rules);
     }
     allocator.free(decls);
 }
@@ -309,6 +320,167 @@ fn verifyWebhookHmac(raw_body: []const u8, headers: *const std.StringHashMapUnma
     return std.crypto.timing_safe.eql([64]u8, lowered, expected);
 }
 
+/// The first `:` outside parentheses and quotes: `name(rules): SQL`.
+fn topLevelColon(text_value: []const u8) ?usize {
+    var depth: usize = 0;
+    var quote: ?u8 = null;
+    for (text_value, 0..) |c, index| {
+        if (quote) |open_quote| {
+            if (c == open_quote) quote = null;
+            continue;
+        }
+        switch (c) {
+            '"', '\'', '`' => quote = c,
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => {
+                if (depth > 0) depth -= 1;
+            },
+            ':' => if (depth == 0) return index,
+            else => {},
+        }
+    }
+    return null;
+}
+
+/// The parameter key for a rule field, in binding precedence: body, query,
+/// then the bare names (slug, verify.hmac), user and header.
+fn findParamKey(arena: std.mem.Allocator, values: *const std.StringHashMapUnmanaged(std.json.Value), field: []const u8) ?[]const u8 {
+    const prefixed = [_][]const u8{ "body.", "query.", "user.", "header." };
+    for (prefixed) |prefix| {
+        const key = std.fmt.allocPrint(arena, "{s}{s}", .{ prefix, field }) catch return null;
+        if (values.contains(key)) return key;
+    }
+    if (values.contains(field)) return field;
+    return null;
+}
+
+fn hasCheck(checks_text: []const u8, name: []const u8) bool {
+    var checks = std.mem.tokenizeScalar(u8, checks_text, ' ');
+    while (checks.next()) |check| {
+        const rule_name = if (std.mem.indexOfScalar(u8, check, '=')) |eq| check[0..eq] else check;
+        if (std.mem.eql(u8, rule_name, name)) return true;
+    }
+    return false;
+}
+
+fn appendFieldError(out: *std.ArrayList(u8), arena: std.mem.Allocator, field: []const u8, message: []const u8) !void {
+    if (out.items.len > 0) try out.append(arena, ',');
+    try out.append(arena, '"');
+    try out.appendSlice(arena, field);
+    try out.appendSlice(arena, "\":\"");
+    try out.appendSlice(arena, message);
+    try out.append(arena, '"');
+}
+
+fn looksLikeEmail(text_value: []const u8) bool {
+    const at = std.mem.indexOfScalar(u8, text_value, '@') orelse return false;
+    if (at == 0 or at + 1 >= text_value.len) return false;
+    if (std.mem.indexOfScalarPos(u8, text_value, at + 1, '@') != null) return false;
+    return std.mem.indexOfScalarPos(u8, text_value, at + 1, '.') != null;
+}
+
+/// Checks and coerces the declared rules against the bound parameters. On a
+/// failure returns the JSON error body (fields included); null means valid.
+fn applyRules(arena: std.mem.Allocator, rules_text: []const u8, values: *std.StringHashMapUnmanaged(std.json.Value)) !?[]const u8 {
+    var errors: std.ArrayList(u8) = .empty;
+    errdefer errors.deinit(arena);
+
+    var entries = std.mem.splitScalar(u8, rules_text, ',');
+    while (entries.next()) |raw| {
+        const entry = std.mem.trim(u8, raw, " \t\r\n");
+        if (entry.len == 0) continue;
+        const colon = std.mem.indexOfScalar(u8, entry, ':') orelse return error.InvalidRules;
+        const field = std.mem.trim(u8, entry[0..colon], " \t");
+        const checks_text = std.mem.trim(u8, entry[colon + 1 ..], " \t");
+        if (field.len == 0) return error.InvalidRules;
+
+        const key = findParamKey(arena, values, field);
+        if (key == null) {
+            if (hasCheck(checks_text, "required")) try appendFieldError(&errors, arena, field, "This field is required");
+            continue;
+        }
+
+        var current = values.get(key.?).?;
+        var text_value: []const u8 = switch (current) {
+            .string => |value| value,
+            .integer => |value| try std.fmt.allocPrint(arena, "{d}", .{value}),
+            .float => |value| try std.fmt.allocPrint(arena, "{d}", .{value}),
+            .bool => |value| if (value) "true" else "false",
+            else => "",
+        };
+        text_value = std.mem.trim(u8, text_value, " \t\r\n");
+
+        var message: ?[]const u8 = null;
+        var checks = std.mem.tokenizeScalar(u8, checks_text, ' ');
+        while (checks.next()) |check| {
+            if (message != null) break;
+            const eq = std.mem.indexOfScalar(u8, check, '=');
+            const rule_name = if (eq) |at| check[0..at] else check;
+            const rule_value = if (eq) |at| check[at + 1 ..] else "";
+
+            if (std.mem.eql(u8, rule_name, "required")) {
+                if (text_value.len == 0) message = "This field is required";
+            } else if (std.mem.eql(u8, rule_name, "string")) {
+                // Every scalar already reads as a string.
+            } else if (std.mem.eql(u8, rule_name, "int") or std.mem.eql(u8, rule_name, "integer")) {
+                if (text_value.len > 0) {
+                    const parsed = std.fmt.parseInt(i64, text_value, 10) catch {
+                        message = "Enter a whole number";
+                        continue;
+                    };
+                    current = .{ .integer = parsed };
+                }
+            } else if (std.mem.eql(u8, rule_name, "number")) {
+                if (text_value.len > 0) {
+                    const parsed = std.fmt.parseFloat(f64, text_value) catch {
+                        message = "Enter a number";
+                        continue;
+                    };
+                    current = .{ .float = parsed };
+                }
+            } else if (std.mem.eql(u8, rule_name, "bool") or std.mem.eql(u8, rule_name, "boolean")) {
+                if (std.mem.eql(u8, text_value, "true") or std.mem.eql(u8, text_value, "1")) {
+                    current = .{ .bool = true };
+                } else if (std.mem.eql(u8, text_value, "false") or std.mem.eql(u8, text_value, "0")) {
+                    current = .{ .bool = false };
+                } else if (text_value.len > 0) {
+                    message = "Enter true or false";
+                }
+            } else if (std.mem.eql(u8, rule_name, "email")) {
+                if (text_value.len > 0 and !looksLikeEmail(text_value)) message = "Enter a valid email address";
+            } else if (std.mem.eql(u8, rule_name, "min")) {
+                const size = std.fmt.parseInt(usize, rule_value, 10) catch continue;
+                if (text_value.len > 0 and text_value.len < size) message = try std.fmt.allocPrint(arena, "Use at least {d} characters", .{size});
+            } else if (std.mem.eql(u8, rule_name, "max")) {
+                const size = std.fmt.parseInt(usize, rule_value, 10) catch continue;
+                if (text_value.len > size) message = try std.fmt.allocPrint(arena, "Use at most {d} characters", .{size});
+            } else if (std.mem.eql(u8, rule_name, "minValue")) {
+                const bound = std.fmt.parseFloat(f64, rule_value) catch continue;
+                const number = std.fmt.parseFloat(f64, text_value) catch continue;
+                if (number < bound) message = try std.fmt.allocPrint(arena, "Must be at least {s}", .{rule_value});
+            } else if (std.mem.eql(u8, rule_name, "maxValue")) {
+                const bound = std.fmt.parseFloat(f64, rule_value) catch continue;
+                const number = std.fmt.parseFloat(f64, text_value) catch continue;
+                if (number > bound) message = try std.fmt.allocPrint(arena, "Must be at most {s}", .{rule_value});
+            } else if (std.mem.eql(u8, rule_name, "oneOf")) {
+                var allowed = false;
+                var choices = std.mem.splitScalar(u8, rule_value, '|');
+                while (choices.next()) |choice| {
+                    if (std.mem.eql(u8, choice, text_value)) allowed = true;
+                }
+                if (!allowed) message = try std.fmt.allocPrint(arena, "Choose one of: {s}", .{rule_value});
+            } else {
+                return error.InvalidRules;
+            }
+        }
+        values.put(arena, key.?, current) catch return error.OutOfMemory;
+        if (message) |field_message| try appendFieldError(&errors, arena, field, field_message);
+    }
+
+    if (errors.items.len == 0) return null;
+    return try std.fmt.allocPrint(arena, "{{\"error\":\"invalid request\",\"fields\":{{{s}}}}}", .{errors.items});
+}
+
 fn buildParamValues(
     a: std.mem.Allocator,
     values: *std.StringHashMapUnmanaged(std.json.Value),
@@ -467,6 +639,18 @@ pub fn handle(io: std.Io, allocator: std.mem.Allocator, request: *std.http.Serve
     var values: std.StringHashMapUnmanaged(std.json.Value) = .empty;
     defer values.deinit(arena);
     buildParamValues(arena, &values, resolved.slug, if (user) |u| u.username else "", body_json, body, query_string, &headers);
+
+    if (decl.rules.len > 0) {
+        const rules_error = applyRules(arena, decl.rules, &values) catch |err| {
+            std.debug.print("\x1b[31mapi {s}: invalid rules ({})\x1b[0m\n", .{ resolved.path, err });
+            try respondJson(allocator, request, secure, .internal_server_error, "{\"error\":\"invalid endpoint rules\"}", null);
+            return true;
+        };
+        if (rules_error) |error_json| {
+            try respondJson(allocator, request, secure, .bad_request, error_json, null);
+            return true;
+        }
+    }
 
     const bound = data.bindWithValues(arena, decl.sql, &values) catch {
         std.debug.print("\x1b[31mapi {s}: invalid parameter\x1b[0m\n", .{resolved.path});
@@ -632,4 +816,38 @@ test "verify.hmac checks the signature header against the raw body" {
     try std.testing.expect(!verifyWebhookHmac(body, &bad_headers));
     setSigningSecret(null);
     try std.testing.expect(!verifyWebhookHmac(body, &headers));
+}
+
+test "api declarations keep their rules clause" {
+    const allocator = std.testing.allocator;
+    const source =
+        \\<norsa:api>
+        \\POST create(number: required, total: int minValue=0): INSERT INTO invoices (number, total) VALUES ($body.number, $body.total)
+        \\</norsa:api>
+    ;
+    const decls = try parseAlloc(allocator, source);
+    defer freeDecls(allocator, decls);
+    try std.testing.expectEqual(@as(usize, 1), decls.len);
+    try std.testing.expectEqualStrings("create", decls[0].name);
+    try std.testing.expectEqualStrings("number: required, total: int minValue=0", decls[0].rules);
+}
+
+test "rules validate and coerce parameters" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var values: std.StringHashMapUnmanaged(std.json.Value) = .empty;
+    try values.put(arena, "body.total", .{ .string = "12" });
+    try values.put(arena, "body.email", .{ .string = "nope" });
+    const failure = try applyRules(arena, "total: int minValue=0, email: required email, missing: required", &values);
+    try std.testing.expect(failure != null);
+    try std.testing.expectEqual(@as(i64, 12), values.get("body.total").?.integer);
+    try std.testing.expect(std.mem.indexOf(u8, failure.?, "invalid request") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.?, "email") != null);
+    try std.testing.expect(std.mem.indexOf(u8, failure.?, "missing") != null);
+
+    var second: std.StringHashMapUnmanaged(std.json.Value) = .empty;
+    try second.put(arena, "body.total", .{ .string = "5" });
+    try std.testing.expect(try applyRules(arena, "total: required int minValue=1 maxValue=10", &second) == null);
+    try std.testing.expectEqual(@as(i64, 5), second.get("body.total").?.integer);
 }

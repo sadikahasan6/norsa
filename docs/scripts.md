@@ -178,6 +178,19 @@ Rooms are a relay: the server forwards frames live and keeps nothing — no hist
 
 One statement per declaration, bound as protocol parameters — values are never pasted into SQL. Parameters come from the request: `$slug` (the dynamic segment), `$query.name`, `$body.field` (dotted paths into the JSON body), `$user.username`, and `$header.x_api_key` (header names fold `-` to `_`). For webhook receivers, `$verify.hmac` is 1 when the `x-signature` (or `x-hub-signature-256`) header holds the hex HMAC-SHA256 of the raw body under the `NORSA_SIGNING_SECRET` environment variable — guard the statement with it, e.g. `WHERE $verify.hmac = 1`; unset or mismatched signatures are 0. Responses are `{"rows":[...]}` — 200 for reads and updates, 201 for POST, 204 for a DELETE that matched nothing. Errors are JSON too: 400 for a malformed body or parameter, 401 when a `+` folder (like `src/api/+v1/…`) requires a session, 404 for unknown paths, 405 (with an `Allow` header) for undeclared methods. API routes need a running server — static builds skip them like other dynamic routes — and multi-step logic stays in page actions for now.
 
+### Validating request fields
+
+An endpoint can list rules in parentheses after its name. Fields are looked up in the bound parameters (body, query, slug, user, header) and coerced before the SQL runs (`int`, `number`, `bool`), so a bad value is a clean 400 instead of a database error:
+
+```
+<norsa:api>
+  POST create(number: required, total: int minValue=0, email: email):
+    INSERT INTO invoices (number, total) VALUES ($body.number, $body.total)
+</norsa:api>
+```
+
+Rules: `required, string, int, number, bool, email, min=N, max=N, minValue=N, maxValue=N, oneOf=a|b`. A failing request answers `400 {"error":"invalid request","fields":{"total":"Must be at least 0"}}` and the statement never runs.
+
 Write methods (POST, PUT, PATCH, DELETE) need a same-origin request and the CSRF token. The browser must send the `norsa_csrf` cookie value in the `X-CSRF-Token` header. A write without a matching token answers `403 {"error":"forbidden"}`. GET routes do not need the token.
 
 ## Scope stays local

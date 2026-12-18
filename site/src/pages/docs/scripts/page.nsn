@@ -188,6 +188,18 @@
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     One statement per declaration, bound as protocol parameters — values are never pasted into SQL. Parameters come from the request: <code class="font-mono text-sm">$slug</code> (the dynamic segment), <code class="font-mono text-sm">$query.name</code>, <code class="font-mono text-sm">$body.field</code> (dotted paths into the JSON body), <code class="font-mono text-sm">$user.username</code>, and <code class="font-mono text-sm">$header.x_api_key</code> (header names fold `-` to `_`). For webhook receivers, <code class="font-mono text-sm">$verify.hmac</code> is 1 when the <code class="font-mono text-sm">x-signature</code> (or <code class="font-mono text-sm">x-hub-signature-256</code>) header holds the hex HMAC-SHA256 of the raw body under the <code class="font-mono text-sm">NORSA_SIGNING_SECRET</code> environment variable — guard the statement with it, e.g. <code class="font-mono text-sm">WHERE $verify.hmac = 1</code>; unset or mismatched signatures are 0. Responses are <code class="font-mono text-sm">&#123;"rows":[...]&#125;</code> — 200 for reads and updates, 201 for POST, 204 for a DELETE that matched nothing. Errors are JSON too: 400 for a malformed body or parameter, 401 when a <code class="font-mono text-sm">+</code> folder (like <code class="font-mono text-sm">src/api/+v1/…</code>) requires a session, 404 for unknown paths, 405 (with an <code class="font-mono text-sm">Allow</code> header) for undeclared methods. API routes need a running server — static builds skip them like other dynamic routes — and multi-step logic stays in page actions for now.
 </p>
+<h3 class="mt-8 text-lg font-semibold">Validating request fields</h3>
+<p class="mt-2 leading-7 text-slate-600 dark:text-slate-400">
+    An endpoint can list rules in parentheses after its name. Fields are looked up in the bound parameters (body, query, slug, user, header) and coerced before the SQL runs (<code class="font-mono text-sm">int</code>, <code class="font-mono text-sm">number</code>, <code class="font-mono text-sm">bool</code>), so a bad value is a clean 400 instead of a database error:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-800"><code>&lt;norsa:api&gt;
+  POST create(number: required, total: int minValue=0, email: email):
+    INSERT INTO invoices (number, total) VALUES ($body.number, $body.total)
+&lt;/norsa:api&gt;</code></pre>
+<p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
+    Rules: <code class="font-mono text-sm">required, string, int, number, bool, email, min=N, max=N, minValue=N, maxValue=N, oneOf=a|b</code>. A failing request answers <code class="font-mono text-sm">400 &#123;"error":"invalid request","fields":&#123;"total":"Must be at least 0"&#125;&#125;</code> and the statement never runs.
+</p>
+
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     Write methods (POST, PUT, PATCH, DELETE) need a same-origin request and the CSRF token. The browser must send the <code class="font-mono text-sm">norsa_csrf</code> cookie value in the <code class="font-mono text-sm">X-CSRF-Token</code> header. A write without a matching token answers <code class="font-mono text-sm">403 {"error":"forbidden"}</code>. GET routes do not need the token.
 </p>
