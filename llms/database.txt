@@ -151,6 +151,18 @@ With mail configured, the auth module can mail a reset link. Two extra endpoints
 
 The answer to `forgot` is always the same, so it never reveals whether an account exists. Only a SHA-256 hash of the one-hour token is stored (`norsa_resets`), and it is deleted as soon as the password changes. The link points at `/auth?mode=reset&token=…`; set `SITE_URL` in `.env` so the link uses your public address instead of the request's Host.
 
+## Email verification
+
+New accounts start unverified (`norsa_users.verified = 0`) and a confirmation link is mailed at sign-up when mail is configured. Accounts from before the column existed stay verified. The signed-in user carries the flag as `norsa.user.verified` and in `/_norsa/auth/me`, so a page can decide what to gate:
+
+```
+{#if !norsa.user.verified}
+  <p>Please confirm your email address.</p>
+{/if}
+```
+
+The link is `GET /_norsa/auth/verify?token=…` (valid for an hour, single use, stored as a SHA-256 hash in `norsa_verifications`). Resend it with `POST /_norsa/auth/verify-email` (`username` field) - it always answers the same way, so it never reveals whether an account exists. Set `SITE_URL` so links use your public address.
+
 ## CSRF protection
 
 Norsa protects form actions with a double-submit cookie. The server sets a random token in an HttpOnly-ish cookie and the same value must be echoed back in the request body or an `X-CSRF-Token` header. A cross-site attacker can make the browser send the cookie, but cannot read its value, so they cannot forge the matching field.
