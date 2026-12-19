@@ -8,6 +8,10 @@
 	type bg = default("");
 	type logo = default("");
 	type label = default("");
+	// Human-readable text under the bars: "auto" (Code 128 hides it, EAN-13
+	// shows its digits), "true" or "false" to force it. "show"/"hide" are
+	// accepted as aliases.
+	type human = default("auto");
 	type className = default("");
 
 	const baseline = "inline-flex flex-col items-center gap-2";
@@ -27,7 +31,7 @@
 		};
 		// Options are mutable so the instance can redraw with new values
 		// later (the demo page calls el.__barcodeDraw({...})).
-		let t = ""; let f = ""; let w = 0; let h = 0; let fg = ""; let bgc = ""; let lg = "";
+		let t = ""; let f = ""; let w = 0; let h = 0; let fg = ""; let bgc = ""; let lg = ""; let hm = "auto";
 		const apply = (opts) => {
 			const o = opts || {};
 			t = String(o.value !== undefined ? o.value : (value || ""));
@@ -40,6 +44,7 @@
 			fg = String(o.color || color || "currentColor");
 			bgc = String(o.bg || bg || "");
 			lg = String(o.logo !== undefined ? o.logo : (logo || ""));
+			hm = String(o.human !== undefined ? o.human : (human || "auto"));
 		};
 		apply();
 
@@ -71,7 +76,7 @@
 			const quiet = 10;
 			let bitsWidth = 0; for (let i = 0; i < bits.length; i++) bitsWidth += Number(bits[i]);
 			const totalW = bitsWidth + quiet * 2;
-			const show = label === "show" || label === "true";
+			const show = hm === "true" || hm === "show" || (hm === "auto" && (label === "show" || label === "true"));
 			// With an explicit height the viewBox matches the requested w x h so
 			// the bars fill it; otherwise the height follows the bar width.
 			const totalH = h ? Math.round((totalW * h) / w) : Math.max(40, Math.round(w * 0.45)) + (show ? 18 : 0);
@@ -108,19 +113,25 @@
 
 			const quiet = 9;
 			const totalW = bits.length + quiet * 2;
-			const textH = 16;
+			// The digits are for people only: a scanner reads the bars, so
+			// human="hide" drops them and lets the bars use the whole height.
+			const showText = hm !== "false" && hm !== "hide";
+			const textH = showText ? 16 : 0;
 			const totalH = h ? Math.round((totalW * h) / w) : Math.max(40, Math.round(w * 0.45)) + textH;
 			const barH = Math.max(8, totalH - textH);
 			let rects = "";
 			for (let i = 0; i < bits.length; i++) {
 				if (bits[i] !== "1") continue;
 				const guard = i <= 2 || (i >= 45 && i <= 49) || i >= 92;
-				rects += '<rect x="' + (quiet + i) + '" y="0" width="1" height="' + (guard ? barH + 5 : barH) + '" fill="' + fg + '"/>';
+				rects += '<rect x="' + (quiet + i) + '" y="0" width="1" height="' + (guard && showText ? barH + 5 : barH) + '" fill="' + fg + '"/>';
 			}
 			const textY = barH + 12;
-			let labels = '<text x="' + (quiet - 1) + '" y="' + textY + '" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[0] + '</text>';
-			for (let i = 1; i <= 6; i++) labels += '<text x="' + (quiet + 3 + (i - 1) * 7 + 3.5) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[i] + '</text>';
-			for (let i = 7; i <= 12; i++) labels += '<text x="' + (quiet + 50 + (i - 7) * 7 + 3.5) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[i] + '</text>';
+			let labels = "";
+			if (showText) {
+				labels = '<text x="' + (quiet - 1) + '" y="' + textY + '" text-anchor="end" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[0] + '</text>';
+				for (let i = 1; i <= 6; i++) labels += '<text x="' + (quiet + 3 + (i - 1) * 7 + 3.5) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[i] + '</text>';
+				for (let i = 7; i <= 12; i++) labels += '<text x="' + (quiet + 50 + (i - 7) * 7 + 3.5) + '" y="' + textY + '" text-anchor="middle" font-size="10" font-family="ui-monospace,monospace" fill="' + fg + '">' + full[i] + '</text>';
+			}
 			const back = bgc ? '<rect x="0" y="0" width="' + totalW + '" height="' + totalH + '" fill="' + bgc + '"/>' : "";
 			return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + (h || Math.round(totalH * (w / totalW))) + '" viewBox="0 0 ' + totalW + ' ' + totalH + '" role="img" aria-label="EAN-13: ' + full + '" shape-rendering="crispEdges">' + back + rects + labels + '</svg>';
 		};

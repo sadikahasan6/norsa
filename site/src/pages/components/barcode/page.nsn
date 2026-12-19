@@ -11,6 +11,7 @@
 	let demoSize = "160";
 	let demoWidth = "";
 	let demoHeight = "";
+	let demoHuman = "auto";
 	let demoLogo = "";
 	let demoFileName = "";
 
@@ -23,7 +24,7 @@
 	fn demoDraw() {
 		const slot = document.querySelector("#demo-barcode [data-norsa-barcode]");
 		if (!slot || !slot.__barcodeDraw) return;
-		const opts = { value: demoValue, format: demoFormat, logo: demoLogo };
+		const opts = { value: demoValue, format: demoFormat, logo: demoLogo, human: demoHuman };
 		if (demoColor) opts.color = demoColor;
 		if (demoBg) opts.bg = demoBg;
 		if (demoFormat === "2dqr") {
@@ -36,12 +37,21 @@
 	}
 
 	fn onValueInput(event) { demoValue = event.target.value; }
-	fn onColorInput(event) { demoColor = event.target.value; }
-	fn onBgInput(event) { demoBg = event.target.value; }
+	fn onColorInput(event) {
+		if (!event.target || event.target.type !== "color") return;
+		demoColor = event.target.value;
+		demoDraw();
+	}
+	fn onBgInput(event) {
+		if (!event.target || event.target.type !== "color") return;
+		demoBg = event.target.value;
+		demoDraw();
+	}
 	fn onSizeInput(event) { demoSize = event.target.value; }
 	fn onWidthInput(event) { demoWidth = event.target.value; }
 	fn onHeightInput(event) { demoHeight = event.target.value; }
 	fn onFormatChange(event) { demoFormat = event.target.value; demoDraw(); }
+	fn onHumanChange(event) { demoHuman = event.target.value; demoDraw(); }
 
 	fn onLogoFile(event) {
 		const file = event.target.files && event.target.files[0];
@@ -83,7 +93,7 @@
 		demoHeight = "";
 		// The Input components capture their value at mount, so reset the
 		// visible fields directly as well.
-		const reset = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+		const reset = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } };
 		reset("demo-color", "#0f172a");
 		reset("demo-bg", "#ffffff");
 		reset("demo-size", "160");
@@ -112,32 +122,37 @@
         <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;https://norsa.dev&quot; format=&quot;2dqr&quot; size=&quot;180&quot; /&gt;" />
 
         <DocsHeading id="examples" title="Examples" />
+<h3 class="mt-8 text-lg font-semibold">PDF417 (2D)</h3>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="https://norsa.dev/docs/components/barcode" format="pdf417" width="320" height="96" /></div>
+<DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;https://norsa.dev/docs/components/barcode&quot; format=&quot;pdf417&quot; width=&quot;320&quot; height=&quot;96&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">Linear (Code 128)</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="NORSA-12345-PDF417" format="pdf417" width="320" /></div>
-<DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;NORSA-12345-PDF417&quot; format=&quot;pdf417&quot; width=&quot;320&quot; /&gt;" />
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="NORSA-12345" format="linear-128" size="260" label="show" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="NORSA-12345" format="linear-128" size="260" label="show" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;NORSA-12345&quot; format=&quot;linear-128&quot; size=&quot;260&quot; label=&quot;show&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">With caption</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="https://norsa.dev/docs" format="2dqr" size="140" label="Scan for the docs" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="https://norsa.dev/docs" format="2dqr" size="140" label="Scan for the docs" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;https://norsa.dev/docs&quot; format=&quot;2dqr&quot; size=&quot;140&quot; label=&quot;Scan for the docs&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">Custom size</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="Norsa" format="2dqr" size="96" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="Norsa" format="2dqr" size="96" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;Norsa&quot; format=&quot;2dqr&quot; size=&quot;96&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">Width and height</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="NORSA-12345" format="linear-128" width="320" height="72" label="show" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="NORSA-12345" format="linear-128" width="320" height="72" label="show" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;NORSA-12345&quot; format=&quot;linear-128&quot; width=&quot;320&quot; height=&quot;72&quot; label=&quot;show&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">EAN-13</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="590123412345" format="ean-13" width="260" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="590123412345" format="ean-13" width="260" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;590123412345&quot; format=&quot;ean-13&quot; width=&quot;260&quot; /&gt;" />
+<h3 class="mt-8 text-lg font-semibold">Human-readable text</h3>
+<div class="mt-3 mb-4 flex flex-wrap items-center gap-6 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="NORSA-12345" format="linear-128" size="220" human="true" /><Barcode value="590123412345" format="ean-13" width="220" human="false" /></div>
+<DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;NORSA-12345&quot; format=&quot;linear-128&quot; size=&quot;220&quot; human=&quot;true&quot; /&gt;
+&lt;Barcode value=&quot;590123412345&quot; format=&quot;ean-13&quot; width=&quot;220&quot; human=&quot;false&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">Colors</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="https://norsa.dev" format="2dqr" size="160" color="#065f46" bg="#ecfdf5" /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="https://norsa.dev" format="2dqr" size="160" color="#065f46" bg="#ecfdf5" /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;https://norsa.dev&quot; format=&quot;2dqr&quot; size=&quot;160&quot; color=&quot;#065f46&quot; bg=&quot;#ecfdf5&quot; /&gt;" />
 <h3 class="mt-8 text-lg font-semibold">With logo</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4"><Barcode value="https://norsa.dev" format="2dqr" size="180" logo={norsaMark} /></div>
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900"><Barcode value="https://norsa.dev" format="2dqr" size="180" logo={norsaMark} /></div>
 <DocsCodeBlock lang="norsa" code="&lt;Barcode value=&quot;https://norsa.dev&quot; format=&quot;2dqr&quot; size=&quot;180&quot; logo={norsaMark} /&gt;" />
 
 <h3 class="mt-8 text-lg font-semibold">Try it</h3>
-<div class="mt-3 rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900 mb-4">
+<div class="mt-3 mb-4 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 sm:p-8 dark:border-slate-800 dark:bg-slate-900">
 	<div class="grid gap-8 md:grid-cols-2">
 		<div class="space-y-4">
 			<div>
@@ -157,17 +172,37 @@
 					</NativeSelect>
 				</div>
 			</div>
-			<div class="grid grid-cols-3 gap-3">
+			<div>
+				<label for="demo-human" class="text-xs font-medium text-slate-700 dark:text-slate-300">Human readable</label>
+				<div class="mt-1.5 max-w-48" onchange={onHumanChange}>
+					<NativeSelect id="demo-human">
+						<option value="auto">Auto</option>
+						<option value="true">True</option>
+						<option value="false">False</option>
+					</NativeSelect>
+				</div>
+			</div>
+			<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
 				<div>
 					<label for="demo-color" class="text-xs font-medium text-slate-700 dark:text-slate-300">Color</label>
 					<div class="mt-1.5" oninput={onColorInput}>
-						<Input id="demo-color" type="color" value={demoColor || "#0f172a"} />
+						<ColorPicker value={demoColor || "#0f172a"}>
+							<div class="flex flex-wrap items-center gap-2">
+								<ColorPickerSwatch id="demo-color" />
+								<ColorPickerInput />
+							</div>
+						</ColorPicker>
 					</div>
 				</div>
 				<div>
 					<label for="demo-bg" class="text-xs font-medium text-slate-700 dark:text-slate-300">Background</label>
 					<div class="mt-1.5" oninput={onBgInput}>
-						<Input id="demo-bg" type="color" value={demoBg || "#ffffff"} />
+						<ColorPicker value={demoBg || "#ffffff"}>
+							<div class="flex flex-wrap items-center gap-2">
+								<ColorPickerSwatch id="demo-bg" />
+								<ColorPickerInput />
+							</div>
+						</ColorPicker>
 					</div>
 				</div>
 				{#if demoFormat === "2dqr"}
@@ -247,7 +282,7 @@
 
 <DocsHeading id="api" title="API Reference" />
 <DocsApiTable>
-<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"https://norsa.dev"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The text encoded in the barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">format</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr" | "linear-128" | "ean-13"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The symbology: a QR code, Code 128 bars, or EAN-13 retail bars.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">size</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"160"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels of the rendered SVG.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">width</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels; falls back to size.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">height</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Height in pixels (bar height for linear codes); defaults to the width.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">color</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"currentColor"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Bar and module color; inherits the text color by default.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">bg</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Background color; transparent when empty. Set an explicit light bg and dark color for codes that must scan.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">logo</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Image URL drawn in the center of a 2D QR code.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">label</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A caption below the code; "show" prints the value under a linear barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on the wrapper.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"https://norsa.dev"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The text encoded in the barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">format</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr" | "linear-128" | "ean-13"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"2dqr"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The symbology: a QR code, Code 128 bars, or EAN-13 retail bars.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">size</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"160"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels of the rendered SVG.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">width</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Width in pixels; falls back to size.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">height</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Height in pixels (bar height for linear codes); defaults to the width.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">color</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"currentColor"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Bar and module color; inherits the text color by default.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">bg</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Background color; transparent when empty. Set an explicit light bg and dark color for codes that must scan.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">logo</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Image URL drawn in the center of a 2D QR code.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">label</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A caption below the code; "show" prints the value under a linear barcode.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">human</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"auto" | "true" | "false"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"auto"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Human-readable text: auto hides it for Code 128 and shows the digits for EAN-13; true/false force it either way.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on the wrapper.</td></tr>
 </DocsApiTable>
 
         <DocsPager prevHref="/components/badge" prevLabel="Badge" nextHref="/components/breadcrumb" nextLabel="Breadcrumb" />

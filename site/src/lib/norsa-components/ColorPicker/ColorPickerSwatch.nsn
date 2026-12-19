@@ -1,0 +1,16 @@
+<norsa:script>
+	type name = default("");
+	type id = default("");
+	type className = default("");
+	let uid = "cp-" + Math.random().toString(36).slice(2, 10);
+</norsa:script>
+
+<label
+	for={id || uid}
+	data-color-picker-swatch
+	aria-label="Pick a color"
+	class="relative inline-flex size-9 shrink-0 cursor-pointer overflow-hidden rounded-md border border-slate-200 shadow-xs transition-shadow focus-within:ring-2 focus-within:ring-slate-400/40 hover:shadow-sm dark:border-slate-800 {className}"
+>
+	<span data-color-picker-preview class="pointer-events-none absolute inset-0 bg-slate-900"></span>
+	<input id={id || uid} data-color-picker-native type="color" name="{name}" class="absolute inset-0 size-full cursor-pointer opacity-0" />
+</label>

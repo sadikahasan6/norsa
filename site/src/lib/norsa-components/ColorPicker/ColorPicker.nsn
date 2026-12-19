@@ -1,0 +1,71 @@
+<norsa:script>
+	type value = default("#0f172a");
+	type className = default("");
+
+	// Accepts "#rgb", "#rrggbb" and the same without the leading "#".
+	const normalize = (text) => {
+		let t = String(text === undefined || text === null ? "" : text).trim();
+		if (t && t[0] !== "#") t = "#" + t;
+		if (/^#[0-9a-fA-F]{3}$/.test(t)) t = "#" + t[1] + t[1] + t[2] + t[2] + t[3] + t[3];
+		return /^#[0-9a-fA-F]{6}$/.test(t) ? t.toLowerCase() : null;
+	};
+
+	// Sub-components opt in by attribute and the root wires them together:
+	//   [data-color-picker-swatch]   the swatch label
+	//   [data-color-picker-native]   its <input type="color"> (the form control)
+	//   [data-color-picker-preview]  spans painted with the current color
+	//   [data-color-picker-hex]      the hex text field
+	//   [data-color-picker-preset]   buttons carrying data-color
+	// Events are delegated from the root, so parts rendered after mount
+	// (a preset palette in a loop, a second swatch) work too.
+	onMount(() => {
+		const roots = document.querySelectorAll("[data-color-picker]");
+		for (let r = 0; r < roots.length; r += 1) {
+			const root = roots[r];
+			if (root.dataset.colorPickerReady === "true") continue;
+			root.dataset.colorPickerReady = "true";
+
+			let current = normalize(root.dataset.value || value) || "#0f172a";
+
+			const paint = (next, syncHex) => {
+				const normalized = normalize(next);
+				if (!normalized) return;
+				current = normalized;
+				root.dataset.value = current;
+				const previews = root.querySelectorAll("[data-color-picker-preview]");
+				for (let i = 0; i < previews.length; i += 1) previews[i].style.backgroundColor = current;
+				const native = root.querySelector("[data-color-picker-native]");
+				if (native && String(native.value).toLowerCase() !== current) {
+					native.value = current;
+					native.dispatchEvent(new Event("input", { bubbles: true }));
+				}
+				const hex = root.querySelector("[data-color-picker-hex]");
+				if (hex && syncHex) hex.value = current.toUpperCase();
+			};
+
+			root.addEventListener("input", (event) => {
+				const el = event.target;
+				if (!el || !el.matches) return;
+				if (el.matches("[data-color-picker-hex]")) paint(el.value, false);
+				else if (el.matches("[data-color-picker-native]")) paint(el.value, true);
+			});
+			root.addEventListener("change", (event) => {
+				const el = event.target;
+				if (!el || !el.matches || !el.matches("[data-color-picker-hex]")) return;
+				paint(el.value, true);
+				el.value = current.toUpperCase();
+			});
+			root.addEventListener("click", (event) => {
+				const el = event.target;
+				const preset = el && el.closest ? el.closest("[data-color-picker-preset]") : null;
+				if (preset) paint(preset.dataset.color, true);
+			});
+
+			paint(current, true);
+		}
+	});
+</norsa:script>
+
+<div data-color-picker data-value="{value}" class="flex flex-col gap-2 {className}">
+	<slot />
+</div>

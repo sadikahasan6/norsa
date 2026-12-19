@@ -38,6 +38,7 @@
 <ComponentLink href="/components/chart" label="Chart" />
 <ComponentLink href="/components/checkbox" label="Checkbox" />
 <ComponentLink href="/components/collapsible" label="Collapsible" />
+<ComponentLink href="/components/color-picker" label="ColorPicker" />
 <ComponentLink href="/components/command" label="Command" />
 <ComponentLink href="/components/context-menu" label="ContextMenu" />
 <ComponentLink href="/components/dialog" label="Dialog" />

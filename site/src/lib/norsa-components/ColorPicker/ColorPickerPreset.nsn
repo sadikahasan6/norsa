@@ -1,0 +1,15 @@
+<norsa:script>
+	type value = default("");
+	type label = default("");
+	type className = default("");
+</norsa:script>
+
+<button
+	type="button"
+	data-color-picker-preset
+	data-color={value}
+	aria-label={label || value}
+	title={label || value}
+	class="size-6 rounded-full border border-slate-200 shadow-xs transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 dark:border-slate-700 {className}"
+	style="background-color: {value}"
+></button>
