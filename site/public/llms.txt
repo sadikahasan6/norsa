@@ -42,6 +42,7 @@ All 56 components, each with a live preview, install snippet, usage code, and AP
 - [Chart](https://sadikahasan6.github.io/norsa/components/chart/): A container for data visualizations.
 - [Checkbox](https://sadikahasan6.github.io/norsa/components/checkbox/): A control that allows the user to toggle between checked and unchecked.
 - [Collapsible](https://sadikahasan6.github.io/norsa/components/collapsible/): An interactive component that expands and collapses a panel.
+- [ColorPicker](https://sadikahasan6.github.io/norsa/components/color-picker/): A swatch, hex field and preset palette for picking a color.
 - [Command](https://sadikahasan6.github.io/norsa/components/command/): A command palette for fast, keyboard-driven navigation.
 - [ContextMenu](https://sadikahasan6.github.io/norsa/components/context-menu/): Displays a menu triggered by a right click.
 - [DatePicker](https://sadikahasan6.github.io/norsa/components/date-picker/): A calendar in a popover that fills a date field.

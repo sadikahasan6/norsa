@@ -15,6 +15,15 @@ Put an expression in braces to bind text, attributes, events, title, or conditio
 <a urlMatch('/docs'):class={navActive} href="/docs">Docs</a>
 ```
 
+`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open` and `bind:this` are two-way shortcuts: `bind:value={draft}` is exactly `value={draft}` plus an `input` listener that writes the field back. The target must be a plain variable; a handler written on the same element still runs after the binding's listener. Number inputs bind numbers, checkbox groups an array, and `bind:this` the DOM element itself.
+
+```
+<input bind:value={draft} />
+<input type="number" bind:value={qty} />
+<input type="checkbox" bind:checked={done} />
+<details bind:open={expanded}>...</details>
+```
+
 ## Control flow
 
 ```
