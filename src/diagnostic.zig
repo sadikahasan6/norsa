@@ -297,6 +297,10 @@ pub fn describe(err: anyerror) Message {
             .title = "Invalid loop variable",
             .guidance = "The name after 'as' must be a plain identifier, for example {#each items as item}.",
         },
+        error.BadBindTarget => .{
+            .title = "Unsupported bind target",
+            .guidance = "Bind a plain variable to a supported element property, for example <input bind:value={name} />. Supported: bind:value, bind:checked, bind:group, bind:files, bind:open, bind:this.",
+        },
         error.UnclosedEach => .{
             .title = "An {#each} block is never closed",
             .guidance = "Close the loop with {/each}.",
@@ -356,6 +360,7 @@ pub fn isBindingError(err: anyerror) bool {
         error.MissingIfCondition,
         error.MissingEachBinding,
         error.BadEachBinding,
+        error.BadBindTarget,
         error.UnclosedEach,
         error.NoOpenIf,
         error.ElseAfterElse,

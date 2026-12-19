@@ -81,7 +81,7 @@ pub fn compileAllocSeeded(allocator: Allocator, source: []const u8, next_id: *us
 pub const runtime_js =
     \\const __n = (() => {
     \\const cache = new Map();
-    \\let texts = [], attrs = [], chains = [], titles = [], loops = [];
+    \\let texts = [], attrs = [], props = [], chains = [], titles = [], loops = [];
     \\let scope = null;
     \\const lookup = (attr, id) => {
     \\const key = attr + '=' + id;
@@ -151,6 +151,16 @@ pub const runtime_js =
     \\}
     \\el.setAttribute(item.name, join(item.parts, el));
     \\};
+    \\// Property bindings (bind:value/checked/…) write the live DOM property,
+    \\// not the attribute: after the user edits a field the attribute no longer
+    \\// reflects what is shown.
+    \\const applyProp = (item) => {
+    \\const el = lookup('data-n-a', item.id);
+    \\if (!el) return;
+    \\const value = item.fn(el);
+    \\if (el[item.name] === value) return;
+    \\el[item.name] = value;
+    \\};
     \\const owns = (item, id) => item.scope !== null && item.scope.indexOf(id) >= 0;
     \\const dropScope = (id) => {
     \\// Loop-scope teardown: destroying a loop scope (its clones are about
@@ -167,10 +177,12 @@ pub const runtime_js =
     \\}
     \\for (const item of texts) if (owns(item, id)) cache.delete('data-n-t=' + item.id);
     \\for (const item of attrs) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
+    \\for (const item of props) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
     \\for (const item of titles) if (owns(item, id)) cache.delete('data-n-tt=' + item.id);
     \\for (const item of chains) if (owns(item, id)) for (let i = 0; i < item.conds.length; i++) cache.delete('data-n-i=' + item.id + '.' + i);
     \\texts = texts.filter((item) => !owns(item, id));
     \\attrs = attrs.filter((item) => !owns(item, id));
+    \\props = props.filter((item) => !owns(item, id));
     \\titles = titles.filter((item) => !owns(item, id));
     \\chains = chains.filter((item) => !owns(item, id));
     \\for (const loop of loops) if (owns(loop, id)) loop.alive = false;
@@ -205,6 +217,7 @@ pub const runtime_js =
     \\}
     \\}
     \\for (const item of attrs) { try { applyAttr(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
+    \\for (const item of props) { try { applyProp(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\for (const item of titles) { try { applyTitle(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\for (const item of texts) { try { applyText(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
     \\};
@@ -283,6 +296,11 @@ pub const runtime_js =
     \\text: (id, fn) => texts.push({ id: id, fn: fn, scope: scope }),
     \\title: (id, parts) => titles.push({ id: id, parts: parts, scope: scope }),
     \\attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts, scope: scope }),
+    \\prop: (id, name, fn) => props.push({ id: id, name: name, fn: fn, scope: scope }),
+    \\ref: (id, fn) => {
+    \\const el = lookup('data-n-a', id);
+    \\if (el) fn(el);
+    \\},
     \\join: join,
     \\urlMatch: urlMatch,
     \\ev: (id, name, get) => {
@@ -355,7 +373,7 @@ pub const runtime_js =
     \\// script state) would keep flushing alongside the new ones — stale
     \\// values winning for layouts that persist across navigations.
     \\reset: () => {
-    \\texts = []; attrs = []; chains = []; titles = []; loops = [];
+    \\texts = []; attrs = []; props = []; chains = []; titles = []; loops = [];
     \\cache.clear();
     \\mountQueue.length = 0;
     \\mountsRun = false;
@@ -1935,6 +1953,7 @@ const Compiler = struct {
     }
 
     fn compileTag(self: *Compiler, source: []const u8, tag: OpenTag) !usize {
+        const tag_name = std.mem.trim(u8, source[tag.start + 1 .. tag.name_end], " \t\r\n");
         const attrs = try parseAttributes(self.a, source, tag.name_end, tag.attrs_end);
 
         var directives: std.ArrayList(Directive) = .empty;
@@ -1970,6 +1989,10 @@ const Compiler = struct {
 
         try self.html.appendSlice(self.a, source[tag.start..tag.name_end]);
         for (attrs) |attr| {
+            if (std.mem.startsWith(u8, attr.name, "bind:")) {
+                try self.compileBind(tag_name, attrs, attr, &marker_attrs, &marker_events);
+                continue;
+            }
             if (parseDirectiveName(attr.name)) |parsed| {
                 const target = parsed.target orelse continue;
                 // A plain attribute of the same name carries the directives.
@@ -2018,6 +2041,107 @@ const Compiler = struct {
         }
         if (tag.self_closing) try self.html.appendSlice(self.a, " />") else try self.html.append(self.a, '>');
         return tag.tag_end + 1;
+    }
+
+    /// `bind:value={x}` and friends: a live property sync plus the DOM event
+    /// that writes the element's state back into `x`. The expansion is the
+    /// hand-written pattern (`value={x}` + `oninput={(event) => { x =
+    /// event.target.value; }}`), with a property helper instead of the
+    /// attribute so the live value survives after the user edits the field.
+    /// Only plain identifiers are bound, and a handler written on the same
+    /// element keeps running after the binding's listener (source order).
+    fn compileBind(
+        self: *Compiler,
+        tag: []const u8,
+        attrs: []const Attribute,
+        attr: Attribute,
+        marker_attrs: *std.ArrayList([]const u8),
+        marker_events: *std.ArrayList([]const u8),
+    ) !void {
+        const target = attr.name["bind:".len..];
+        const raw = attr.value orelse return error.BadBindTarget;
+        if (!isSingleExpression(raw)) return error.BadBindTarget;
+        const expr = std.mem.trim(u8, raw[1 .. raw.len - 1], " \t\r\n");
+        if (!isJsIdent(expr)) return error.BadBindTarget;
+
+        const input = std.mem.eql(u8, tag, "input");
+        const type_attr = attrByName(attrs, "type");
+        const input_type = if (type_attr) |ta| std.mem.trim(u8, ta.value orelse "", " \t\"'") else "";
+        const numeric = std.mem.eql(u8, input_type, "number") or std.mem.eql(u8, input_type, "range");
+
+        const Helpers = struct {
+            fn prop(comp: *Compiler, markers: *std.ArrayList([]const u8), name: []const u8, body: []const u8) !void {
+                const id = try comp.nextId('a');
+                try markers.append(comp.a, id);
+                try comp.emitJs("__n.prop({s}, '{s}', (el) => ({s}));\n", .{ try comp.jsId(id), name, body });
+            }
+            fn event(comp: *Compiler, markers: *std.ArrayList([]const u8), name: []const u8, handler: []const u8) !void {
+                const id = try comp.nextId('e');
+                try markers.append(comp.a, id);
+                try comp.emitJs("__n.ev({s}, '{s}', () => {s});\n", .{ try comp.jsId(id), name, handler });
+            }
+        };
+
+        if (std.mem.eql(u8, target, "this")) {
+            const id = try self.nextId('a');
+            try marker_attrs.append(self.a, id);
+            try self.emitJs("__n.ref({s}, (el) => {{ {s} = el; }});\n", .{ try self.jsId(id), expr });
+            return;
+        }
+        if (std.mem.eql(u8, target, "value")) {
+            if (!input and !std.mem.eql(u8, tag, "textarea") and !std.mem.eql(u8, tag, "select")) return error.BadBindTarget;
+            if (input and (std.mem.eql(u8, input_type, "checkbox") or std.mem.eql(u8, input_type, "radio"))) return error.BadBindTarget;
+            const a = self.a;
+            try Helpers.prop(self, marker_attrs, "value", expr);
+            if (numeric) {
+                try Helpers.event(self, marker_events, "input", try std.fmt.allocPrint(a, "(event) => {{ {s} = event.target.valueAsNumber; }}", .{expr}));
+            } else if (std.mem.eql(u8, tag, "select")) {
+                try Helpers.event(self, marker_events, "input", try std.fmt.allocPrint(a, "(event) => {{ {s} = event.target.multiple ? Array.from(event.target.selectedOptions).map((option) => option.value) : event.target.value; }}", .{expr}));
+            } else {
+                try Helpers.event(self, marker_events, "input", try std.fmt.allocPrint(a, "(event) => {{ {s} = event.target.value; }}", .{expr}));
+            }
+            return;
+        }
+        if (std.mem.eql(u8, target, "checked")) {
+            if (!input) return error.BadBindTarget;
+            try Helpers.prop(self, marker_attrs, "checked", expr);
+            try Helpers.event(self, marker_events, "change", try std.fmt.allocPrint(self.a, "(event) => {{ {s} = event.target.checked; }}", .{expr}));
+            return;
+        }
+        if (std.mem.eql(u8, target, "group")) {
+            if (!input) return error.BadBindTarget;
+            if (std.mem.eql(u8, input_type, "radio")) {
+                try Helpers.prop(self, marker_attrs, "checked", try std.fmt.allocPrint(self.a, "el.value === {s}", .{expr}));
+                try Helpers.event(self, marker_events, "change", try std.fmt.allocPrint(self.a, "(event) => {{ if (event.target.checked) {s} = event.target.value; }}", .{expr}));
+                return;
+            }
+            if (std.mem.eql(u8, input_type, "checkbox")) {
+                try Helpers.prop(self, marker_attrs, "checked", try std.fmt.allocPrint(self.a, "Array.isArray({s}) && {s}.indexOf(el.value) >= 0", .{ expr, expr }));
+                try Helpers.event(self, marker_events, "change", try std.fmt.allocPrint(self.a, "(event) => {{ const value = event.target.value; const list = Array.isArray({s}) ? {s} : []; {s} = event.target.checked ? (list.indexOf(value) >= 0 ? list : list.concat([value])) : list.filter((item) => item !== value); }}", .{ expr, expr, expr }));
+                return;
+            }
+            return error.BadBindTarget;
+        }
+        if (std.mem.eql(u8, target, "files")) {
+            if (!input or !std.mem.eql(u8, input_type, "file")) return error.BadBindTarget;
+            // input.files is read-only: only the DOM-to-state direction exists.
+            try Helpers.event(self, marker_events, "change", try std.fmt.allocPrint(self.a, "(event) => {{ {s} = event.target.files; }}", .{expr}));
+            return;
+        }
+        if (std.mem.eql(u8, target, "open")) {
+            if (std.mem.eql(u8, tag, "details")) {
+                try Helpers.prop(self, marker_attrs, "open", expr);
+                try Helpers.event(self, marker_events, "toggle", try std.fmt.allocPrint(self.a, "(event) => {{ {s} = event.target.open; }}", .{expr}));
+                return;
+            }
+            if (std.mem.eql(u8, tag, "dialog")) {
+                try Helpers.prop(self, marker_attrs, "open", expr);
+                try Helpers.event(self, marker_events, "close", try std.fmt.allocPrint(self.a, "(event) => {{ {s} = event.target.open; }}", .{expr}));
+                return;
+            }
+            return error.BadBindTarget;
+        }
+        return error.BadBindTarget;
     }
 
     /// Registers a bound attribute: marker id, update JavaScript and whatever
@@ -2629,6 +2753,93 @@ test "on handlers become event listeners" {
     defer std.testing.allocator.free(compiled.js);
     try std.testing.expectEqualStrings("<button data-n-e=\"e1\">go</button>", compiled.html);
     try std.testing.expectEqualStrings("__n.ev('e1', 'click', () => (increment));\n", compiled.js);
+}
+
+test "bind:value syncs the property and writes typed text back" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<input bind:value={name} />", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expectEqualStrings("<input data-n-a=\"a1\" data-n-e=\"e2\" />", compiled.html);
+    try std.testing.expectEqualStrings(
+        "__n.prop('a1', 'value', (el) => (name));\n__n.ev('e2', 'input', () => (event) => { name = event.target.value; });\n",
+        compiled.js,
+    );
+}
+
+test "bind:value coerces number inputs" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<input type=\"number\" bind:value={qty} />", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "qty = event.target.valueAsNumber;") != null);
+}
+
+test "bind:checked reads and writes the checked property" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<input type=\"checkbox\" bind:checked={done} />", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.prop('a1', 'checked', (el) => (done));") != null);
+    try std.testing.expect(std.mem.indexOf(u8, compiled.js, "__n.ev('e2', 'change', () => (event) => { done = event.target.checked; });") != null);
+}
+
+test "bind:group joins radios by value and checkboxes into an array" {
+    var counter: usize = 0;
+    const radio = try compileAlloc(std.testing.allocator, "<input type=\"radio\" value=\"a\" bind:group={choice} />", &counter);
+    defer std.testing.allocator.free(radio.html);
+    defer std.testing.allocator.free(radio.js);
+    try std.testing.expect(std.mem.indexOf(u8, radio.js, "__n.prop('a1', 'checked', (el) => (el.value === choice));") != null);
+    try std.testing.expect(std.mem.indexOf(u8, radio.js, "if (event.target.checked) choice = event.target.value;") != null);
+
+    var counter2: usize = 0;
+    const box = try compileAlloc(std.testing.allocator, "<input type=\"checkbox\" value=\"a\" bind:group={tags} />", &counter2);
+    defer std.testing.allocator.free(box.html);
+    defer std.testing.allocator.free(box.js);
+    try std.testing.expect(std.mem.indexOf(u8, box.js, "Array.isArray(tags) && tags.indexOf(el.value) >= 0") != null);
+}
+
+test "bind:files and bind:open and bind:this" {
+    var counter: usize = 0;
+    const files = try compileAlloc(std.testing.allocator, "<input type=\"file\" bind:files={picked} />", &counter);
+    defer std.testing.allocator.free(files.html);
+    defer std.testing.allocator.free(files.js);
+    // files is read-only in the DOM: only the listener exists, no property sync.
+    try std.testing.expectEqualStrings("<input type=\"file\" data-n-e=\"e1\" />", files.html);
+    try std.testing.expect(std.mem.indexOf(u8, files.js, "picked = event.target.files;") != null);
+
+    var counter2: usize = 0;
+    const open = try compileAlloc(std.testing.allocator, "<details bind:open={expanded}></details>", &counter2);
+    defer std.testing.allocator.free(open.html);
+    defer std.testing.allocator.free(open.js);
+    try std.testing.expect(std.mem.indexOf(u8, open.js, "__n.prop('a1', 'open', (el) => (expanded));") != null);
+    try std.testing.expect(std.mem.indexOf(u8, open.js, "__n.ev('e2', 'toggle', () => (event) => { expanded = event.target.open; });") != null);
+
+    var counter3: usize = 0;
+    const self_ref = try compileAlloc(std.testing.allocator, "<canvas bind:this={surface}></canvas>", &counter3);
+    defer std.testing.allocator.free(self_ref.html);
+    defer std.testing.allocator.free(self_ref.js);
+    try std.testing.expectEqualStrings("<canvas data-n-a=\"a1\"></canvas>", self_ref.html);
+    try std.testing.expectEqualStrings("__n.ref('a1', (el) => { surface = el; });\n", self_ref.js);
+}
+
+test "bind composes with a handler written on the same element" {
+    var counter: usize = 0;
+    const compiled = try compileAlloc(std.testing.allocator, "<input bind:value={email} oninput={validate} />", &counter);
+    defer std.testing.allocator.free(compiled.html);
+    defer std.testing.allocator.free(compiled.js);
+    const bind_at = std.mem.indexOf(u8, compiled.js, "email = event.target.value;").?;
+    const handler_at = std.mem.indexOf(u8, compiled.js, "() => (validate)").?;
+    try std.testing.expect(bind_at < handler_at);
+}
+
+test "bind rejects unsupported targets and non-identifier expressions" {
+    var counter: usize = 0;
+    try std.testing.expectError(error.BadBindTarget, compileAlloc(std.testing.allocator, "<div bind:value={x}></div>", &counter));
+    var counter2: usize = 0;
+    try std.testing.expectError(error.BadBindTarget, compileAlloc(std.testing.allocator, "<input bind:value={user.email} />", &counter2));
+    var counter3: usize = 0;
+    try std.testing.expectError(error.BadBindTarget, compileAlloc(std.testing.allocator, "<input bind:wat={x} />", &counter3));
 }
 
 test "urlMatch guards an attribute against the element href" {
