@@ -25,6 +25,12 @@
 - Devtools: the Database tab's “Last statement” box no longer collapses to
   its padding when the SQL is short; long statements still cap at 150 px and
   scroll.
+- `ns init` also scaffolds the JSON API example at `/api/notes`
+  (`src/api/notes/page.nsn`), and the welcome page shows the framework version
+  plus a live read of that endpoint (with a friendly note on static hosts,
+  where no API runs). `ns create <name>` makes a project in a new folder named
+  after the app; `APP_NAME` in `.env` names the standalone server and the
+  Vercel bundle.
 - Barcode component: `format="pdf417"` renders PDF417 (stacked 2D) symbols. The
   encoder is self-contained in `Barcode.nsn` like the QR one: text/byte
   compaction, Reed-Solomon error correction over GF(929), automatic columns,

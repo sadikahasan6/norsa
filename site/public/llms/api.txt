@@ -5,7 +5,7 @@ A file under `src/api/**` declares JSON endpoints with the same file routing as 
 ## Quick start
 
 ```
-ns init api     # writes src/api/notes/page.nsn over the todos table
+ns init     # also writes src/api/notes/page.nsn over the todos table
 ```
 
 API routes need a running server (`ns dev`, `ns serve` or the standalone binary); static builds skip them like other dynamic routes.

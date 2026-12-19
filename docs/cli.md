@@ -9,11 +9,10 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 - Command — Description
 
 - ns create — Create a project in a new folder named after the app: ns create my-app . Refuses a folder that exists and is not empty.
-- ns init — Scaffold a new app in the current directory with pages, layouts, public/ , and the norsa-components. On a terminal it asks for the app name (written as APP_NAME in .env ).
+- ns init — Scaffold a new app in the current directory with pages, layouts, public/ , the norsa-components and the JSON API example at /api/notes . On a terminal it asks for the app name (written as APP_NAME in .env ).
 - ns init db — Configure PostgreSQL or SQLite in .env .
 - ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
 - ns init auth — Add session auth with login, register, and logout routes.
-- ns init api — Write the JSON API example at /api/notes with <norsa:api> .
 - ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:8080 .
 - ns build — Build the production bundle into dist/ .
 - ns build --binary — Emit a standalone server binary that runs without Zig installed.
