@@ -67,6 +67,8 @@ write_session_meta() {
         echo "hostname=$(hostname)"
         echo "uname=$(uname -srmo)"
         echo "cpus=$(nproc 2>/dev/null || echo unknown)"
+        echo "cpu_model=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ //' || echo unknown)"
+        echo "memory_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo 2>/dev/null || echo unknown)"
         echo "loadavg=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null || echo unknown)"
         echo "autocannon=$("$AC" --version 2>/dev/null | head -1 || echo unknown)"
         echo "node=$(node --version 2>/dev/null || echo unknown)"
@@ -77,6 +79,48 @@ write_session_meta() {
         echo "warmup_connections=$WARMUP_CONNS"
         echo "warmup_seconds=$WARMUP_DUR"
     } >"$meta"
+}
+
+# What each framework needs before it can be benchmarked. Missing pieces skip
+# that framework with the command that builds it instead of a bare FAILED line.
+framework_binary() {
+    case "$1" in
+        norsa) echo "norsa/norsa-server" ;;
+        axum) echo "axum/target/release/bench-axum" ;;
+        django) echo "django/.venv/bin/gunicorn" ;;
+        sveltekit) echo "sveltekit/build/index.js" ;;
+        ziex) echo "ziex/bundle/ziex_app" ;;
+        laravel) echo "laravel-rust-app/target/release/laravel-rust-skeleton" ;;
+        *) echo "" ;;
+    esac
+}
+
+framework_hint() {
+    case "$1" in
+        norsa) echo "zig build && cp zig-out/bin/norsa-server bench/norsa/norsa-server (rebuild bench/norsa/dist after page changes)" ;;
+        axum) echo "cargo build --release --manifest-path bench/axum/Cargo.toml" ;;
+        django) echo "python3 -m venv bench/django/.venv && bench/django/.venv/bin/pip install -r bench/django/requirements.txt" ;;
+        sveltekit) echo "(cd bench/sveltekit && bun install && bun run build)" ;;
+        ziex) echo "(cd bench/ziex && zig build --release=fast && zig build zx -- bundle)" ;;
+        laravel) echo "./bench/laravel-rust/setup.sh && cargo build --release --manifest-path bench/laravel-rust-app/Cargo.toml" ;;
+        *) echo "" ;;
+    esac
+}
+
+# The published numbers should come from an idle, roomy machine: the load
+# generator and the server share the CPU, so a small or busy host compresses
+# every framework's numbers.
+warn_about_host() {
+    local cpus load
+    cpus="$(nproc 2>/dev/null || echo 0)"
+    if [ "${cpus:-0}" -lt 8 ] 2>/dev/null; then
+        echo "!! only $cpus CPUs: the load generator shares them with the server." >&2
+        echo "!! For publishable numbers run this on a dedicated server (see bench/README.md)." >&2
+    fi
+    load="$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)"
+    if awk -v load="$load" 'BEGIN { exit !(load > 1.0) }' 2>/dev/null; then
+        echo "!! load average is $load: stop other work before benchmarking." >&2
+    fi
 }
 
 bench_framework() {
@@ -168,7 +212,7 @@ if [ ! -x "$AC" ]; then
     exit 1
 fi
 
-write_session_meta
+warn_about_host
 
 if [ "$#" -gt 0 ]; then
     TARGETS=("$@")
@@ -176,7 +220,34 @@ else
     TARGETS=(norsa axum django sveltekit ziex laravel)
 fi
 
+# Every requested framework must have been built: a half-built one is skipped
+# with its build command rather than reported as a mysterious failure.
+READY=()
 for name in "${TARGETS[@]}"; do
+    needed="$(framework_binary "$name")"
+    if [ -n "$needed" ] && [ ! -e "$needed" ]; then
+        echo "SKIP $name: $needed is missing" >&2
+        echo "     build it with: $(framework_hint "$name")" >&2
+        continue
+    fi
+    READY+=("$name")
+done
+if [ "${#READY[@]}" -eq 0 ]; then
+    echo "nothing to benchmark" >&2
+    exit 1
+fi
+
+# DRY_RUN=1 prints the plan (host warning, ready and skipped frameworks)
+# without starting a server or writing a session folder.
+if [ "${DRY_RUN:-0}" = "1" ]; then
+    echo "dry run: session $SESSION"
+    echo "would benchmark: ${READY[*]}"
+    exit 0
+fi
+
+write_session_meta
+
+for name in "${READY[@]}"; do
     bench_framework "$name" "${PORTS[$name]:-18199}" || echo "FAILED: $name"
 done
 

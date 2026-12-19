@@ -6,11 +6,21 @@ Every framework serves the same two endpoints:
 - `GET /plaintext` — bare body `Hello, World!` (13 bytes, `text/plain`)
 - `GET /html` — bare 270-byte HTML document with a list of 10 items (`Item 1` … `Item 10`), with no scripts
 
+## Benchmark server
+
+Publishable numbers should come from a dedicated machine, not the maintainer's laptop:
+
+- at least 8 physical cores (16+ preferred) and 16 GiB RAM, with nothing else running: no editor, builds, containers, or browser;
+- loopback load generation is acceptable at that size; a second host for autocannon is better still;
+- `run.sh` records the CPU model, core count, memory and load average in `session-meta.txt`, and warns when it sees fewer than 8 CPUs or a non-idle load average. On a shared or small machine treat results as relative only.
+
+All six frameworks are covered by the default target list (`norsa axum django sveltekit ziex laravel`); a framework whose binary/build is missing is skipped with the command that builds it, and the rest still run.
+
 ## Methodology
 
 - **Machine:** Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (kernel 7.3.9-1-cachyos, x86_64), maintainer's home machine. All traffic is loopback (127.0.0.1); the load generator runs on the same host and shares its 4 threads with the server under test, so absolute numbers are relative.
 - **Server configs (production-style):**
-  - Norsa: standalone server binary built from the current tree (ReleaseFast, 28,682,888 B host build), serving the prebuilt bare bundle from memory through `production.serve` on the vendored `src/httpz` event loop and worker pool; documents with no markup are served as `text/plain`. The binary serves the same security headers as `ns serve` and issues a CSRF cookie on HTML.
+  - Norsa: standalone server binary built from the current tree (ReleaseFast, ~28 MB host build), serving the prebuilt bare bundle from memory through `production.serve` on the vendored `src/httpz` event loop and worker pool; documents with no markup are served as `text/plain`. The binary serves the same security headers as `ns serve` and issues a CSRF cookie on HTML.
   - Axum: `cargo build --release` binary (Tokio multi-thread runtime, Axum 0.8).
   - Django: Gunicorn sync workers (2 workers × 2 threads), `DEBUG=False`. Not measured in the clean session below: the local venv's `gunicorn` launcher points to a missing Python path, so the harness refused to run it.
   - SvelteKit: `adapter-node` build executed on the **Bun** runtime (`bun build/index.js`). `svelte-adapter-bun` 1.0.2 is incompatible with SvelteKit 3's builder API, hence adapter-node on Bun.
@@ -19,7 +29,7 @@ Every framework serves the same two endpoints:
 - **Load:** [autocannon](https://github.com/mcollina/autocannon) 8.0.0 on Node v26.15.0, **2 load-generator worker threads** (`-w 2`), 50 connections, 10 s per run, 3 runs per endpoint, median reported. Both endpoints are warmed up (10 connections, 2 s each) before measuring. A single autocannon process saturates around 17k req/s on this 4-thread machine and becomes the bottleneck; `-w 2` raises that ceiling so the server is measured instead of the client. The worker count is recorded in `session-meta.txt` and can be set with `LOADGEN_WORKERS`.
 - **Response bytes** are reported per endpoint. Norsa and Axum serve identical bare bodies (13 B plaintext, 270 B HTML) with no scripts. Their Bytes/resp difference is headers: Norsa sends security headers on both endpoints and a CSRF cookie on HTML.
 - **Accuracy guards:** `run.sh` uses one folder per session (`results/raw/<session>/`), refuses to start a framework when its port is already answering (so a stale server can never answer the load), checks the server process is still alive while waiting for it, traps Ctrl+C/EXIT to reap the server, warms both endpoints, and records host/tool/load settings plus each server binary's size and SHA-256. `summarize.py` reads exactly one session (argument or `BENCH_SESSION`, else newest), so old JSON files cannot leak into a median, and prints the min–max run spread.
-- Reproduce: build each app (below), then `./run.sh [framework ...]`, then `BENCH_SESSION=<session> python3 summarize.py`.
+- Reproduce: build each app (below), then `DRY_RUN=1 ./run.sh` to check the host and which frameworks are ready, `./run.sh [framework ...]` to measure, and `BENCH_SESSION=<session> python3 summarize.py` to summarize.
 
 ## Provenance (when, where, versions)
 
@@ -29,7 +39,7 @@ Every framework serves the same two endpoints:
 
 | Framework | Version built | Server binary (bytes) | Notes |
 |-----------|---------------|----------------------:|-------|
-| Norsa | 0.1.5 tree | 28,682,888 | ReleaseFast, native linux x86_64 standalone (`production.serve` on vendored `src/httpz`); Zig 0.17.1 |
+| Norsa | 0.1.5 tree | ~28 MB | ReleaseFast, native linux x86_64 standalone (`production.serve` on vendored `src/httpz`); Zig 0.17.1 |
 | Axum | 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) | 1,844,728 | `cargo build --release`; Rust 1.100.1 |
 | Django | 5.2.20 | — (interpreter) | Gunicorn 27.0.1, sync 2 workers × 2 threads; Python 3.14.10; not measured (stale venv) |
 | SvelteKit | 3.5.2 | — (interpreter) | adapter-node build run on Bun 1.4.5 |
