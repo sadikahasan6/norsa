@@ -79,7 +79,10 @@ pub fn build(b: *std.Build) void {
     const sign_timestamp = b.graph.environ_map.get("NORSA_TIMESTAMP_URL");
     const is_windows_target = target.result.os.tag == .windows;
     var standalone_bin_lp = standalone.getEmittedBin();
-    if (is_windows_target and sign_cert != null) {
+    // An empty variable counts as unset: a CI job forwards `${{ secrets.… }}`
+    // even when the secret is not configured, and osslsigncode would then be
+    // handed an empty certificate path and fail the build.
+    if (is_windows_target and sign_cert != null and sign_cert.?.len > 0) {
         const tool_name = sign_tool orelse "osslsigncode";
         const sign_cmd = b.addSystemCommand(&.{tool_name});
         sign_cmd.addArgs(&.{ "sign", "-pkcs12", sign_cert.?, "-pass", sign_password orelse "", "-n", "Norsa", "-i", "https://github.com/sadikahasan6/norsa", "-t", sign_timestamp orelse "http://timestamp.digicert.com", "-in" });
