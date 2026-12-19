@@ -1,15 +1,38 @@
 <norsa:script>
     let sideActive = "bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white";
 
+    // Clipboard writes need permission and a secure context; when the
+    // browser refuses, fall back to the legacy selection copy so the button
+    // still works instead of throwing an unhandled rejection.
+    window.__norsaCopyText = window.__norsaCopyText || ((text) => {
+        const fallback = () => {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+            document.body.appendChild(area);
+            area.select();
+            let copied = false;
+            try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+            document.body.removeChild(area);
+            return copied;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+        }
+        return Promise.resolve(fallback());
+    });
+
     fn copyCommand(event) {
         const button = event.currentTarget;
         const command = button.getAttribute("data-command");
-        if (navigator.clipboard && command) {
-            navigator.clipboard.writeText(command);
+        if (!command) return;
+        window.__norsaCopyText(command).then((ok) => {
+            if (!ok) return;
             const old = button.textContent;
             button.textContent = "Copied";
             setTimeout(() => { button.textContent = old; }, 1200);
-        }
+        });
     }
 
     // The plain-text URL for the docs page currently on screen. Works under
@@ -58,12 +81,12 @@
                 fetch(plainTextUrl())
                     .then((response) => response.text())
                     .then((text) => {
-                        if (!navigator.clipboard) return;
-                        navigator.clipboard.writeText(text).then(() => {
+                        window.__norsaCopyText(text).then((ok) => {
+                            if (!ok) return;
                             const old = copyButton.textContent;
                             copyButton.textContent = "Copied";
                             setTimeout(() => { copyButton.textContent = old; }, 1200);
-                        }).catch(() => {});
+                        });
                     })
                     .catch(() => {});
             });

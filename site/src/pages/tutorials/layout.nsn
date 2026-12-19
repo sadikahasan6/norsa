@@ -1,4 +1,26 @@
 <norsa:script>
+    // Clipboard writes need permission and a secure context; when the
+    // browser refuses, fall back to the legacy selection copy so the button
+    // still works instead of throwing an unhandled rejection.
+    window.__norsaCopyText = window.__norsaCopyText || ((text) => {
+        const fallback = () => {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+            document.body.appendChild(area);
+            area.select();
+            let copied = false;
+            try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+            document.body.removeChild(area);
+            return copied;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+        }
+        return Promise.resolve(fallback());
+    });
+
     const steps = [
         { slug: "first-page", title: "Your first page", mins: 5 },
         { slug: "counter", title: "State and events", mins: 10 },
@@ -158,9 +180,7 @@
                     btn.textContent = "Copied";
                     setTimeout(() => { btn.textContent = "Copy"; }, 1500);
                 };
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).then(done, () => {});
-                }
+                window.__norsaCopyText(text).then((ok) => { if (ok) done(); });
             };
             pre.appendChild(btn);
         }

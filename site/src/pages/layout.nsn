@@ -51,14 +51,38 @@
         });
     }
 
+    // Clipboard writes need permission and a secure context; when the
+    // browser refuses, fall back to the legacy selection copy so the button
+    // still works instead of throwing an unhandled rejection.
+    window.__norsaCopyText = window.__norsaCopyText || ((text) => {
+        const fallback = () => {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+            document.body.appendChild(area);
+            area.select();
+            let copied = false;
+            try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+            document.body.removeChild(area);
+            return copied;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+        }
+        return Promise.resolve(fallback());
+    });
+
     fn copyInstallCommand(button) {
         const root = button.closest("[data-install]");
         const shown = root ? root.querySelector("[data-install-panel]:not(.hidden)") : null;
-        if (!shown || !navigator.clipboard) return;
-        navigator.clipboard.writeText(shown.textContent.trim());
-        const old = button.textContent;
-        button.textContent = "Copied";
-        setTimeout(() => { button.textContent = old; }, 1200);
+        if (!shown) return;
+        window.__norsaCopyText(shown.textContent.trim()).then((ok) => {
+            if (!ok) return;
+            const old = button.textContent;
+            button.textContent = "Copied";
+            setTimeout(() => { button.textContent = old; }, 1200);
+        });
     }
 
     // Site search over search-index.json (scripts/build-search-index.py):

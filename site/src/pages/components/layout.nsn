@@ -4,15 +4,39 @@
     if (!window.__norsaDocsBound) {
         window.__norsaDocsBound = true;
 
+    // Clipboard writes need permission and a secure context; when the
+    // browser refuses, fall back to the legacy selection copy so the button
+    // still works instead of throwing an unhandled rejection.
+    window.__norsaCopyText = window.__norsaCopyText || ((text) => {
+        const fallback = () => {
+            const area = document.createElement("textarea");
+            area.value = text;
+            area.setAttribute("readonly", "");
+            area.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+            document.body.appendChild(area);
+            area.select();
+            let copied = false;
+            try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+            document.body.removeChild(area);
+            return copied;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(() => true, () => fallback());
+        }
+        return Promise.resolve(fallback());
+    });
+
         document.addEventListener("click", (event) => {
             const target = event.target instanceof Element ? event.target : null;
             if (!target) return;
 
             const pageButton = target.closest("[data-copy-page]");
             if (pageButton) {
-                if (navigator.clipboard) navigator.clipboard.writeText(window.location.href);
-                pageButton.textContent = "Copied";
-                setTimeout(() => { pageButton.textContent = "Copy Page"; }, 1200);
+                window.__norsaCopyText(window.location.href).then((ok) => {
+                    if (!ok) return;
+                    pageButton.textContent = "Copied";
+                    setTimeout(() => { pageButton.textContent = "Copy Page"; }, 1200);
+                });
                 return;
             }
 
@@ -21,15 +45,17 @@
                 const root = copyButton.closest("[data-preview-root]");
                 const box = copyButton.closest("[data-code]") || (root ? root.querySelector("[data-code]") : null);
                 const code = box ? box.querySelector("code") : null;
-                if (navigator.clipboard) navigator.clipboard.writeText(code ? code.innerText : "");
-                if (!copyButton._copyTimer) copyButton.dataset.originalHtml = copyButton.innerHTML;
-                copyButton.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>";
-                if (copyButton._copyTimer) clearTimeout(copyButton._copyTimer);
-                copyButton._copyTimer = setTimeout(() => {
-                    copyButton.innerHTML = copyButton.dataset.originalHtml || "";
-                    delete copyButton.dataset.originalHtml;
-                    copyButton._copyTimer = null;
-                }, 1200);
+                window.__norsaCopyText(code ? code.innerText : "").then((ok) => {
+                    if (!ok) return;
+                    if (!copyButton._copyTimer) copyButton.dataset.originalHtml = copyButton.innerHTML;
+                    copyButton.innerHTML = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>";
+                    if (copyButton._copyTimer) clearTimeout(copyButton._copyTimer);
+                    copyButton._copyTimer = setTimeout(() => {
+                        copyButton.innerHTML = copyButton.dataset.originalHtml || "";
+                        delete copyButton.dataset.originalHtml;
+                        copyButton._copyTimer = null;
+                    }, 1200);
+                });
                 return;
             }
 
