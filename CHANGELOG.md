@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.6 — 2026-12-19
+
+- Production server on httpz: `ns serve` and the standalone binary now run on
+  the vendored `src/httpz` event loop. Static assets leave as prebuilt wire
+  blocks (header bytes and body in one write), and dynamic requests keep the
+  existing handlers behind a bridge, so auth, query, mail, upload, WebSocket
+  and page rendering behave as before. The separate `production_httpz.zig`
+  server is gone: there is one production server again.
+- WebSocket client: the browser-side client now speaks through the httpz
+  connection backend as well as the `std.http.Server` one, so rooms work on
+  both servers. The test suite shares one httpz test server instead of
+  starting one per test.
+- SQLite: rowids are treated as signed (a zero or negative
+  `INTEGER PRIMARY KEY` is a real key, not a reason to skip a row), the
+  rowid-alias column keeps the exact stored value, and UPDATE/DELETE first
+  snapshots their target rows so a `WHERE` subquery that reads the same table
+  (a job claim) cannot change rows mid-pass.
+- Auth: CSRF tokens come from a thread-local ChaCha8 CSPRNG seeded from the
+  OS instead of a `getrandom` call per HTML response, and `verify-email`
+  joins the rate-limited mail-sending actions (signin, signup, forgot,
+  reset), so the verification endpoint cannot be used to flood an inbox or
+  the SMTP server.
+- Devtools: the Database tab's “Last statement” box no longer collapses to
+  its padding when the SQL is short; long statements still cap at 150 px and
+  scroll.
+- Barcode component: `format="pdf417"` renders PDF417 (stacked 2D) symbols. The
+  encoder is self-contained in `Barcode.nsn` like the QR one: text/byte
+  compaction, Reed-Solomon error correction over GF(929), automatic columns,
+  rows and error-correction level, and SVG output. No external library, CDN or
+  network access is involved.
+- Bench and docs: the harness reports per-session results, the benchmark page
+  describes the httpz-based standalone server, and the standalone output in
+  `site/` is ignored instead of committed.
+
 ## 0.1.5 — 2026-12-18
 
 - Outgoing email: `src/mail.zig` speaks SMTP (plain, STARTTLS, or implicit
