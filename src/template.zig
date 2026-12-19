@@ -1561,6 +1561,22 @@ fn parseComponentScriptInto(
     exports: *std.ArrayList([]const u8),
     mutable_exports: *std.ArrayList([]const u8),
 ) !void {
+    // The script's own top level is its least-indented code: components are
+    // written either flush left or entirely indented (the Tabler icons), and
+    // anything deeper is a local of a function body. Locals must not become
+    // component exports: the markup rewriter prefixes every matching
+    // identifier, so a local `preset` would corrupt a child component's
+    // `{#each … as preset}` binding.
+    var min_indent: usize = std.math.maxInt(usize);
+    {
+        var scan = std.mem.splitScalar(u8, component_script, '\n');
+        while (scan.next()) |line| {
+            if (std.mem.trim(u8, line, " \t\r").len == 0) continue;
+            min_indent = @min(min_indent, lineIndent(line));
+        }
+        if (min_indent == std.math.maxInt(usize)) min_indent = 0;
+    }
+
     var lines = std.mem.splitScalar(u8, component_script, '\n');
     while (lines.next()) |line| {
         const trimmed = std.mem.trim(u8, line, " \t\r");
@@ -1569,9 +1585,11 @@ fn parseComponentScriptInto(
         } else {
             try declarations.appendSlice(allocator, line);
             try declarations.append(allocator, '\n');
-            if (declaredName(trimmed)) |name| {
-                try appendUniqueName(allocator, exports, name);
-                if (std.mem.startsWith(u8, trimmed, "let ")) try appendUniqueName(allocator, mutable_exports, name);
+            if (lineIndent(line) == min_indent) {
+                if (declaredName(trimmed)) |name| {
+                    try appendUniqueName(allocator, exports, name);
+                    if (std.mem.startsWith(u8, trimmed, "let ")) try appendUniqueName(allocator, mutable_exports, name);
+                }
             }
         }
     }
@@ -1807,6 +1825,13 @@ fn appendScopedIdentifiers(allocator: std.mem.Allocator, output: *std.ArrayList(
     var quote: u8 = 0;
     var line_comment = false;
     var block_comment = false;
+    // In `{#each list as item (item.id)}` everything from `as` onward is the
+    // loop's own binding, not component scope: never prefix it with the
+    // component instance.
+    var binding_at: usize = expression.len;
+    if (std.mem.startsWith(u8, expression, "#each ")) {
+        if (std.mem.lastIndexOf(u8, expression, " as ")) |sep| binding_at = sep + " as ".len;
+    }
     var i: usize = 0;
     while (i < expression.len) {
         const c = expression[i];
@@ -1862,7 +1887,7 @@ fn appendScopedIdentifiers(allocator: std.mem.Allocator, output: *std.ArrayList(
             while (i < expression.len and (std.ascii.isAlphanumeric(expression[i]) or expression[i] == '_' or expression[i] == '$')) : (i += 1) {}
             const name = expression[start..i];
             const property_access = start > 0 and expression[start - 1] == '.';
-            if (!property_access and hasName(exports, name)) {
+            if (start < binding_at and !property_access and hasName(exports, name)) {
                 try output.appendSlice(allocator, instance_name);
                 try output.append(allocator, '.');
             }
@@ -2042,6 +2067,13 @@ fn hasName(names: []const []const u8, name: []const u8) bool {
 fn hasProp(props: []const ComponentProp, name: []const u8) bool {
     for (props) |prop| if (std.mem.eql(u8, prop.name, name)) return true;
     return false;
+}
+
+/// Leading whitespace width of one source line.
+fn lineIndent(line: []const u8) usize {
+    var n: usize = 0;
+    while (n < line.len and (line[n] == ' ' or line[n] == '\t')) n += 1;
+    return n;
 }
 
 fn declaredName(line: []const u8) ?[]const u8 {
@@ -2622,6 +2654,47 @@ test "component type declarations provide default and usage props to bindings" {
     defer allocator.free(template_literal.javascript);
     defer allocator.free(template_literal.forwarded_attrs);
     try std.testing.expect(std.mem.indexOf(u8, template_literal.javascript, "let variant = variants[open ? 'secondary' : 'primary'] ?? variants['primary'];") != null);
+}
+
+test "a nested function local is not a component export" {
+    const allocator = std.testing.allocator;
+    // `preset` is local to the onMount callback. Treating it as an export
+    // would prefix a child component's loop binding with the instance name,
+    // which is not a valid loop variable.
+    const prepared = try prepareComponentAlloc(
+        std.testing.io,
+        allocator,
+        "<div>{#each presets as preset}<button data-color={preset}></button>{/each}</div>",
+        "let items = ['a'];\nonMount(() => {\n    const preset = 1;\n});",
+        "",
+        1,
+        false,
+    );
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
+
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "as __n_component_1.preset") == null);
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "{#each presets as preset}") != null);
+}
+
+test "loop bindings are never prefixed with the component instance" {
+    const allocator = std.testing.allocator;
+    const prepared = try prepareComponentAlloc(
+        std.testing.io,
+        allocator,
+        "{#each groups as item (item.id)}<span>x</span>{/each}",
+        "let groups = [];\nfunction item() {}",
+        "",
+        1,
+        false,
+    );
+    defer allocator.free(prepared.markup);
+    defer allocator.free(prepared.javascript);
+    defer allocator.free(prepared.forwarded_attrs);
+
+    // The iterable is component scope; the binding and its key are not.
+    try std.testing.expect(std.mem.indexOf(u8, prepared.markup, "{#each __n_component_1.groups as item (item.id)}") != null);
 }
 
 test "mutable component state exports a live getter" {
