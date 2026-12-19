@@ -6,6 +6,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 ## [Unreleased]
 
+- `bind:` two-way attributes (`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open`, `bind:this`): the attribute name is highlighted as a Norsa keyword, completed inside tags with a `{state}` placeholder, available as a `bind` snippet, and documented on hover (including the exact desugaring each one emits)
 - `ws(path, onMessage, onStatus?)` WebSocket rooms: highlighted as a runtime global, completed as a snippet, and documented on hover (room path, JSON framing, reconnect, relay-only semantics)
 - `onDestroy(fn)` lifecycle teardown: highlighted as a runtime global, snippet + hover documenting page-scope (fires before client-side navigation) vs layout-scope (fires on unload) semantics
 - `flush()` re-render helper: highlighted, completed, and hovered

@@ -611,6 +611,95 @@ function getEventAttributeAt(text, offset) {
   return { name: word.word, start: word.start, end: word.end };
 }
 
+const BIND_ATTRIBUTES = ["bind:value", "bind:checked", "bind:group", "bind:files", "bind:open", "bind:this"];
+
+function bindAttributeDoc(name) {
+  const docs = {
+    "bind:value": [
+      "**`bind:value={state}`** — two-way value for `<input>`, `<textarea>` and `<select>`",
+      "",
+      "- Desugars to `value={state}` plus an `input` listener that writes the field back into `state`.",
+      "- `type=\"number\"` and `type=\"range\"` bind numbers; a `multiple` select binds an array of values.",
+    ],
+    "bind:checked": [
+      "**`bind:checked={state}`** — two-way boolean for `<input type=\"checkbox\">`",
+      "",
+      "- Desugars to `checked={state}` plus a `change` listener that writes `event.target.checked` back.",
+    ],
+    "bind:group": [
+      "**`bind:group={state}`** — one value for radios, an array for checkboxes",
+      "",
+      "- Radios sharing a group set `state` to the checked input's `value`.",
+      "- Checkboxes add their `value` to the array when checked and remove it when unchecked.",
+    ],
+    "bind:files": [
+      "**`bind:files={state}`** — the `FileList` of `<input type=\"file\">`",
+      "",
+      "- Read-only by nature: the DOM forbids assigning `input.files`, so only the `change` direction exists.",
+    ],
+    "bind:open": [
+      "**`bind:open={state}`** — the open state of `<details>` or `<dialog>`",
+      "",
+      "- Reads and writes the element's `open` property; updates on `toggle` (details) or `close` (dialog).",
+    ],
+    "bind:this": [
+      "**`bind:this={element}`** — the DOM element itself",
+      "",
+      "- Assigns the node once it exists, e.g. `<canvas bind:this={canvas}>` for drawing code.",
+    ],
+  }[name];
+  return (docs || []).join("\n");
+}
+
+/// What is being typed for a bind attribute inside an open tag: 'bind', 'bind:v',
+/// ... Returns the full typed prefix and where it starts.
+function getBindCompletionContext(text, offset) {
+  let lt = offset;
+  while (lt > 0) {
+    const char = text[lt - 1];
+    if (char === "<") break;
+    if (char === ">") return null;
+    lt--;
+  }
+  if (lt === 0 || text[lt - 1] !== "<") return null;
+  const lineStart = text.lastIndexOf("\n", offset - 1) + 1;
+  const before = text.slice(lineStart, offset);
+  const match = /(?:^|\s)(bind:?)([a-z]*)$/.exec(before);
+  if (!match) return null;
+  const typed = match[1] + match[2];
+  const start = lineStart + match.index + match[0].indexOf("bind");
+  return { typed, start };
+}
+
+/// `bind:value` (or any supported target) inside an open tag.
+function getBindAttributeAt(text, offset) {
+  const word = getWordAt(text, offset);
+  if (!word) return null;
+  let start = word.start;
+  let end = word.end;
+  if (start >= 5 && text.slice(start - 5, start) === "bind:") {
+    start -= 5;
+  } else if (word.word === "bind" && text[end] === ":") {
+    let k = end + 1;
+    while (k < text.length && WORD_CHAR.test(text[k])) k++;
+    end = k;
+  }
+  const name = text.slice(start, end);
+  if (!BIND_ATTRIBUTES.includes(name)) return null;
+  let lt = start;
+  while (lt > 0) {
+    const char = text[lt - 1];
+    if (char === "<") break;
+    if (char === ">") return null;
+    lt--;
+  }
+  if (lt === 0 || text[lt - 1] !== "<") return null;
+  const before = text.slice(lt, start);
+  if ((before.split('"').length - 1) % 2 !== 0) return null;
+  if ((before.split("'").length - 1) % 2 !== 0) return null;
+  return { name, start, end };
+}
+
 function eventAttributeDoc(name) {
   const event = name.slice(2);
   return [
@@ -709,6 +798,14 @@ function getKeywordHover(text, offset) {
       end: directive.end,
     };
   }
+  const bind = getBindAttributeAt(text, offset);
+  if (bind) {
+    return {
+      documentation: bindAttributeDoc(bind.name),
+      start: bind.start,
+      end: bind.end,
+    };
+  }
   const attr = getEventAttributeAt(text, offset);
   if (attr) {
     return {
@@ -757,6 +854,10 @@ module.exports = {
   DIRECTIVE_SNIPPETS,
   BINDING_SNIPPETS,
   getKeywordHover,
+  BIND_ATTRIBUTES,
+  bindAttributeDoc,
+  getBindAttributeAt,
+  getBindCompletionContext,
   getTemplateContext,
   isInsideScript,
   keywordContextOk,

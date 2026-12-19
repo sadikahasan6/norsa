@@ -33,7 +33,7 @@
   ],
   "repository": {
     "form-tag": {
-      "comment": "Form tags own their attributes: method and action are not ordinary HTML here. method=\"POST\" submits the fields, and action=\"?/name\" runs Actions.name on the page — so both get a distinct scope instead of the generic attribute colour.",
+      "comment": "Form tags own their attributes: method and action are not ordinary HTML here. method=\"POST\" submits the fields, and action=\"?/name\" runs Actions.name on the page \u2014 so both get a distinct scope instead of the generic attribute colour.",
       "name": "meta.tag.form.norsa",
       "begin": "(<)(form)(?=[\\s/>])",
       "beginCaptures": {
@@ -302,6 +302,43 @@
         {
           "match": "/(?=>)",
           "name": "punctuation.definition.tag.end.html"
+        },
+        {
+          "comment": "Two-way binding attribute: bind:value={state} (also checked, group, files, open, this). The name is a Norsa keyword; the value is a JS expression.",
+          "name": "meta.attribute.bind.norsa",
+          "begin": "\\b(bind:(?:value|checked|group|files|open|this))(=)(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.norsa"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.html"
+            },
+            "3": {
+              "name": "punctuation.definition.embedded.begin.html"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.embedded.end.html"
+            }
+          },
+          "contentName": "source.js",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "end": "\\}",
+              "patterns": [
+                {
+                  "include": "source.js"
+                }
+              ]
+            },
+            {
+              "include": "source.js"
+            }
+          ]
         },
         {
           "include": "#expression-attribute"

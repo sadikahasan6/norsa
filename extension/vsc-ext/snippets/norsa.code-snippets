@@ -1,10 +1,4 @@
 {
-  // The template directives ({#if}, {#each}, {:else}, {/if}, {/each}) are not
-  // listed here: '#' and ':' are not word characters for this language (see
-  // language-configuration.json `wordPattern`), so a '#if' snippet prefix never
-  // lines up with the typed word and the snippet never fires. They are served
-  // by the completion provider in extension.js instead, which owns the replace
-  // range and the filterText — type '{#', '#', ':' or '/' to get them.
   "Norsa onclick Attribute": {
     "prefix": "onclick",
     "body": "onclick={${1:handler}}$0",
@@ -50,7 +44,6 @@
     ],
     "description": "Capitalized Norsa component element with a slot"
   },
-
   "Norsa Script Block": {
     "prefix": "norsa:script",
     "body": [
@@ -102,5 +95,12 @@
       "if (!check.ok) { ${3:errors} = check.errors; flush(); return; }$0"
     ],
     "description": "Validate form values before using them"
+  },
+  "Norsa Bind": {
+    "prefix": "bind",
+    "body": [
+      "bind:${1|value,checked,group,files,open,this|}={$2}"
+    ],
+    "description": "Two-way binding: bind:value={state}"
   }
 }

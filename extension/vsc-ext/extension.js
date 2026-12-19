@@ -13,6 +13,9 @@ const {
 } = require("./tag-hovers");
 const {
  KEYWORDS,
+ BIND_ATTRIBUTES,
+ bindAttributeDoc,
+ getBindCompletionContext,
  getKeywordHover,
  getTemplateContext,
  DIRECTIVE_SNIPPETS,
@@ -194,6 +197,24 @@ function activate(context) {
  item.documentation = new vscode.MarkdownString(entry.doc);
  return item;
  });
+ }
+
+ // bind:… attributes on any element: two-way state for the native inputs.
+ const bindContext = getBindCompletionContext(text, offset);
+ if (bindContext) {
+ const items = [];
+ for (const name of BIND_ATTRIBUTES) {
+ if (!name.startsWith(bindContext.typed)) continue;
+ const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Keyword);
+ item.detail = "Norsa binding";
+ item.filterText = name;
+ item.insertText = new vscode.SnippetString(name + "={$1}");
+ item.range = completionRange(document, bindContext.start, position.character);
+ item.sortText = "0" + name;
+ item.documentation = new vscode.MarkdownString(bindAttributeDoc(name));
+ items.push(item);
+ }
+ if (items.length) return items;
  }
 
  const attributeContext = getComponentAttributeContext(text, offset);
