@@ -537,6 +537,60 @@ fn envSetting(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, 
     return null;
 }
 
+/// A value folded into a file name: letters, digits, `_` and `.` survive,
+/// runs of anything else become one `-`, and the result never ends in `-`
+/// or `.`. Empty input answers `norsa-server`.
+fn fileSafeNameAlloc(allocator: std.mem.Allocator, raw: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    var dashed = false;
+    for (std.mem.trim(u8, raw, " \t\r\n\"'")) |c| {
+        if (std.ascii.isAlphanumeric(c) or c == '_' or c == '.') {
+            try out.append(allocator, c);
+            dashed = false;
+        } else if (!dashed and out.items.len > 0) {
+            try out.append(allocator, '-');
+            dashed = true;
+        }
+    }
+    while (out.items.len > 0 and (out.items[out.items.len - 1] == '-' or out.items[out.items.len - 1] == '.')) _ = out.pop();
+    var lead: usize = 0;
+    while (lead < out.items.len and (out.items[lead] == '-' or out.items[lead] == '.')) lead += 1;
+    if (lead > 0) {
+        std.mem.copyForwards(u8, out.items[0 .. out.items.len - lead], out.items[lead..]);
+        out.shrinkRetainingCapacity(out.items.len - lead);
+    }
+    if (out.items.len == 0) return allocator.dupe(u8, "norsa-server");
+    return out.toOwnedSlice(allocator);
+}
+
+/// Changes the process working directory so the scaffold below writes into the
+/// new project folder with all its existing cwd-relative code.
+fn changeWorkingDir(allocator: std.mem.Allocator, path: []const u8) !void {
+    if (build_target.os.tag == .windows) {
+        const windows = std.os.windows;
+        const wide = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);
+        defer allocator.free(wide);
+        const set_current_directory = struct {
+            extern "kernel32" fn SetCurrentDirectoryW(path: [*:0]const u16) callconv(.winapi) windows.BOOL;
+        }.SetCurrentDirectoryW;
+        if (set_current_directory(wide) == 0) return error.CannotChangeDirectory;
+        return;
+    }
+    const path_z = try allocator.allocSentinel(u8, path.len, 0);
+    defer allocator.free(path_z);
+    @memcpy(path_z, path);
+    if (std.c.chdir(path_z) != 0) return error.CannotChangeDirectory;
+}
+
+/// The name of the project: `APP_NAME` from the environment or `.env`, folded
+/// into a file name. `norsa-server` when the project sets none, so existing
+/// projects keep the name their scripts expect.
+fn standaloneNameAlloc(allocator: std.mem.Allocator, init: std.process.Init) ![]u8 {
+    const raw = (envSetting(init, init.io, allocator, "APP_NAME") catch null) orelse "norsa-server";
+    return fileSafeNameAlloc(allocator, raw);
+}
+
 /// The database settings, or null when neither the environment nor a `.env`
 /// file sets any `DB_*` value: that is what tells `dev` the project did not
 /// ask for a database, so it shows no notice and skips the connection probe.
@@ -906,7 +960,8 @@ fn printHelp() !void {
             "  jobs:list     Show the newest background jobs\n" ++
             "  jobs:schedule Manage recurring (cron) job entries\n" ++
             "  jobs:retry    Requeue a failed or finished job by id\n" ++
-            "  init          Create a project (ns init db, ns init auth, ns init data configure it)\n" ++
+            "  create        Create a project in a new folder (ns create my-app)\n" ++
+            "  init          Create a project in place (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
@@ -1695,14 +1750,16 @@ const init_help_subcommands =
     "                configured, reachable database first.\n" ++
     "  data          Add the sample todo page at /data. Needs a configured\n" ++
     "                database first.\n" ++
+    "  api           Add a JSON API example at /api/notes. Needs a\n" ++
+    "                configured database first.\n" ++
     "  admin         Generate CRUD admin pages from the project database.\n" ++
     "  mail          Write the MAIL_* settings into .env with local\n" ++
     "                development defaults.\n";
 
 fn printInitHelp() !void {
     std.debug.print(
-        "\x1b[32mCreate a Norsa project in the current directory.\x1b[0m\n" ++
-            "Usage: ns init [db|auth|data|admin|mail] [flags]\n" ++
+        "\x1b[32mCreate a Norsa project. A terminal is asked for the app name and the project is created in a folder of that name; a piped run scaffolds the current directory.\x1b[0m\n" ++
+            "Usage: ns init [db|auth|data|api|admin|mail] [flags]\n" ++
             "\x1b[34mSubcommands:\x1b[0m\n" ++
             init_help_subcommands ++
             "\x1b[34mFlags:\x1b[0m\n" ++
@@ -1740,6 +1797,20 @@ fn printInitAuthHelp() !void {
             "\x1b[34mNotes:\x1b[0m\n" ++
             "  The command refuses to run without a configured, reachable database:\n" ++
             "  the pages store accounts and sessions, so run `ns init db` first.\n",
+        .{},
+    );
+}
+
+fn printInitApiHelp() !void {
+    std.debug.print(
+        "\x1b[32mAdd a JSON API example at /api/notes.\x1b[0m\n" ++
+            "Usage: ns init api [flags]\n" ++
+            "\x1b[34mFlags:\x1b[0m\n" ++
+            "  --help, -h    Show help for the init api command.\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  The endpoints are declared with <norsa:api> in\n" ++
+            "  src/api/notes/page.nsn over the sample `todos` table, so run\n" ++
+            "  `ns init db` first; API routes need a running server.\n",
         .{},
     );
 }
@@ -1897,7 +1968,7 @@ pub fn run(init: std.process.Init) !void {
             return;
         }
         try buildBundle(init, minify_output, static_site, static_path);
-        if (standalone_binary) try writeStandaloneBinary(init.io);
+        if (standalone_binary) try writeStandaloneBinary(init);
         return;
     }
     if (std.mem.eql(u8, first_arg, "serve")) {
@@ -2019,8 +2090,28 @@ pub fn run(init: std.process.Init) !void {
         }
         return runDbRestore(init);
     }
+    if (std.mem.eql(u8, first_arg, "create")) {
+        var create_name_buf: [128]u8 = undefined;
+        const raw = blk: {
+            if (args_it.next()) |argument| break :blk argument;
+            // No name given: a terminal is asked, a script gets the usage.
+            if (!prompt.isInteractive(init.io)) {
+                std.debug.print("Missing the app name. Usage: ns create <name>\n", .{});
+                std.process.exit(2);
+            }
+            const answer = prompt.input(init.io, "App name", "my-app", &create_name_buf) catch null;
+            break :blk answer orelse "my-app";
+        };
+        if (std.mem.eql(u8, raw, "--help") or std.mem.eql(u8, raw, "-h")) return printCreateHelp();
+        while (args_it.next()) |argument| {
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printCreateHelp();
+            std.debug.print("Unknown option for `ns create`: {s}. Usage: ns create <name>\n", .{argument});
+            std.process.exit(2);
+        }
+        return createProject(init, raw);
+    }
     if (std.mem.eql(u8, first_arg, "init")) {
-        const next_arg = args_it.next() orelse return initializeProject(init);
+        const next_arg = args_it.next() orelse return initializeProject(init, null, null);
         if (std.mem.eql(u8, next_arg, "--help") or std.mem.eql(u8, next_arg, "-h")) return printInitHelp();
         if (std.mem.eql(u8, next_arg, "db")) {
             var init_db_args: std.ArrayList([]const u8) = .empty;
@@ -2070,7 +2161,15 @@ pub fn run(init: std.process.Init) !void {
             }
             return initializeData(init);
         }
-        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth|data|admin|mail] [--help]\n", .{next_arg});
+        if (std.mem.eql(u8, next_arg, "api")) {
+            while (args_it.next()) |argument| {
+                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitApiHelp();
+                std.debug.print("Unknown option for `ns init api`: {s}. Usage: ns init api [--help]\n", .{argument});
+                std.process.exit(2);
+            }
+            return initializeApi(init);
+        }
+        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth|data|api|admin|mail] [--help]\n", .{next_arg});
         std.process.exit(2);
     }
     return printHelp();
@@ -2290,7 +2389,47 @@ const default_error_page =
     \\
 ;
 
-fn initializeProject(init: std.process.Init) !void {
+fn printCreateHelp() !void {
+    std.debug.print(
+        "\x1b[32mCreate a Norsa project in a new folder.\x1b[0m\n" ++
+            "Usage: ns create <name>\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  The folder is named after <name> (characters a file name cannot\n" ++
+            "  hold become '-'), and the name is written as APP_NAME, which also\n" ++
+            "  names the standalone server `ns build --binary` writes.\n" ++
+            "  The folder must not exist yet, or be empty; existing files are\n" ++
+            "  never overwritten.\n",
+        .{},
+    );
+}
+
+/// `ns create <name>`: make a folder and scaffold a project inside it, with
+/// the app name set to the folder name.
+fn createProject(init: std.process.Init, raw_name: []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    const slug = try fileSafeNameAlloc(allocator, raw_name);
+    const cwd = std.Io.Dir.cwd();
+
+    if (cwd.openDir(io, slug, .{ .iterate = true })) |dir| {
+        defer dir.close(io);
+        var walker = try dir.walk(allocator);
+        defer walker.deinit();
+        if (try walker.next(io)) |_| {
+            std.debug.print("\x1b[31m{s}/ already exists and is not empty.\x1b[0m Pick another name.\n", .{slug});
+            std.process.exit(1);
+        }
+    } else |err| switch (err) {
+        error.FileNotFound => {},
+        else => return err,
+    }
+
+    try cwd.createDirPath(io, slug);
+    try changeWorkingDir(allocator, slug);
+    try initializeProject(init, slug, slug);
+}
+
+fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, folder: ?[]const u8) !void {
     const cwd = std.Io.Dir.cwd();
     try cwd.createDirPath(init.io, "src/pages");
     try cwd.createDirPath(init.io, "public");
@@ -2369,9 +2508,40 @@ fn initializeProject(init: std.process.Init) !void {
         \\# STORAGE_MAX_BYTES=8388608
         \\
     ;
+    // The app name labels the project and names the standalone server that
+    // `ns build --binary` writes. `ns create` passes it in; `ns init` asks on
+    // a terminal and otherwise labels the project after its folder.
+    const has_env = if (cwd.access(init.io, ".env", .{})) |_| true else |_| false;
+    const has_pages = if (cwd.access(init.io, "src/pages", .{})) |_| true else |_| false;
+    var app_name_buf: [128]u8 = undefined;
+    var app_name: []const u8 = "my-app";
+    if (std.process.currentPathAlloc(init.io, std.heap.page_allocator)) |cwd_path| {
+        defer std.heap.page_allocator.free(cwd_path);
+        const base = std.fs.path.basename(cwd_path);
+        if (base.len > 0 and base.len <= app_name_buf.len) {
+            @memcpy(app_name_buf[0..base.len], base);
+            app_name = app_name_buf[0..base.len];
+        }
+    } else |_| {}
+    if (app_name_override) |forced| {
+        app_name = forced;
+    } else if (!has_env and !has_pages and prompt.isInteractive(init.io)) {
+        if (prompt.input(init.io, "App name", app_name, &app_name_buf) catch null) |answer| {
+            const trimmed = std.mem.trim(u8, answer, " \t\r\n");
+            if (trimmed.len > 0) app_name = trimmed;
+        }
+    }
+    const app_slug = try fileSafeNameAlloc(std.heap.page_allocator, app_name);
+
+    const env_contents = try std.fmt.allocPrint(std.heap.page_allocator, "APP_NAME={s}\n{s}", .{ app_slug, env_template });
+    defer std.heap.page_allocator.free(env_contents);
     const library_created = extractStarterLibrary(init) catch |err| return err;
-    const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
-    const gitignore_created = createTemplateFile(init.io, ".gitignore", init_gitignore) catch |err| return err;
+    const env_created = createTemplateFile(init.io, ".env", env_contents) catch |err| return err;
+    const gitignore_contents = if (std.mem.eql(u8, app_slug, "norsa-server"))
+        init_gitignore
+    else
+        try std.fmt.allocPrint(std.heap.page_allocator, "{s}{s}\n", .{ init_gitignore, app_slug });
+    const gitignore_created = createTemplateFile(init.io, ".gitignore", gitignore_contents) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", default_layout_css) catch |err| return err;
@@ -2491,13 +2661,15 @@ fn initializeProject(init: std.process.Init) !void {
             std.debug.print("No database written. `ns init db` asks the same questions whenever you're ready.\n", .{});
         }
     }
-    printNextSteps();
+    printNextSteps(folder);
 }
 
 /// The commands worth knowing about once a project exists. `ns init` prints
 /// this last, so it stays on screen after the file list scrolls away.
-fn printNextSteps() void {
-    std.debug.print(
+fn printNextSteps(folder: ?[]const u8) void {
+    if (folder) |name| {
+        std.debug.print("\n\x1b[34mNext steps:\x1b[0m\n  \x1b[36mcd {s}\x1b[0m\n", .{name});
+    } else std.debug.print(
         "\n\x1b[34mNext steps:\x1b[0m\n" ++
             "  \x1b[36mns init db\x1b[0m     configure SQLite or PostgreSQL in .env\n" ++
             "  \x1b[36mns init auth\x1b[0m   add the /auth and /protected demo pages (needs a database)\n" ++
@@ -3205,6 +3377,27 @@ fn initializeData(init: std.process.Init) !void {
     try scaffoldDataPage(init);
 }
 
+fn initializeApi(init: std.process.Init) !void {
+    try requireProject(init.io, "ns init api");
+    try scaffoldApiPage(init);
+}
+
+/// Writes the sample API route into an initialized project; an existing file
+/// is kept. It answers /api/notes over the same `todos` table as /data.
+fn scaffoldApiPage(init: std.process.Init) !void {
+    const io = init.io;
+    const cwd = std.Io.Dir.cwd();
+    cwd.createDirPath(io, "src/api/notes") catch {};
+    const created = createTemplateFile(io, "src/api/notes/page.nsn", build_options.api_nsn) catch |err| {
+        std.debug.print("\x1b[33mCould not scaffold the API example: {}\x1b[0m\n", .{err});
+        return err;
+    };
+    std.debug.print("API example: \x1b[32m{s}src/api/notes/page.nsn\x1b[0m\n", .{
+        if (created) "created " else "kept existing ",
+    });
+    ensureDataTable(init);
+}
+
 /// Creates the sample page's `todos` table when the configured database
 /// answers. The page reads through a server-seeded `<norsa:data>` block,
 /// which runs before any browser script could create the table, so init
@@ -3329,9 +3522,14 @@ fn buildBundle(init: std.process.Init, minify_output: bool, static_site: bool, s
 /// `ns build --binary`: write the precompiled production server beside the
 /// project. The bytes come from the framework binary itself, so a project does
 /// not need `zig` (or any build step) to get a runnable, standalone server.
-fn writeStandaloneBinary(io: std.Io) !void {
+fn writeStandaloneBinary(init: std.process.Init) !void {
+    const io = init.io;
     const builtin = @import("builtin");
-    const name: []const u8 = if (builtin.os.tag == .windows) "norsa-server.exe" else "norsa-server";
+    const base = try standaloneNameAlloc(std.heap.page_allocator, init);
+    const name = if (builtin.os.tag == .windows)
+        try std.fmt.allocPrint(std.heap.page_allocator, "{s}.exe", .{base})
+    else
+        base;
     // The generated module embeds the compiled server inside its own package,
     // so `ns` can write it out without a Zig installation in the project.
     const bytes = @import("standalone_bytes").bytes;
@@ -3575,12 +3773,21 @@ fn buildVercel(init: std.process.Init, minify_output: bool) !void {
     };
 
     const binary = @import("vercel_bytes").bytes;
-    const binary_path = "dist-vercel/norsa-server";
+    const binary_name = try standaloneNameAlloc(allocator, init);
+    defer allocator.free(binary_name);
+    const binary_path = try std.fmt.allocPrint(allocator, "dist-vercel/{s}", .{binary_name});
+    defer allocator.free(binary_path);
     try cwd.writeFile(io, .{ .sub_path = binary_path, .data = binary });
     cwd.setFilePermissions(io, binary_path, std.Io.File.Permissions.executable_file, .{}) catch {};
 
-    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/server.ts", .data = build_options.vercel_server_ts });
-    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/vercel.json", .data = build_options.vercel_json });
+    // The adapter templates name the server binary; keep them in step with
+    // APP_NAME so `vercel.json` includes the file that was actually written.
+    const server_ts = try std.mem.replaceOwned(u8, allocator, build_options.vercel_server_ts, "norsa-server", binary_name);
+    defer allocator.free(server_ts);
+    const vercel_json = try std.mem.replaceOwned(u8, allocator, build_options.vercel_json, "norsa-server", binary_name);
+    defer allocator.free(vercel_json);
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/server.ts", .data = server_ts });
+    try cwd.writeFile(io, .{ .sub_path = "dist-vercel/vercel.json", .data = vercel_json });
     try cwd.writeFile(io, .{ .sub_path = "dist-vercel/.gitignore", .data = build_options.vercel_gitignore });
 
     // Carry only the src/ files the runtime actually needs (pages plus the
@@ -3633,7 +3840,7 @@ fn buildVercel(init: std.process.Init, minify_output: bool) !void {
         "Vercel bundle: \x1b[34mdist-vercel/\x1b[0m — {d} route(s), {d} asset(s), {d} B server\n",
         .{ report.routes, report.assets, binary.len },
     );
-    std.debug.print("  \x1b[36mdist-vercel/\x1b[0m holds norsa-server (linux-musl x86_64), dist/, .env and the Vercel files\n", .{});
+    std.debug.print("  \x1b[36mdist-vercel/\x1b[0m holds {s} (linux-musl x86_64), dist/, .env and the Vercel files\n", .{binary_name});
     std.debug.print("  Deploy it with \x1b[36mvercel\x1b[0m from inside the folder, or run the binary there to test\n", .{});
 }
 
@@ -6505,6 +6712,21 @@ test "init command and help are recognized" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "serve", "--help" }) == .serve_help);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init" }) == .init);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init", "--help" }) == .init_help);
+}
+
+test "app names fold into file names" {
+    const cases = [_]struct { raw: []const u8, want: []const u8 }{
+        .{ .raw = "my app", .want = "my-app" },
+        .{ .raw = "Wildcat News!", .want = "Wildcat-News" },
+        .{ .raw = "app_v2", .want = "app_v2" },
+        .{ .raw = "../evil", .want = "evil" },
+        .{ .raw = "  ", .want = "norsa-server" },
+    };
+    for (cases) |case| {
+        const got = try fileSafeNameAlloc(std.testing.allocator, case.raw);
+        defer std.testing.allocator.free(got);
+        try std.testing.expectEqualStrings(case.want, got);
+    }
 }
 
 test "init gitignore hides secrets, local data and the standalone server" {

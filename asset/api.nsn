@@ -1,0 +1,25 @@
+<!--
+  API demo: JSON endpoints at /api/notes, declared with a norsa:api block.
+
+  Each line is `METHOD name: SQL`. Values are always bound as parameters,
+  never pasted into the statement:
+    $query.id      the query string (?id=1)
+    $body.title    a field of the JSON body
+  Rules in parentheses after the name validate the bound fields first
+  (`title: required`, `id: int`), so bad input is a 400 instead of a
+  database error.
+
+  Reads answer {"rows": [...]}. Writes need a same-origin request with the
+  norsa_csrf cookie sent back as the X-CSRF-Token header; a POST answers 201.
+  Try it while the server runs (TOKEN is the norsa_csrf cookie value):
+    curl -s http://127.0.0.1:8080/api/notes
+    curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
+         -H 'Content-Type: application/json' \
+         -d '{"title": "from curl"}' http://127.0.0.1:8080/api/notes
+-->
+<norsa:api>
+  GET list: SELECT id, title, completed FROM todos ORDER BY id DESC
+  POST create(title: required): INSERT INTO todos (title) VALUES ($body.title) RETURNING id
+  PATCH toggle(id: int): UPDATE todos SET completed = 1 - completed WHERE id = $body.id RETURNING completed
+  DELETE remove: DELETE FROM todos WHERE id = $query.id
+</norsa:api>

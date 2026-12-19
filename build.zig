@@ -30,6 +30,7 @@ pub fn build(b: *std.Build) void {
     build_options.addOption([]const u8, "auth_nsn", @embedFile("asset/auth.nsn"));
     build_options.addOption([]const u8, "protected_nsn", @embedFile("asset/protected.nsn"));
     build_options.addOption([]const u8, "data_nsn", @embedFile("asset/data.nsn"));
+    build_options.addOption([]const u8, "api_nsn", @embedFile("asset/api.nsn"));
     // The studio header uses the extension's logo. It lives outside the `src`
     // package, where `@embedFile` cannot reach, so it is embedded as an option
     // instead of keeping a second copy of the PNG under `src`.
