@@ -15,6 +15,15 @@ Put an expression in braces to bind text, attributes, events, title, or conditio
 <a urlMatch('/docs'):class={navActive} href="/docs">Docs</a>
 ```
 
+`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open` and `bind:this` are two-way shortcuts: `bind:value={draft}` is exactly `value={draft}` plus an `input` listener that writes the field back. The target must be a plain variable; a handler written on the same element still runs after the binding's listener. Number inputs bind numbers, checkbox groups an array, and `bind:this` the DOM element itself.
+
+```
+<input bind:value={draft} />
+<input type="number" bind:value={qty} />
+<input type="checkbox" bind:checked={done} />
+<details bind:open={expanded}>...</details>
+```
+
 ## Control flow
 
 ```
@@ -35,7 +44,7 @@ Static conditions are folded while the page builds. Dynamic ones ship as lightwe
 
 ## Using norsa-components
 
-`ns init` unpacks 56 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
+`ns init` unpacks 57 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
 
 ```
 <Card title="Deploy faster" description="One binary, zero runtime.">

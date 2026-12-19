@@ -164,7 +164,7 @@ Rooms are a relay: the server forwards frames live and keeps nothing — no hist
 
 ## API routes
 
-`src/api/**` declares JSON endpoints with the same file routing as pages, but no page is involved: a file like `src/api/v1/invoices/page.nsn` answers `/api/v1/invoices` directly. Planned for 0.2.0:
+`src/api/**` declares JSON endpoints with the same file routing as pages, but no page is involved: a file like `src/api/v1/invoices/page.nsn` answers `/api/v1/invoices` directly. The [API routes](/docs/api) page covers parameters, validation, responses and CSRF; the short version:
 
 ```
 <norsa:api>

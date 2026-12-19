@@ -1,7 +1,7 @@
 (function () {
 const __n = (() => {
 const cache = new Map();
-let texts = [], attrs = [], chains = [], titles = [], loops = [];
+let texts = [], attrs = [], props = [], chains = [], titles = [], loops = [];
 let scope = null;
 const lookup = (attr, id) => {
 const key = attr + '=' + id;
@@ -71,6 +71,16 @@ return;
 }
 el.setAttribute(item.name, join(item.parts, el));
 };
+// Property bindings (bind:value/checked/…) write the live DOM property,
+// not the attribute: after the user edits a field the attribute no longer
+// reflects what is shown.
+const applyProp = (item) => {
+const el = lookup('data-n-a', item.id);
+if (!el) return;
+const value = item.fn(el);
+if (el[item.name] === value) return;
+el[item.name] = value;
+};
 const owns = (item, id) => item.scope !== null && item.scope.indexOf(id) >= 0;
 const dropScope = (id) => {
 // Loop-scope teardown: destroying a loop scope (its clones are about
@@ -87,10 +97,12 @@ for (const list of [destroyQueues.page, destroyQueues.layout]) {
 }
 for (const item of texts) if (owns(item, id)) cache.delete('data-n-t=' + item.id);
 for (const item of attrs) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
+for (const item of props) if (owns(item, id)) cache.delete('data-n-a=' + item.id);
 for (const item of titles) if (owns(item, id)) cache.delete('data-n-tt=' + item.id);
 for (const item of chains) if (owns(item, id)) for (let i = 0; i < item.conds.length; i++) cache.delete('data-n-i=' + item.id + '.' + i);
 texts = texts.filter((item) => !owns(item, id));
 attrs = attrs.filter((item) => !owns(item, id));
+props = props.filter((item) => !owns(item, id));
 titles = titles.filter((item) => !owns(item, id));
 chains = chains.filter((item) => !owns(item, id));
 for (const loop of loops) if (owns(loop, id)) loop.alive = false;
@@ -125,6 +137,7 @@ if (el) el.style.display = i === active ? 'contents' : 'none';
 }
 }
 for (const item of attrs) { try { applyAttr(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
+for (const item of props) { try { applyProp(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
 for (const item of titles) { try { applyTitle(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
 for (const item of texts) { try { applyText(item); } catch (err) { if (typeof window !== 'undefined' && typeof window.__norsaShowError === 'function') window.__norsaShowError(err); else if (typeof console !== 'undefined') console.error(err); } }
 };
@@ -203,6 +216,11 @@ return {
 text: (id, fn) => texts.push({ id: id, fn: fn, scope: scope }),
 title: (id, parts) => titles.push({ id: id, parts: parts, scope: scope }),
 attr: (id, name, parts) => attrs.push({ id: id, name: name, parts: parts, scope: scope }),
+prop: (id, name, fn) => props.push({ id: id, name: name, fn: fn, scope: scope }),
+ref: (id, fn) => {
+const el = lookup('data-n-a', id);
+if (el) fn(el);
+},
 join: join,
 urlMatch: urlMatch,
 ev: (id, name, get) => {
@@ -275,7 +293,7 @@ flush: flush,
 // script state) would keep flushing alongside the new ones — stale
 // values winning for layouts that persist across navigations.
 reset: () => {
-texts = []; attrs = []; chains = []; titles = []; loops = [];
+texts = []; attrs = []; props = []; chains = []; titles = []; loops = [];
 cache.clear();
 mountQueue.length = 0;
 mountsRun = false;
