@@ -1750,8 +1750,6 @@ const init_help_subcommands =
     "                configured, reachable database first.\n" ++
     "  data          Add the sample todo page at /data. Needs a configured\n" ++
     "                database first.\n" ++
-    "  api           Add a JSON API example at /api/notes. Needs a\n" ++
-    "                configured database first.\n" ++
     "  admin         Generate CRUD admin pages from the project database.\n" ++
     "  mail          Write the MAIL_* settings into .env with local\n" ++
     "                development defaults.\n";
@@ -1759,7 +1757,7 @@ const init_help_subcommands =
 fn printInitHelp() !void {
     std.debug.print(
         "\x1b[32mCreate a Norsa project. A terminal is asked for the app name and the project is created in a folder of that name; a piped run scaffolds the current directory.\x1b[0m\n" ++
-            "Usage: ns init [db|auth|data|api|admin|mail] [flags]\n" ++
+            "Usage: ns init [db|auth|data|admin|mail] [flags]\n" ++
             "\x1b[34mSubcommands:\x1b[0m\n" ++
             init_help_subcommands ++
             "\x1b[34mFlags:\x1b[0m\n" ++
@@ -1797,20 +1795,6 @@ fn printInitAuthHelp() !void {
             "\x1b[34mNotes:\x1b[0m\n" ++
             "  The command refuses to run without a configured, reachable database:\n" ++
             "  the pages store accounts and sessions, so run `ns init db` first.\n",
-        .{},
-    );
-}
-
-fn printInitApiHelp() !void {
-    std.debug.print(
-        "\x1b[32mAdd a JSON API example at /api/notes.\x1b[0m\n" ++
-            "Usage: ns init api [flags]\n" ++
-            "\x1b[34mFlags:\x1b[0m\n" ++
-            "  --help, -h    Show help for the init api command.\n" ++
-            "\x1b[34mNotes:\x1b[0m\n" ++
-            "  The endpoints are declared with <norsa:api> in\n" ++
-            "  src/api/notes/page.nsn over the sample `todos` table, so run\n" ++
-            "  `ns init db` first; API routes need a running server.\n",
         .{},
     );
 }
@@ -2161,15 +2145,7 @@ pub fn run(init: std.process.Init) !void {
             }
             return initializeData(init);
         }
-        if (std.mem.eql(u8, next_arg, "api")) {
-            while (args_it.next()) |argument| {
-                if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printInitApiHelp();
-                std.debug.print("Unknown option for `ns init api`: {s}. Usage: ns init api [--help]\n", .{argument});
-                std.process.exit(2);
-            }
-            return initializeApi(init);
-        }
-        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth|data|api|admin|mail] [--help]\n", .{next_arg});
+        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth|data|admin|mail] [--help]\n", .{next_arg});
         std.process.exit(2);
     }
     return printHelp();
@@ -2661,6 +2637,9 @@ fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, fol
             std.debug.print("No database written. `ns init db` asks the same questions whenever you're ready.\n", .{});
         }
     }
+    // The API example ships with every new project, so the welcome page's
+    // live demo and src/api/notes/page.nsn agree from the first run.
+    try scaffoldApiPage(init);
     printNextSteps(folder);
 }
 
@@ -3375,11 +3354,6 @@ fn initializeAuthProject(init: std.process.Init) !void {
 fn initializeData(init: std.process.Init) !void {
     try requireProject(init.io, "ns init data");
     try scaffoldDataPage(init);
-}
-
-fn initializeApi(init: std.process.Init) !void {
-    try requireProject(init.io, "ns init api");
-    try scaffoldApiPage(init);
 }
 
 /// Writes the sample API route into an initialized project; an existing file

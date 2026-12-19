@@ -4,11 +4,32 @@
     <title>Norsa</title>
 </norsa:head>
 
+<norsa:script>
+	let apiRows = [];
+	let apiState = "loading";
+
+	fn loadNotes() {
+		apiState = "loading";
+		fetch("/api/notes", { headers: { accept: "application/json" } })
+			.then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+			.then((data) => { apiRows = data.rows || []; apiState = "ok"; flush(); })
+			.catch(() => { apiState = "unavailable"; flush(); });
+	}
+
+	onMount(loadNotes);
+</norsa:script>
+
 <div class="min-h-screen bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100">
     <div class="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
         <header class="text-center">
             <img src="/favicon.svg" alt="Norsa" class="mx-auto h-12 w-12" />
             <h1 class="mt-6 text-4xl font-bold tracking-tight md:text-5xl">Welcome to Norsa</h1>
+            <p class="mt-3">
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                    <span class="size-1.5 rounded-full bg-emerald-500"></span>
+                    v{norsa.version}
+                </span>
+            </p>
             <p class="mx-auto mt-4 max-w-xl text-lg leading-8 text-slate-600 dark:text-slate-400">
                 A lightweight, file-based web framework for Zig. Your project is ready; edit
                 <code class="rounded bg-slate-100 px-1.5 py-0.5 text-sm text-slate-900 dark:bg-slate-800 dark:text-slate-100">src/pages/page.nsn</code>
@@ -36,7 +57,7 @@
                 <div>
                     <dt class="text-sm font-semibold">Components on demand</dt>
                     <dd class="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                        Use 64 shadcn-style components and 6,287 Tabler icons by tag name, with no imports:
+                        Use 57 shadcn-style components and 6,287 Tabler icons by tag name, with no imports:
                         <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">&lt;Button variant="outline"&gt;</code>,
                         <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">&lt;Card&gt;</code>,
                         <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">&lt;IconActivity /&gt;</code>.
@@ -95,6 +116,34 @@
                     </dd>
                 </div>
             </dl>
+        </section>
+
+        <section class="mt-10 w-full border-t border-slate-200 pt-8 dark:border-slate-800">
+            <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">JSON API</h2>
+            <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">src/api/notes/page.nsn</code>
+                declares <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">/api/notes</code>
+                with <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">&lt;norsa:api&gt;</code>.
+                This page reads it live:
+            </p>
+            <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-900">
+                {#if apiState === "loading"}
+                    <p class="text-sm text-slate-500 dark:text-slate-400">Loading /api/notes…</p>
+                {:else if apiState === "ok" && apiRows.length > 0}
+                    <ul class="space-y-1 text-sm text-slate-700 dark:text-slate-300">
+                        {#each apiRows as row}
+                            <li class="flex gap-2">
+                                <span class="font-mono text-xs text-slate-400">#{row.id}</span>
+                                <span>{row.title}</span>
+                            </li>
+                        {/each}
+                    </ul>
+                {:else if apiState === "ok"}
+                    <p class="text-sm text-slate-500 dark:text-slate-400">No rows yet — POST one to the API and reload.</p>
+                {:else}
+                    <p class="text-sm text-slate-500 dark:text-slate-400">The API answers on a running server (<code class="rounded bg-slate-200/70 px-1 text-xs dark:bg-slate-700/70">ns dev</code> or <code class="rounded bg-slate-200/70 px-1 text-xs dark:bg-slate-700/70">ns serve</code>), not on a static host.</p>
+                {/if}
+            </div>
         </section>
 
         <section class="mt-10 w-full border-t border-slate-200 pt-8 dark:border-slate-800">
