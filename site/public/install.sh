@@ -9,6 +9,16 @@ FOLDER_NAME="norsa"
 BASE_URL="https://sadikahasan6.github.io/norsa/dist"
 INSTALL_DIR="$HOME/.$FOLDER_NAME/bin"
 
+# Color only on a terminal; NO_COLOR (https://no-color.org) wins.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  BOLD=$(printf '\033[1m'); GREEN=$(printf '\033[32m'); CYAN=$(printf '\033[36m')
+  DIM=$(printf '\033[2m'); RED=$(printf '\033[31m'); RESET=$(printf '\033[0m')
+else
+  BOLD=""; GREEN=""; CYAN=""; DIM=""; RED=""; RESET=""
+fi
+ok() { printf "%b\n" "${GREEN}✓${RESET} $*"; }
+fail() { printf "%b\n" "${RED}error:${RESET} $*" >&2; exit 1; }
+
 # 1. Detect OS and Architecture
 OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
@@ -31,12 +41,16 @@ URL="${BASE_URL}/${TARGET}.tar.gz"
 
 download() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL "$URL" -o "$1"
+    # A progress bar on a terminal; quiet when the output is piped or logged.
+    if [ -t 2 ]; then
+      curl -fL --progress-bar "$URL" -o "$1"
+    else
+      curl -fsSL "$URL" -o "$1"
+    fi
   elif command -v fetch >/dev/null 2>&1; then
     fetch -o "$1" "$URL"
   else
-    echo "error: install curl (pkg install curl) to download $URL" >&2
-    exit 1
+    fail "install curl (pkg install curl) to download $URL"
   fi
 }
 
@@ -76,10 +90,10 @@ verify_checksum() {
     echo "error: checksum mismatch for $2 (expected $expected, got $actual); refusing to install" >&2
     exit 1
   fi
-  echo "Checksum verified."
+  ok "Checksum verified"
 }
 
-echo "Downloading Norsa ($OS-$ARCH)..."
+printf "%b\n" "${CYAN}➜${RESET} Downloading ${BOLD}$TARGET.tar.gz${RESET}"
 download "$TMP_DIR/$TARGET.tar.gz"
 verify_checksum "$TMP_DIR/$TARGET.tar.gz" "$TARGET.tar.gz"
 tar -xzf "$TMP_DIR/$TARGET.tar.gz" -C "$INSTALL_DIR"
@@ -105,5 +119,5 @@ if [ -n "$SHELL_PROFILE" ] && ! grep -q "$INSTALL_DIR" "$SHELL_PROFILE" 2>/dev/n
   echo "Added $INSTALL_DIR to $SHELL_PROFILE"
 fi
 
-echo "Norsa ($APP_NAME) installed to $INSTALL_DIR/$APP_NAME"
-echo "Restart your terminal or run: export PATH=\"$INSTALL_DIR:\$PATH\""
+ok "Installed Norsa to ${BOLD}$INSTALL_DIR/$APP_NAME${RESET}"
+printf "%b\n" "${DIM}Restart your terminal or run: export PATH=\"$INSTALL_DIR:\$PATH\"${RESET}"

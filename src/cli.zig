@@ -33,6 +33,7 @@ const middleware = @import("middleware.zig");
 const telemetry = @import("telemetry.zig");
 const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
+const cli_style = @import("cli_style.zig");
 
 const default_port: u16 = 8080;
 
@@ -574,7 +575,7 @@ fn changeWorkingDir(allocator: std.mem.Allocator, path: []const u8) !void {
         const set_current_directory = struct {
             extern "kernel32" fn SetCurrentDirectoryW(path: [*:0]const u16) callconv(.winapi) windows.BOOL;
         }.SetCurrentDirectoryW;
-        if (set_current_directory(wide) == 0) return error.CannotChangeDirectory;
+        if (!set_current_directory(wide).toBool()) return error.CannotChangeDirectory;
         return;
     }
     const path_z = try allocator.allocSentinel(u8, path.len, 0);
@@ -1092,11 +1093,11 @@ fn upgrade(init: std.process.Init) !void {
     }
 
     if (compareVersions(latest, current) <= 0) {
-        std.debug.print("Norsa v{s} is already the latest version.\n", .{current});
+        cli_style.ok("Norsa v{s} is already the latest version", .{current});
         return;
     }
 
-    std.debug.print("Update available: v{s} -> v{s}\n", .{ current, latest });
+    cli_style.info("Update available: {f} → {f}", .{ cli_style.dim(try std.fmt.allocPrint(allocator, "v{s}", .{current})), cli_style.green(try std.fmt.allocPrint(allocator, "v{s}", .{latest})) });
 
     const command = if (build_target.os.tag == .windows)
         try std.fmt.allocPrint(allocator, "irm {s}/install.ps1 | iex", .{update_base_url})
@@ -1135,7 +1136,7 @@ fn upgrade(init: std.process.Init) !void {
         },
     }
 
-    std.debug.print("Norsa v{s} is installed. Open a new terminal to use it.\n", .{latest});
+    cli_style.ok("Norsa v{s} is installed. Open a new terminal to use it", .{latest});
 }
 
 fn printDevHelp() !void {
@@ -1819,6 +1820,7 @@ pub fn run(init: std.process.Init) !void {
     // it for a child. Ask once here. A redirected stream, or a console too old
     // to support it, simply keeps its default output.
     std.Io.File.stderr().enableAnsiEscapeCodes(init.io) catch {};
+    cli_style.init(init.io, getEnv(init, "NO_COLOR") != null);
 
     // `initAllocator` works on every target; the plain `init` refuses to
     // compile for Windows, where the command line is WTF-16 encoded.
@@ -2589,26 +2591,29 @@ fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, fol
     // project can uncomment the Postgres block instead and switch engines.
     _ = sqlite_env;
 
-    std.debug.print("Norsa v{s} Project initialized: \n{s}.env\n{s}.gitignore\n{s}public/favicon.svg\n{s}src/index.html\n{s}src/layout.css\n{s}src/norsa-tw.css\n{s}src/pages/layout.nsn\n{s}src/pages/page.nsn\n{s}src/pages/error.nsn\n", .{
-        build_options.version,
-        if (env_created) "created " else "kept existing ",
-        if (gitignore_created) "created " else "kept existing ",
-        if (favicon_created) "created " else "kept existing ",
-        if (index_created) "created " else "kept existing ",
-        if (stylesheet_created) "created " else "kept existing ",
-        if (tw_editor_created) "created " else "kept existing ",
-        if (layout_created) "created " else "kept existing ",
-        if (page_created) "created " else "kept existing ",
-        if (error_created) "created " else "kept existing ",
-    });
+    std.debug.print("\n{f} v{s} project initialized\n\n", .{ cli_style.bold("Norsa"), build_options.version });
+    const entry = struct {
+        fn f(created: bool, path: []const u8) void {
+            if (created) cli_style.ok("{s}", .{path}) else std.debug.print("{f} {f}\n", .{ cli_style.dim("-"), cli_style.dim(path) });
+        }
+    }.f;
+    entry(env_created, ".env");
+    entry(gitignore_created, ".gitignore");
+    entry(favicon_created, "public/favicon.svg");
+    entry(index_created, "src/index.html");
+    entry(stylesheet_created, "src/layout.css");
+    entry(tw_editor_created, "src/norsa-tw.css");
+    entry(layout_created, "src/pages/layout.nsn");
+    entry(page_created, "src/pages/page.nsn");
+    entry(error_created, "src/pages/error.nsn");
 
     // Create the `db/` directory so a SQLite scaffold does not fail the first
     // time it writes its database file.
     createDbDir(init);
     if (library_created) {
-        std.debug.print("created src/lib/ (norsa-components components and tabler-icons)\n", .{});
+        cli_style.ok("src/lib/ (norsa-components and tabler icons)", .{});
     } else {
-        std.debug.print("kept existing src/lib/\n", .{});
+        std.debug.print("{f} {f}\n", .{ cli_style.dim("-"), cli_style.dim("src/lib/") });
     }
 
     // Scaffolding done: the one question a new project has to answer before
@@ -3366,9 +3371,7 @@ fn scaffoldApiPage(init: std.process.Init) !void {
         std.debug.print("\x1b[33mCould not scaffold the API example: {}\x1b[0m\n", .{err});
         return err;
     };
-    std.debug.print("API example: \x1b[32m{s}src/api/notes/page.nsn\x1b[0m\n", .{
-        if (created) "created " else "kept existing ",
-    });
+    if (created) cli_style.ok("src/api/notes/page.nsn", .{}) else std.debug.print("{f} {f}\n", .{ cli_style.dim("-"), cli_style.dim("src/api/notes/page.nsn") });
     ensureDataTable(init);
 }
 
@@ -3886,7 +3889,12 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     setupMiddleware(init, io, allocator);
     setupTelemetry(init, io, allocator);
 
-    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Production \x1b[0m\n\n", .{build_options.version});
+    {
+        std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green("production server") });
+        var time_buf: [32]u8 = undefined;
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeUtc(&time_buf, io)) });
+        std.debug.print("\n", .{});
+    }
     if (trust_proxy_proto) {
         std.debug.print("Trusting \x1b[33mx-forwarded-proto\x1b[0m for cookie security (TRUST_PROXY_PROTO is set).\n", .{});
     }
@@ -3920,18 +3928,12 @@ fn bundleExists(io: std.Io, path: []const u8) bool {
 /// Names the process holding `port` (when it can be read) and stops the CLI.
 fn reportPortInUse(port: u16, conflict: ?port_owner.Conflict) noreturn {
     if (conflict) |found| {
-        std.debug.print(
-            "\x1b[33mPort {d} is already in use by {s}.\x1b[0m\n" ++
-                "Stop that process, or change PORT in .env / export PORT=<another-port> to continue.\n",
-            .{ port, found.owner },
-        );
+        cli_style.warn("Port {d} is already in use by {f}", .{ port, cli_style.bold(found.owner) });
         found.deinit();
     } else {
-        std.debug.print(
-            "\x1b[33mPort {d} is already in use. Change PORT in .env or export PORT=<another-port> to continue.\x1b[0m\n",
-            .{port},
-        );
+        cli_style.warn("Port {d} is already in use", .{port});
     }
+    std.debug.print("{f}\n", .{cli_style.dim("Stop that process, or change PORT in .env / export PORT=<another-port> to continue.")});
     std.process.exit(1);
 }
 
@@ -3941,6 +3943,7 @@ fn ensureDevAuthSchema(io: std.Io, allocator: std.mem.Allocator, configured: boo
 }
 
 fn dev(init: std.process.Init, cli_port: ?u16) !void {
+    const started = std.Io.Clock.awake.now(init.io);
     const io = init.io;
     const allocator = std.heap.page_allocator;
     const port = try resolvePort(init, io, cli_port);
@@ -4009,7 +4012,19 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     };
     defer server.deinit(io);
 
-    std.debug.print("Welcome to \x1b[32mNorsa CLI\x1b[0m 🌿️\n\x1b[33mVersion: {s}\x1b[0m\n\x1b[34mCLI Environment:\x1b[0m\x1b[35m Development \x1b[0m\n\nServer running at http://127.0.0.1:{d}/\n", .{ build_options.version, port });
+    {
+        var url_buf: [96]u8 = undefined;
+        const url = std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port}) catch "";
+        const elapsed = std.Io.Clock.awake.now(io).nanoseconds - started.nanoseconds;
+        var ready_buf: [32]u8 = undefined;
+        const ready = std.fmt.bufPrint(&ready_buf, "ready in {d} ms", .{@divFloor(@max(elapsed, 0), std.time.ns_per_ms)}) catch "";
+        std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green(ready) });
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Local:  "), cli_style.cyan(url) });
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("use --host 0.0.0.0 to expose") });
+        var time_buf: [32]u8 = undefined;
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeUtc(&time_buf, io)) });
+        std.debug.print("\n", .{});
+    }
     warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
 
     // Bounded worker pool: a browser opens speculative connections and
