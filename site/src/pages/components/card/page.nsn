@@ -42,7 +42,7 @@
 </ComponentPreview>
 
         <DocsHeading id="installation" title="Installation" />
-        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 56 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 57 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/Card/Card.nsn</code>.</p>
         <DocsCodeBlock lang="shell" code="ns init" />
 

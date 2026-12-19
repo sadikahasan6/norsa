@@ -188,7 +188,7 @@
                 </h1>
                 <p class="norsa-fade-up norsa-delay-3 mx-auto mt-6 max-w-xl text-base leading-8 text-slate-600 sm:text-lg dark:text-slate-400 lg:mx-0">
                     Build web apps from plain files. Pages are <code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-sm dark:bg-slate-800">.nsn</code> files,
-                    56 components need no imports, and production is one small binary. The framework is built with Zig — you never install Zig, npm, or Python to develop or deploy an app.
+                    57 components need no imports, and production is one small binary. The framework is built with Zig — you never install Zig, npm, or Python to develop or deploy an app.
                 </p>
                 <div class="norsa-fade-up norsa-delay-4 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
                     <Button href="/tutorials" size="lg">Start building →</Button>
@@ -297,7 +297,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(26 MB)<
     <section class="mx-auto max-w-6xl px-6 py-20 norsa-reveal">
         <div class="max-w-2xl">
             <Badge variant="secondary">Components</Badge>
-            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">56 components. Zero imports.</h2>
+            <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">57 components. Zero imports.</h2>
             <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
                 <code class="font-mono text-sm">ns init</code> copies the norsa-components library into <code class="font-mono text-sm">src/lib/norsa-components/</code>. After that, a tag name is all it takes — no installs, no import graph. These previews are the real components, running on this page:
             </p>
@@ -345,7 +345,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(26 MB)<
         </div>
 
         <div class="mt-8">
-            <Button href="/components" variant="outline">Browse all 56 components →</Button>
+            <Button href="/components" variant="outline">Browse all 57 components →</Button>
         </div>
     </section>
 
