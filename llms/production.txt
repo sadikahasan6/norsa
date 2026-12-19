@@ -31,7 +31,7 @@ ns build --binary
 HOST=0.0.0.0 PORT=8080 ./norsa-server
 ```
 
-The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 5.0 MiB (5,205,728 B) in the current build.
+The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The server uses the same production HTTP server as `ns serve` (the vendored `src/httpz` event loop and worker pool). It is compiled for the host target; on Linux x86-64 it is about 28 MB (28,682,888 B) in the current build. Dynamic routes, protected pages, form actions, and queries are resolved per request, and dynamic route support is checked on a dynamic site.
 
 Portable
 
