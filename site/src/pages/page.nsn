@@ -215,16 +215,16 @@ created src/pages, src/lib, .env
 <span class="text-slate-400">→</span> http://127.0.0.1:8080
 <span class="text-emerald-400">$</span> ns build --binary
 Built 8 routes, 1 asset into dist/
-Standalone production server: norsa-server <span class="text-slate-400">(26 MB)</span></code></pre>
+Standalone production server: my-app <span class="text-slate-400">(~28 MB)</span></code></pre>
             </div>
         </div>
     </section>
 
     <section class="border-y border-slate-200 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-900/40 norsa-reveal">
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
-            <StatItem value="55" label="norsa-components" />
+            <StatItem value="57" label="norsa-components" />
             <StatItem value="6,287" label="Tabler icons" />
-            <StatItem value="26 MB" label="standalone server" />
+            <StatItem value="~28 MB" label="standalone server" />
             <StatItem value="0" label="runtime dependencies" />
         </div>
     </section>
@@ -376,8 +376,8 @@ Standalone production server: norsa-server <span class="text-slate-400">(26 MB)<
                 </div>
                 <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns build --binary
 Built 77 routes into dist/
-Standalone production server: norsa-server <span class="text-slate-400">(26 MB)</span>
-<span class="text-emerald-400">$</span> ./norsa-server --port 8080
+Standalone production server: my-app <span class="text-slate-400">(~28 MB)</span>
+<span class="text-emerald-400">$</span> ./my-app --port 8080
 <span class="text-slate-400">→</span> http://127.0.0.1:8080
 <span class="text-emerald-400">$</span> curl -sI -H "Accept-Encoding: gzip" localhost:8080/
 <span class="text-slate-400">content-encoding: gzip</span>

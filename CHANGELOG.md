@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.7 — 2026-12-19
+
+- CLI styling: one palette shared by every command (`src/cli_style.zig`) -
+  green for created or finished, yellow for warnings, red for failures, cyan
+  for URLs and commands, dim for hints. Colors are only emitted on a terminal
+  and respect `NO_COLOR`, so piped output and logs stay plain text.
+- `ns dev` and `ns serve` print a compact Vite-style banner: version, startup
+  time, the local URL, a `--host` hint and the server time in UTC.
+- `ns init` lists each scaffolded file with the same markers instead of a
+  mixed plain/green block, and the port-in-use warning is one styled line
+  with its hint dimmed.
+- `ns upgrade` styles its update line and result; the installer shows a curl
+  progress bar on a terminal and a green checksum/install summary.
+- `ns build --binary` and `ns build --vercel` name the server after
+  `APP_NAME`; `ns create <name>` scaffolds a project in a new folder; `ns
+  init` writes `APP_NAME` as the first `.env` line and bundles the JSON API
+  example at `/api/notes`, whose endpoint the welcome page reads live next
+  to the framework version.
+- Fix: an empty `NORSA_SIGN_CERT` (CI forwards an unset secret as an empty
+  string) no longer enables Windows code signing, which failed every
+  windows target with an empty certificate path.
+
 ## 0.1.6 — 2026-12-19
 
 - Production server on httpz: `ns serve` and the standalone binary now run on

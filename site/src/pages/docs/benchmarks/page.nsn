@@ -11,7 +11,7 @@
 
 <h2 class="mt-10 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Results</h2>
 <p class="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-    Session <code class="font-mono">clean-httpz-20261219</code>: median of 3 runs (2 load-generator worker threads, 50 connections, 10 s each, autocannon). 30 successful runs, zero errors. Norsa uses the current standalone server from the 0.1.5 tree (<code class="font-mono">production.serve</code> on the vendored <code class="font-mono">src/httpz</code> event loop and worker pool, about 28 MB, 28,682,888 B). It is about 12% below Ziex on both <code class="font-mono">/plaintext</code> and <code class="font-mono">/html</code>. Django was skipped because its bench venv is stale on this machine.
+    Session <code class="font-mono">clean-httpz-20261219</code>: median of 3 runs (2 load-generator worker threads, 50 connections, 10 s each, autocannon). 30 successful runs, zero errors. Norsa uses the current standalone server from the 0.1.5 tree (<code class="font-mono">production.serve</code> on the vendored <code class="font-mono">src/httpz</code> event loop and worker pool, about 28 MB). It is about 12% below Ziex on both <code class="font-mono">/plaintext</code> and <code class="font-mono">/html</code>. Django was skipped because its bench venv is stale on this machine.
 </p>
 <div class="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
     <table class="min-w-[40rem] w-full text-left text-sm">
@@ -46,7 +46,7 @@
             <tr><th class="px-4 py-3">Framework</th><th class="px-4 py-3">Version built</th><th class="px-4 py-3">Server binary</th><th class="px-4 py-3">Notes</th></tr>
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            <tr><td class="px-4 py-3 font-medium">Norsa</td><td class="px-4 py-3 font-mono text-xs">0.1.5 tree</td><td class="px-4 py-3">28,682,888 B</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">ReleaseFast, native linux x86_64 standalone (production.serve on vendored src/httpz); Zig 0.17.1</td></tr>
+            <tr><td class="px-4 py-3 font-medium">Norsa</td><td class="px-4 py-3 font-mono text-xs">0.1.5 tree</td><td class="px-4 py-3">~28 MB</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">ReleaseFast, native linux x86_64 standalone (production.serve on vendored src/httpz); Zig 0.17.1</td></tr>
             <tr><td class="px-4 py-3 font-medium">Axum</td><td class="px-4 py-3 font-mono text-xs">0.8.9 (Tokio 1.54.2, Hyper 1.13.1)</td><td class="px-4 py-3">1,844,728 B</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Release build; Rust 1.100.1</td></tr>
             <tr><td class="px-4 py-3 font-medium">Django</td><td class="px-4 py-3 font-mono text-xs">5.2.20</td><td class="px-4 py-3">— (interpreter)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Gunicorn 27.0.1 sync 2×2; Python 3.14.10 (not measured: stale venv)</td></tr>
             <tr><td class="px-4 py-3 font-medium">SvelteKit</td><td class="px-4 py-3 font-mono text-xs">3.5.2</td><td class="px-4 py-3">— (interpreter)</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">adapter-node build on Bun 1.4.5</td></tr>
@@ -62,7 +62,7 @@
 <h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Methodology</h2>
 <ul class="mt-4 list-disc space-y-2 pl-5 text-sm leading-7 text-slate-600 dark:text-slate-400">
     <li><strong class="text-slate-900 dark:text-white">Load:</strong> autocannon 8.0.0, 2 load-generator worker threads (<code class="font-mono">-w 2</code>), 50 connections, 10 s per run, 3 runs per endpoint, median reported; both endpoints warmed up (10 connections, 2 s). A single autocannon process caps near 17k req/s on this 4-thread host, so 2 workers keep the load generator above the servers. Sessions are isolated under <code class="font-mono">results/raw/&lt;session&gt;/</code>; the summary reads only one session.</li>
-    <li><strong class="text-slate-900 dark:text-white">Norsa:</strong> standalone server binary built from the current tree (ReleaseFast, 28,682,888 B), serving <code class="font-mono">dist/</code> from memory via <code class="font-mono">production.serve</code> on the vendored <code class="font-mono">src/httpz</code> event loop and worker pool. Security headers and the HTML CSRF cookie are kept; dynamic routes render per request.</li>
+    <li><strong class="text-slate-900 dark:text-white">Norsa:</strong> standalone server binary built from the current tree (ReleaseFast, ~28 MB), serving <code class="font-mono">dist/</code> from memory via <code class="font-mono">production.serve</code> on the vendored <code class="font-mono">src/httpz</code> event loop and worker pool. Security headers and the HTML CSRF cookie are kept; dynamic routes render per request.</li>
     <li><strong class="text-slate-900 dark:text-white">Axum:</strong> release binary, multi-thread Tokio runtime.</li>
     <li><strong class="text-slate-900 dark:text-white">Django:</strong> Gunicorn sync workers (2 × 2 threads), <code class="font-mono">DEBUG=False</code>.</li>
     <li><strong class="text-slate-900 dark:text-white">SvelteKit:</strong> adapter-node build executed on the Bun runtime.</li>
