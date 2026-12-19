@@ -12,9 +12,13 @@
 
 const std = @import("std");
 const db = @import("db.zig");
+const auth = @import("auth.zig");
+const mail = @import("mail.zig");
+const storage = @import("storage.zig");
+const middleware = @import("middleware.zig");
+const telemetry = @import("telemetry.zig");
 const port_owner = @import("port.zig");
 const production = @import("production.zig");
-const production_httpz = @import("production_httpz.zig");
 const api = @import("api.zig");
 
 fn valueAfter(args: []const []const u8, index: *usize, flag: []const u8) ?[]const u8 {
@@ -99,7 +103,6 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
     const user = try projectValue(init, io, allocator, "DB_USERNAME");
     const password = try projectValue(init, io, allocator, "DB_PASSWORD");
     if (engine_value == null and host == null and port_value == null and database == null and user == null and password == null) return;
-    api.setSigningSecret(try projectValue(init, io, allocator, "NORSA_SIGNING_SECRET"));
 
     const sqlite = if (engine_value) |value|
         std.ascii.eqlIgnoreCase(value, "sqlite") or std.ascii.eqlIgnoreCase(value, "sqlite3")
@@ -113,6 +116,7 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
             db.setSqliteTimingEnabled(!(timing.len == 1 and timing[0] == '0'));
         }
         try db.initSqlite(io, database orelse "db/app.db", true);
+        auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
         return;
     }
 
@@ -129,6 +133,103 @@ fn applyDatabase(init: std.process.Init, io: std.Io, allocator: std.mem.Allocato
         if (try projectValue(init, io, allocator, "DB_SSLMODE")) |value| parseSslMode(value) else .require,
         try projectValue(init, io, allocator, "DB_SSLROOTCERT"),
     );
+    auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
+}
+
+fn getValue(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator, key: []const u8) ?[]const u8 {
+    return projectValue(init, io, allocator, key) catch null;
+}
+
+/// MAIL_* settings, SITE_URL, and the `mail(...)` allowlist, same as `ns serve`.
+fn setupMail(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const host = getValue(init, io, allocator, "MAIL_HOST");
+    const port = getValue(init, io, allocator, "MAIL_PORT");
+    const encryption_value = getValue(init, io, allocator, "MAIL_ENCRYPTION");
+    const username = getValue(init, io, allocator, "MAIL_USERNAME");
+    const password = getValue(init, io, allocator, "MAIL_PASSWORD");
+    const from = getValue(init, io, allocator, "MAIL_FROM");
+    const insecure_value = getValue(init, io, allocator, "MAIL_INSECURE");
+    if (host != null or port != null or encryption_value != null or username != null or
+        password != null or from != null or insecure_value != null)
+    {
+        const encryption = if (encryption_value) |text| mail.parseEncryption(text) else .none;
+        mail.configure(.{
+            .host = host orelse "127.0.0.1",
+            .port = if (port) |text| (parsePort(text) orelse mail.defaultPort(encryption)) else mail.defaultPort(encryption),
+            .encryption = encryption,
+            .username = username,
+            .password = password,
+            .from = from orelse "Norsa <norsa@localhost>",
+            .insecure = if (insecure_value) |text| std.mem.eql(u8, text, "1") or std.ascii.eqlIgnoreCase(text, "true") else false,
+        });
+    }
+    auth.site_url = getValue(init, io, allocator, "SITE_URL");
+    mail.loadProjectStatements(io, allocator) catch |err| std.debug.print("mail allowlist: {}\n", .{err});
+}
+
+/// STORAGE_* (and S3_* when the driver is s3) for uploaded files.
+fn setupStorage(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const driver_value = getValue(init, io, allocator, "STORAGE_DRIVER") orelse "local";
+    const limit = if (getValue(init, io, allocator, "STORAGE_MAX_BYTES")) |text|
+        (std.fmt.parseInt(usize, text, 10) catch storage.default_max_bytes)
+    else
+        storage.default_max_bytes;
+    storage.configure(.{
+        .driver = if (std.ascii.eqlIgnoreCase(driver_value, "s3")) .s3 else .local,
+        .path = getValue(init, io, allocator, "STORAGE_PATH") orelse storage.default_path,
+        .max_bytes = std.math.clamp(limit, 1024, 512 * 1024 * 1024),
+        .max_dimension = if (getValue(init, io, allocator, "STORAGE_MAX_DIMENSION")) |text|
+            @intCast(std.math.clamp(std.fmt.parseInt(u32, text, 10) catch 8000, 64, 100000))
+        else
+            8000,
+        .s3_endpoint = getValue(init, io, allocator, "S3_ENDPOINT") orelse "",
+        .s3_bucket = getValue(init, io, allocator, "S3_BUCKET") orelse "",
+        .s3_region = getValue(init, io, allocator, "S3_REGION") orelse "us-east-1",
+        .s3_access_key = getValue(init, io, allocator, "S3_ACCESS_KEY") orelse "",
+        .s3_secret_key = getValue(init, io, allocator, "S3_SECRET_KEY") orelse "",
+    });
+}
+
+/// MIDDLEWARE_* settings for the native middleware chain.
+fn setupMiddleware(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const is_on = struct {
+        fn check(value: []const u8) bool {
+            return std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true");
+        }
+    }.check;
+    const maintenance = if (getValue(init, io, allocator, "MIDDLEWARE_MAINTENANCE")) |value| is_on(value) else false;
+    var allow: std.ArrayListUnmanaged([]const u8) = .empty;
+    if (getValue(init, io, allocator, "MIDDLEWARE_MAINTENANCE_ALLOW")) |text| {
+        var items = std.mem.splitScalar(u8, text, ',');
+        while (items.next()) |item| {
+            const trimmed = std.mem.trim(u8, item, " \t");
+            if (trimmed.len > 0) allow.append(allocator, trimmed) catch {};
+        }
+    }
+    middleware.configure(.{
+        .maintenance = maintenance,
+        .maintenance_allow = allow.items,
+        .redirect_host = getValue(init, io, allocator, "MIDDLEWARE_REDIRECT_HOST"),
+    });
+}
+
+/// METRICS / METRICS_TOKEN / LOG_FORMAT for the telemetry slice.
+fn setupTelemetry(init: std.process.Init, io: std.Io, allocator: std.mem.Allocator) void {
+    const is_on = struct {
+        fn check(value: []const u8) bool {
+            return std.mem.eql(u8, value, "1") or std.ascii.eqlIgnoreCase(value, "true");
+        }
+    }.check;
+    const enabled = if (getValue(init, io, allocator, "METRICS")) |value| is_on(value) else false;
+    const json_logs = if (getValue(init, io, allocator, "LOG_FORMAT")) |value|
+        std.ascii.eqlIgnoreCase(value, "json")
+    else
+        false;
+    telemetry.configure(.{
+        .enabled = enabled,
+        .token = getValue(init, io, allocator, "METRICS_TOKEN"),
+        .json_logs = json_logs,
+    }, io);
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -169,16 +270,28 @@ pub fn main(init: std.process.Init) !void {
     }
 
     try applyDatabase(init, io, allocator);
+    api.setSigningSecret(try projectValue(init, io, allocator, "NORSA_SIGNING_SECRET"));
+    setupMail(init, io, allocator);
+    setupStorage(init, io, allocator);
+    setupMiddleware(init, io, allocator);
+    setupTelemetry(init, io, allocator);
 
     const allow_anonymous = if (try projectValue(init, io, allocator, "QUERY_ALLOW_ANONYMOUS")) |value| truthy(value) else false;
     const trust_proxy = if (try projectValue(init, io, allocator, "TRUST_PROXY_PROTO")) |value| truthy(value) else false;
 
-    std.debug.print("Norsa production server — http://{s}:{d}\n", .{ host, port });
-    production_httpz.serve(io, allocator, host, port, .{
+    // `production.serve` binds a literal IP address, so the friendly
+    // `localhost` name maps to loopback before it reaches the parser.
+    const bind_host: []const u8 = if (std.mem.eql(u8, host, "localhost")) "127.0.0.1" else host;
+    production.serve(io, allocator, bind_host, port, .{
+        .dist_dir = "dist",
         .dynamic = true,
         .allow_anonymous_queries = allow_anonymous,
         .trust_proxy_proto = trust_proxy,
     }) catch |err| switch (err) {
+        error.NoDistBundle => {
+            std.debug.print("\x1b[31mNo dist/ bundle found. Run ns build first.\x1b[0m\n", .{});
+            std.process.exit(1);
+        },
         error.AddressInUse => {
             if (port_owner.find(io, allocator, port) catch null) |conflict| {
                 std.debug.print(
@@ -193,4 +306,75 @@ pub fn main(init: std.process.Init) !void {
         },
         else => return err,
     };
+}
+
+test "standalone configures mail and storage settings like ns serve" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var map = std.process.Environ.Map.init(allocator);
+    defer map.deinit();
+    try map.put("MAIL_HOST", "smtp.example.test");
+    try map.put("MAIL_PORT", "2525");
+    try map.put("MAIL_ENCRYPTION", "starttls");
+    try map.put("MAIL_USERNAME", "mailer");
+    try map.put("MAIL_PASSWORD", "mail-secret");
+    try map.put("MAIL_FROM", "Ops <ops@example.test>");
+    try map.put("MAIL_INSECURE", "1");
+    try map.put("SITE_URL", "https://example.test");
+    try map.put("STORAGE_DRIVER", "s3");
+    try map.put("STORAGE_PATH", "uploads-test");
+    try map.put("STORAGE_MAX_BYTES", "12345");
+    try map.put("STORAGE_MAX_DIMENSION", "2048");
+    try map.put("S3_ENDPOINT", "http://127.0.0.1:9000");
+    try map.put("S3_BUCKET", "bucket");
+    try map.put("S3_REGION", "eu-test-1");
+    try map.put("S3_ACCESS_KEY", "access");
+    try map.put("S3_SECRET_KEY", "secret-key");
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const init: std.process.Init = .{
+        .minimal = undefined,
+        .arena = &arena_state,
+        .gpa = allocator,
+        .io = io,
+        .environ_map = &map,
+        .preopens = undefined,
+    };
+
+    const previous_mail = mail.configuredSettings();
+    defer if (previous_mail) |previous| {
+        mail.configure(previous);
+    } else {
+        mail.resetConfiguration();
+    };
+    const previous_storage = storage.active();
+    defer storage.configure(previous_storage);
+    const previous_site_url = auth.site_url;
+    defer auth.site_url = previous_site_url;
+
+    setupMail(init, io, allocator);
+    setupStorage(init, io, allocator);
+
+    const mail_settings = mail.configuredSettings() orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqualStrings("smtp.example.test", mail_settings.host);
+    try std.testing.expectEqual(@as(u16, 2525), mail_settings.port);
+    try std.testing.expectEqual(mail.Encryption.starttls, mail_settings.encryption);
+    try std.testing.expectEqualStrings("mailer", mail_settings.username.?);
+    try std.testing.expectEqualStrings("mail-secret", mail_settings.password.?);
+    try std.testing.expectEqualStrings("Ops <ops@example.test>", mail_settings.from);
+    try std.testing.expect(mail_settings.insecure);
+    try std.testing.expectEqualStrings("https://example.test", auth.site_url.?);
+
+    const storage_settings = storage.active();
+    try std.testing.expectEqual(storage.Driver.s3, storage_settings.driver);
+    try std.testing.expectEqualStrings("uploads-test", storage_settings.path);
+    try std.testing.expectEqual(@as(usize, 12345), storage_settings.max_bytes);
+    try std.testing.expectEqual(@as(u32, 2048), storage_settings.max_dimension);
+    try std.testing.expectEqualStrings("http://127.0.0.1:9000", storage_settings.s3_endpoint);
+    try std.testing.expectEqualStrings("bucket", storage_settings.s3_bucket);
+    try std.testing.expectEqualStrings("eu-test-1", storage_settings.s3_region);
+    try std.testing.expectEqualStrings("access", storage_settings.s3_access_key);
+    try std.testing.expectEqualStrings("secret-key", storage_settings.s3_secret_key);
 }

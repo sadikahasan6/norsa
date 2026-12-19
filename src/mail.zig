@@ -543,6 +543,12 @@ pub fn configure(settings: Settings) void {
     server_configured = true;
 }
 
+/// Restores the unconfigured startup state; used by tests.
+pub fn resetConfiguration() void {
+    server_settings = .{};
+    server_configured = false;
+}
+
 pub fn isConfigured() bool {
     return server_configured;
 }

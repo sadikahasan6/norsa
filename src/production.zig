@@ -27,6 +27,8 @@ const api = @import("api.zig");
 const worker_pool_mod = @import("worker_pool.zig");
 const migrate = @import("migrate.zig");
 const security_headers = @import("security_headers.zig");
+const httpz = @import("httpz/httpz.zig");
+const posix = @import("httpz/posix.zig");
 
 /// A route that `ns build` precompiled into `dist/`.
 pub const Route = struct {
@@ -775,6 +777,22 @@ fn drain(io: std.Io) void {
 
 // --- `ns serve` -----------------------------------------------------------
 
+/// One pre-built wire form of a static asset: the body and the header blocks
+/// that precede it. The header blocks end with the Content-Length line and CRLF
+/// (no blank line), so a response is a short writev of header, optional cookie,
+/// blank line and body.
+pub const WireVariant = struct {
+    body: []const u8,
+    plain_head: []const u8,
+    secure_head: []const u8,
+};
+
+pub const StaticWire = struct {
+    html: bool,
+    identity: WireVariant,
+    gzip: ?WireVariant,
+};
+
 /// One file of the built bundle, ready to write: no per-request rendering, no
 /// per-request allocation and no disk read.
 pub const Asset = struct {
@@ -787,7 +805,55 @@ pub const Asset = struct {
     /// client never pays compression cost per request. Null when the body
     /// is not worth compressing.
     gzipped: ?[]const u8 = null,
+    /// Pre-built static response heads, filled once when the bundle loads.
+    wire: ?*const StaticWire = null,
 };
+
+fn buildWireHead(
+    allocator: std.mem.Allocator,
+    asset: Asset,
+    body_len: usize,
+    gzipped: bool,
+    secure: bool,
+) ![]u8 {
+    var out: std.Io.Writer.Allocating = try .initCapacity(allocator, 512);
+    errdefer out.deinit();
+    const w = &out.writer;
+    try w.print("HTTP/1.1 {d} \r\n", .{@backingInt(asset.status)});
+    try w.print("content-type: {s}\r\n", .{asset.content_type});
+    try w.print("cache-control: {s}\r\n", .{asset.cache_control});
+    try w.writeAll("x-content-type-options: nosniff\r\n");
+    try w.print("content-security-policy: {s}\r\n", .{security_headers.content_security_policy});
+    try w.print("x-frame-options: {s}\r\n", .{security_headers.frame_options});
+    try w.print("referrer-policy: {s}\r\n", .{security_headers.referrer_policy});
+    if (secure) try w.print("strict-transport-security: {s}\r\n", .{security_headers.hsts});
+    if (gzipped) try w.writeAll("content-encoding: gzip\r\nvary: Accept-Encoding\r\n");
+    try w.print("content-length: {d}\r\n", .{body_len});
+    return out.toOwnedSlice();
+}
+
+fn buildWireVariant(allocator: std.mem.Allocator, asset: Asset, body: []const u8, gzipped: bool) !WireVariant {
+    return .{
+        .body = body,
+        .plain_head = try buildWireHead(allocator, asset, body.len, gzipped, false),
+        .secure_head = try buildWireHead(allocator, asset, body.len, gzipped, true),
+    };
+}
+
+fn buildStaticWire(allocator: std.mem.Allocator, asset: Asset) !*const StaticWire {
+    const wire = try allocator.create(StaticWire);
+    const identity = try buildWireVariant(allocator, asset, asset.body, false);
+    var gz: ?WireVariant = null;
+    if (asset.gzipped) |compressed| {
+        gz = try buildWireVariant(allocator, asset, compressed, true);
+    }
+    wire.* = .{
+        .html = std.mem.startsWith(u8, asset.content_type, "text/html"),
+        .identity = identity,
+        .gzip = gz,
+    };
+    return wire;
+}
 
 pub const Bundle = std.StringHashMapUnmanaged(Asset);
 
@@ -974,6 +1040,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         // Bundle bytes are immutable for the process's life, so the gzipped
         // variant is computed once here (arena-owned) instead of per request.
         asset.gzipped = gzipVariantAlloc(bundle_allocator, asset.body, asset.content_type);
+        asset.wire = try buildStaticWire(bundle_allocator, asset);
         // The base restates `/path` as `<base>/path`, matching how a static
         // build rewrote its documents. The bare form is kept too, so the
         // preview also answers at the root and `ns serve` keeps working for
@@ -1012,11 +1079,16 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         std.debug.print("\x1b[31mquery allowlist: {}\x1b[0m\n", .{err});
     };
 
-    const not_found = bundle.get("/404.html") orelse Asset{
-        .body = "<!DOCTYPE html><title>Not Found</title><h1>404</h1>",
-        .content_type = "text/html; charset=utf-8",
-        .cache_control = "no-cache",
-        .status = .not_found,
+    const not_found: Asset = bundle.get("/404.html") orelse blk: {
+        var fallback = Asset{
+            .body = "<!DOCTYPE html><title>Not Found</title><h1>404</h1>",
+            .content_type = "text/html; charset=utf-8",
+            .cache_control = "no-cache",
+            .status = .not_found,
+        };
+        fallback.gzipped = gzipVariantAlloc(bundle_allocator, fallback.body, fallback.content_type);
+        fallback.wire = try buildStaticWire(bundle_allocator, fallback);
+        break :blk fallback;
     };
 
     var dynamic_cache = DynamicCache.init(allocator);
@@ -1032,6 +1104,7 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         .mangle_map = if (class_map) |*map| @as(*const mangle.Mapping, map) else null,
         .max_request_bytes = options.max_request_bytes,
         .timeout_seconds = options.timeout_seconds,
+        .timeout_watcher = null,
         .trust_proxy_proto = options.trust_proxy_proto,
         .allow_anonymous_queries = options.allow_anonymous_queries,
     };
@@ -1052,14 +1125,11 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         conflict.deinit();
         return error.AddressInUse;
     }
-    var server = try address.listen(io, .{ .reuse_address = true });
-    defer server.deinit(io);
-
     // A fresh process starts accepting; a previous `serve` in this one would
     // otherwise leave the stop flag set.
     stop_requested.store(false, .release);
     in_flight.store(0, .release);
-    listener_handle.store(handleToInt(server.socket.handle), .release);
+    listener_handle.store(0, .release);
     installSignalHandlers();
 
     // An IPv6 literal needs brackets in a URL, so the address stays usable
@@ -1088,49 +1158,46 @@ pub fn serve(io: std.Io, allocator: std.mem.Allocator, host: []const u8, port: u
         } else |err| std.debug.print("\x1b[31mmigrations: {}\x1b[0m\n", .{err});
     }
 
-    // Bounded worker pool: past its queue the accept loop blocks instead of
-    // spawning unbounded threads. Thread-per-connection below stays as the
-    // fallback for when no worker could start at all.
+    // Serve connections on the vendored httpz event loop. One event-loop
+    // worker accepts and parses requests, and a small handler pool runs them;
+    // static assets are written straight from pre-built wire blocks.
+    var config: httpz.Config = .{};
+    config.address = .{ .ip = address };
+    // More event-loop workers parse requests in parallel; the handler pool
+    // below runs the work itself.
+    config.workers.count = @intCast(std.math.clamp(std.Thread.getCpuCount() catch 4, 1, 4));
     const worker_count = worker_pool_mod.defaultWorkerCount();
-    const worker_pool = worker_pool_mod.Pool(ServeContext, ConnJob, serveConnStep).init(
-        io,
-        @constCast(&context),
-        worker_count,
-        worker_pool_mod.defaultQueueCapacity(worker_count),
-    ) catch null;
+    // Handlers mostly block on socket writes, so more threads than cores
+    // raises throughput; 32 is the tested floor on a small machine.
+    config.thread_pool.count = @intCast(@min(@max(worker_count, 32), 1024));
+    config.thread_pool.buffer_size = 8192;
+    config.request.buffer_size = 8192;
+    config.request.max_header_count = 64;
+    config.request.max_query_count = 32;
+    config.request.max_body_size = options.max_request_bytes;
+    // Leave declared oversized bodies unread: the handler answers them with
+    // the same 413 response and security headers as before, without buffering.
+    config.request.lazy_read_size = options.max_request_bytes + 1;
+    config.response.max_header_count = 32;
+    config.timeout.request = if (options.timeout_seconds > 0) options.timeout_seconds else null;
+    config.timeout.keepalive = if (options.timeout_seconds > 0) options.timeout_seconds else null;
+    config.websocket.small_buffer_size = 8192;
 
-    while (true) {
-        const stream = server.accept(io) catch |err| {
-            // The signal handler shut the listening socket down, which is how a
-            // blocked accept is interrupted. That is the stop signal, not a
-            // fault, so the loop ends instead of failing the process.
-            if (err == error.SocketNotListening and stop_requested.load(.acquire)) break;
-            if (err == error.Canceled and stop_requested.load(.acquire)) break;
-            return err;
-        };
-        const job = std.heap.page_allocator.create(ConnJob) catch {
-            stream.close(io);
-            continue;
-        };
-        job.* = .{ .stream = stream };
-        if (worker_pool) |pool| {
-            pool.submit(job) catch {
-                stream.close(io);
-                std.heap.page_allocator.destroy(job);
-            };
-            continue;
+    var server = try httpz.Server(*ServeContext).init(io, allocator, config, @constCast(&context));
+    defer server.deinit();
+    const server_thread = server.listenInNewThread() catch |err| {
+        if (port_owner.find(io, allocator, port) catch null) |conflict| {
+            conflict.deinit();
+            return error.AddressInUse;
         }
-        // No worker could start: serve this connection inline, one
-        // request at a time, until it ends (the pool is the norm).
-        while (serveConnStep(@constCast(&context), job) == .again) {}
+        return err;
+    };
+    while (!stop_requested.load(.acquire)) {
+        std.Io.sleep(io, .{ .nanoseconds = 20 * std.time.ns_per_ms }, .awake) catch break;
     }
-
-    // No new connection is accepted past this point. Clearing the handle first
-    // keeps a second signal from shutting down a descriptor that `deinit` is
-    // about to close and the kernel may hand out again.
-    listener_handle.store(0, .release);
+    server.stop();
+    server_thread.join();
     drain(io);
-    if (worker_pool) |pool| pool.shutdown();
 }
 
 /// Everything one connection needs, shared by its thread.
@@ -1144,64 +1211,374 @@ const ServeContext = struct {
     mangle_map: ?*const mangle.Mapping = null,
     max_request_bytes: usize,
     timeout_seconds: u32,
+    timeout_watcher: ?*TimeoutWatcher,
     trust_proxy_proto: bool,
     allow_anonymous_queries: bool,
+
+    pub const WebsocketHandler = ws.HttpzHandler;
+
+    pub fn handle(self: *ServeContext, req: *httpz.Request, res: *httpz.Response) void {
+        handleHttpzRequest(self, req, res);
+    }
 };
 
-/// Ends a connection whose client goes quiet or that takes longer than the
+fn handleHttpzRequest(context: *ServeContext, req: *httpz.Request, res: *httpz.Response) void {
+    const target = req.url.raw;
+    if (ws.isWsTarget(target)) {
+        handleHttpzWebSocket(context, req, res);
+        return;
+    }
+    _ = in_flight.fetchAdd(1, .acq_rel);
+    defer _ = in_flight.fetchSub(1, .acq_rel);
+
+    if (req.body_len > context.max_request_bytes) {
+        respondHttpzTooLarge(context, req, res);
+        return;
+    }
+    if (serveStaticWire(context, req, res)) return;
+    bridgeHttpzRequest(context, req, res) catch |err| {
+        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+        if (!res.written) {
+            res.setStatus(.internal_server_error);
+            res.body = "Internal Server Error\n";
+            res.header("content-type", "text/plain; charset=utf-8");
+            res.header("cache-control", "no-store");
+            res.header("content-security-policy", security_headers.content_security_policy);
+            res.header("x-frame-options", security_headers.frame_options);
+            res.header("referrer-policy", security_headers.referrer_policy);
+        }
+    };
+}
+
+fn gzipAcceptedIn(value: ?[]const u8) bool {
+    const header = value orelse return false;
+    var i: usize = 0;
+    while (i + 4 <= header.len) : (i += 1) {
+        if (std.ascii.toLower(header[i]) == 'g' and
+            std.ascii.toLower(header[i + 1]) == 'z' and
+            std.ascii.toLower(header[i + 2]) == 'i' and
+            std.ascii.toLower(header[i + 3]) == 'p')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn requestIsSecure(context: *const ServeContext, req: *const httpz.Request) bool {
+    if (!context.trust_proxy_proto) return false;
+    const proto = req.header("x-forwarded-proto") orelse return false;
+    return auth.protoHeaderIsHttps(proto);
+}
+
+fn serveStaticWire(context: *const ServeContext, req: *httpz.Request, res: *httpz.Response) bool {
+    if (telemetry.isEnabled() or telemetry.logsJson()) return false;
+    const mw = middleware.active();
+    if (mw.maintenance or mw.redirect_host != null) return false;
+    if (req.method != .GET and req.method != .HEAD) return false;
+    const target = req.url.raw;
+    if (std.mem.indexOfScalar(u8, target, '?') != null) return false;
+    if (req.body_len != 0 or req.unread_body != 0) return false;
+    if (api.isApiPath(target)) return false;
+    const asset = context.bundle.get(target) orelse return false;
+    const wire = asset.wire orelse return false;
+
+    const use_gzip = wire.gzip != null and gzipAcceptedIn(req.header("accept-encoding"));
+    const variant = if (use_gzip) wire.gzip.? else wire.identity;
+    const secure = requestIsSecure(context, req);
+    const head = if (secure) variant.secure_head else variant.plain_head;
+
+    var vecs: [4]posix.iovec_const = undefined;
+    var n: usize = 0;
+    vecs[n] = .{ .base = head.ptr, .len = head.len };
+    n += 1;
+
+    var cookie_line_buf: [256]u8 = undefined;
+    if (wire.html) {
+        var cookie_check: [128]u8 = undefined;
+        if (auth.readCookieHeader(req.header("cookie"), auth.csrf_cookie_name, &cookie_check) == null) {
+            var token: [32]u8 = undefined;
+            auth.generateCsrfTokenBuf(context.io, &token);
+            var cookie: [160]u8 = undefined;
+            const cookie_len = auth.formatCsrfCookie(&cookie, &token, secure);
+            if (cookie_len > 0) {
+                const line = std.fmt.bufPrint(&cookie_line_buf, "set-cookie: {s}\r\n", .{cookie[0..cookie_len]}) catch "";
+                if (line.len > 0) {
+                    vecs[n] = .{ .base = line.ptr, .len = line.len };
+                    n += 1;
+                }
+            }
+        }
+    }
+
+    const blank = "\r\n";
+    vecs[n] = .{ .base = blank.ptr, .len = blank.len };
+    n += 1;
+    if (req.method != .HEAD and variant.body.len > 0) {
+        vecs[n] = .{ .base = variant.body.ptr, .len = variant.body.len };
+        n += 1;
+    }
+    res.conn.writeAllIOVec(vecs[0..n]) catch {};
+    res.written = true;
+    return true;
+}
+
+fn respondHttpzTooLarge(context: *const ServeContext, req: *httpz.Request, res: *httpz.Response) void {
+    res.setStatus(.payload_too_large);
+    res.body = "Request body too large\n";
+    res.header("content-type", "text/plain; charset=utf-8");
+    res.header("cache-control", "no-store");
+    res.header("content-security-policy", security_headers.content_security_policy);
+    res.header("x-frame-options", security_headers.frame_options);
+    res.header("referrer-policy", security_headers.referrer_policy);
+    if (requestIsSecure(context, req)) res.header("strict-transport-security", security_headers.hsts);
+    res.keepalive = false;
+    req.conn.handover = .close;
+}
+
+fn originAllowedHttpz(req: *const httpz.Request, trust_proxy_proto: bool) bool {
+    const origin = req.header("origin");
+    if (trust_proxy_proto) {
+        if (req.header("x-forwarded-host")) |raw| {
+            const first = std.mem.trim(u8, std.mem.sliceTo(raw, ','), " \t");
+            if (first.len > 0 and auth.originMatches(origin, first)) return true;
+        }
+    }
+    return auth.originMatches(origin, req.header("host"));
+}
+
+fn respondHttpzWsStatus(res: *httpz.Response, status: std.http.Status, body: []const u8) void {
+    res.setStatus(status);
+    res.body = body;
+    res.header("content-type", "text/plain; charset=utf-8");
+    res.header("cache-control", "no-store");
+}
+
+fn handleHttpzWebSocket(context: *ServeContext, req: *httpz.Request, res: *httpz.Response) void {
+    const target = req.url.raw;
+    const upgrade = req.header("upgrade");
+    if (upgrade == null) {
+        respondHttpzWsStatus(res, .upgrade_required, "Upgrade Required\n");
+        return;
+    }
+    if (!std.ascii.eqlIgnoreCase(upgrade.?, "websocket")) {
+        respondHttpzWsStatus(res, .bad_request, "Unsupported upgrade\n");
+        return;
+    }
+    const version = req.header("sec-websocket-version");
+    const connection = req.header("connection");
+    const key = req.header("sec-websocket-key");
+    if (version == null or !std.ascii.eqlIgnoreCase(version.?, "13") or
+        connection == null or std.ascii.findIgnoreCase(connection.?, "upgrade") == null or
+        key == null)
+    {
+        respondHttpzWsStatus(res, .bad_request, "Bad WebSocket handshake\n");
+        return;
+    }
+    if (!originAllowedHttpz(req, context.trust_proxy_proto)) {
+        respondHttpzWsStatus(res, .forbidden, "Forbidden\n");
+        return;
+    }
+    const upgraded = httpz.upgradeWebsocket(
+        ServeContext.WebsocketHandler,
+        req,
+        res,
+        ws.HttpzHandler.Init{ .io = context.io, .room = ws.roomFromTarget(target) },
+    ) catch false;
+    if (!upgraded) respondHttpzWsStatus(res, .bad_request, "Bad WebSocket handshake\n");
+}
+
+fn bridgeHttpzRequest(context: *const ServeContext, req: *httpz.Request, res: *httpz.Response) !void {
+    const allocator = context.allocator;
+    var raw: std.ArrayList(u8) = .empty;
+    defer raw.deinit(allocator);
+
+    const method_name: []const u8 = switch (req.method) {
+        .GET => "GET",
+        .HEAD => "HEAD",
+        .POST => "POST",
+        .PUT => "PUT",
+        .PATCH => "PATCH",
+        .DELETE => "DELETE",
+        .OPTIONS => "OPTIONS",
+        .CONNECT => "CONNECT",
+        .OTHER => req.method_string,
+    };
+    try raw.appendSlice(allocator, method_name);
+    try raw.append(allocator, ' ');
+    try raw.appendSlice(allocator, req.url.raw);
+    try raw.append(allocator, ' ');
+    try raw.appendSlice(allocator, if (req.protocol == .HTTP11) "HTTP/1.1\r\n" else "HTTP/1.0\r\n");
+
+    var it = req.headers.iterator();
+    while (it.next()) |kv| {
+        const name = kv.key;
+        const value = kv.value;
+        if (std.ascii.eqlIgnoreCase(name, "content-length") or
+            std.ascii.eqlIgnoreCase(name, "transfer-encoding") or
+            std.ascii.eqlIgnoreCase(name, "expect") or
+            std.ascii.eqlIgnoreCase(name, "connection")) continue;
+        try raw.appendSlice(allocator, name);
+        try raw.appendSlice(allocator, ": ");
+        try raw.appendSlice(allocator, value);
+        try raw.appendSlice(allocator, "\r\n");
+    }
+    const body = req.body() orelse "";
+    if (body.len > 0) {
+        var len_buf: [32]u8 = undefined;
+        const len_text = try std.fmt.bufPrint(&len_buf, "content-length: {d}\r\n", .{body.len});
+        try raw.appendSlice(allocator, len_text);
+    }
+    try raw.appendSlice(allocator, "\r\n");
+    if (body.len > 0) try raw.appendSlice(allocator, body);
+
+    var reader = std.Io.Reader.fixed(raw.items);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    var srv = std.http.Server.init(&reader, &out.writer);
+    var std_req = try srv.receiveHead();
+    try serveOneRequest(context, &std_req);
+
+    const captured = out.written();
+    const sep = std.mem.indexOf(u8, captured, "\r\n\r\n") orelse return error.InvalidServerResponse;
+    const head_bytes = captured[0..sep];
+    const captured_body = captured[sep + 4 ..];
+    const line_end = std.mem.indexOf(u8, head_bytes, "\r\n") orelse head_bytes.len;
+    const first_line = head_bytes[0..line_end];
+    const status_text = blk: {
+        const space = std.mem.indexOfScalar(u8, first_line, ' ') orelse return error.InvalidServerResponse;
+        const rest = first_line[space + 1 ..];
+        const end = std.mem.indexOfScalar(u8, rest, ' ') orelse rest.len;
+        break :blk rest[0..end];
+    };
+    res.status = try std.fmt.parseInt(u16, status_text, 10);
+
+    var captured_content_length: ?[]const u8 = null;
+    var close_connection = false;
+    var pos = if (line_end < head_bytes.len) line_end + 2 else head_bytes.len;
+    while (pos < head_bytes.len) {
+        const end = std.mem.indexOfPos(u8, head_bytes, pos, "\r\n") orelse head_bytes.len;
+        const line = head_bytes[pos..end];
+        if (std.mem.indexOfScalar(u8, line, ':')) |colon| {
+            const name = line[0..colon];
+            const value = std.mem.trim(u8, line[colon + 1 ..], " \t");
+            if (std.ascii.eqlIgnoreCase(name, "content-length")) {
+                captured_content_length = value;
+            } else if (std.ascii.eqlIgnoreCase(name, "transfer-encoding")) {
+                // Body is sent with Content-Length by httpz.
+            } else if (std.ascii.eqlIgnoreCase(name, "connection")) {
+                if (std.ascii.findIgnoreCase(value, "close") != null) close_connection = true;
+            } else {
+                res.header(name, value);
+            }
+        }
+        pos = if (end < head_bytes.len) end + 2 else head_bytes.len;
+    }
+    if (req.method == .HEAD) {
+        if (captured_content_length) |value| res.header("Content-Length", value);
+    }
+    if (captured_body.len > 0) res.body = captured_body;
+    if (close_connection) {
+        res.keepalive = false;
+        req.conn.handover = .close;
+    }
+    try res.write();
+}
+
+/// Ends connections whose client goes quiet or that take longer than the
 /// configured deadline to finish a request.
 ///
 /// The obvious `SO_RCVTIMEO` socket option cannot be used: this Zig version
 /// treats the `EAGAIN` such a timeout produces as a programming error and
-/// panics the whole process. A watchdog thread waits on an event instead and
-/// shuts the socket down when the deadline passes, which unblocks the request
-/// thread's pending read with end-of-stream. Only the request thread closes the
-/// descriptor, and only after joining the watchdog, so a recycled descriptor
-/// can never be shut down by mistake.
-const ConnectionGuard = struct {
+/// panics the whole process. One background thread checks all connections a
+/// few times per second and shuts down any socket past its deadline, which
+/// unblocks the request thread's pending read with end-of-stream. Only the
+/// request thread closes the descriptor, and only after removing the guard
+/// from the list, so a recycled descriptor can never be shut down by mistake.
+///
+/// The thread is process-lifetime (like the worker pool): it is never joined
+/// or freed, because the process exits right after `serve` returns.
+const TimeoutWatcher = struct {
     io: std.Io,
-    stream: std.Io.net.Stream,
-    timeout: std.Io.Timeout,
-    finished: std.Io.Event = .unset,
-    done: std.atomic.Value(bool) = .init(false),
-    thread: ?std.Thread = null,
+    mutex: std.Io.Mutex = .init,
+    guards: std.ArrayList(*ConnectionGuard) = .empty,
 
-    fn start(self: *ConnectionGuard, io: std.Io, stream: std.Io.net.Stream, seconds: u32) void {
-        self.* = .{
-            .io = io,
-            .stream = stream,
-            .timeout = .{ .duration = .{ .raw = .fromSeconds(seconds), .clock = .awake } },
+    fn start(io: std.Io) !*TimeoutWatcher {
+        const self = try std.heap.page_allocator.create(TimeoutWatcher);
+        self.* = .{ .io = io };
+        const thread = std.Thread.spawn(.{}, run, .{self}) catch |err| {
+            std.heap.page_allocator.destroy(self);
+            return err;
         };
-        if (seconds == 0) return;
-        self.thread = std.Thread.spawn(.{}, watch, .{self}) catch null;
+        thread.detach();
+        return self;
     }
 
-    /// Starts a fresh deadline window for the next request on the connection.
-    fn requestDone(self: *ConnectionGuard) void {
-        if (self.thread == null) return;
-        self.finished.set(self.io);
+    fn add(self: *TimeoutWatcher, guard: *ConnectionGuard) void {
+        self.mutex.lockUncancelable(self.io);
+        self.guards.append(std.heap.page_allocator, guard) catch {};
+        self.mutex.unlock(self.io);
     }
 
-    /// Stops the watchdog. Runs before the socket is closed.
-    fn stop(self: *ConnectionGuard) void {
-        self.done.store(true, .release);
-        self.finished.set(self.io);
-        if (self.thread) |thread| thread.join();
-        self.thread = null;
-    }
-
-    fn watch(self: *ConnectionGuard) void {
-        while (true) {
-            self.finished.waitTimeout(self.io, self.timeout) catch |err| switch (err) {
-                error.Timeout => {
-                    self.stream.shutdown(self.io, .both) catch {};
-                    return;
-                },
-                error.Canceled => return,
-            };
-            if (self.done.load(.acquire)) return;
-            self.finished.reset();
+    fn remove(self: *TimeoutWatcher, guard: *ConnectionGuard) void {
+        self.mutex.lockUncancelable(self.io);
+        if (std.mem.indexOfScalar(*ConnectionGuard, self.guards.items, guard)) |index| {
+            _ = self.guards.swapRemove(index);
         }
+        self.mutex.unlock(self.io);
+    }
+
+    fn run(self: *TimeoutWatcher) void {
+        while (true) {
+            std.Io.sleep(self.io, .{ .nanoseconds = 250 * std.time.ns_per_ms }, .awake) catch return;
+            const now: i64 = @intCast(std.Io.Clock.awake.now(self.io).nanoseconds);
+            self.mutex.lockUncancelable(self.io);
+            for (self.guards.items) |guard| {
+                // A completed request only raises a flag: the watcher takes
+                // the clock reading, so the hot path pays no syscall per request.
+                if (guard.active.swap(false, .acq_rel)) {
+                    guard.last_activity_ns.store(now, .release);
+                    continue;
+                }
+                if (guard.expired.load(.acquire)) continue;
+                const timeout_ns: i64 = @as(i64, guard.timeout_seconds) * std.time.ns_per_s;
+                if (now - guard.last_activity_ns.load(.acquire) >= timeout_ns) {
+                    guard.expired.store(true, .release);
+                    guard.stream.shutdown(self.io, .both) catch {};
+                }
+            }
+            self.mutex.unlock(self.io);
+        }
+    }
+};
+
+/// Per-connection deadline state, registered with the shared watcher.
+const ConnectionGuard = struct {
+    watcher: ?*TimeoutWatcher = null,
+    stream: std.Io.net.Stream = undefined,
+    timeout_seconds: u32 = 0,
+    last_activity_ns: std.atomic.Value(i64) = .init(0),
+    active: std.atomic.Value(bool) = .init(false),
+    expired: std.atomic.Value(bool) = .init(false),
+
+    fn start(self: *ConnectionGuard, io: std.Io, watcher: ?*TimeoutWatcher, stream: std.Io.net.Stream, seconds: u32) void {
+        self.* = .{ .watcher = watcher, .stream = stream, .timeout_seconds = seconds };
+        if (seconds == 0 or watcher == null) return;
+        self.last_activity_ns.store(@intCast(std.Io.Clock.awake.now(io).nanoseconds), .release);
+        watcher.?.add(self);
+    }
+
+    /// Marks that a request finished. The watcher resets the deadline at its
+    /// next tick (at most 250 ms later).
+    fn requestDone(self: *ConnectionGuard) void {
+        if (self.watcher == null or self.timeout_seconds == 0) return;
+        self.active.store(true, .release);
+    }
+
+    /// Stops watching the connection. Runs before the socket is closed.
+    fn stop(self: *ConnectionGuard) void {
+        if (self.watcher) |watcher| watcher.remove(self);
+        self.watcher = null;
     }
 };
 
@@ -1231,7 +1608,10 @@ fn connJobFail(context: *const ServeContext, job: *ConnJob, err: anyerror) worke
     // The client went away, or the deadline guard shut the socket down
     // under a stalled request: closing the connection is the whole
     // handling for that, so it is not reported as a server fault.
-    if (err != error.EndOfStream) std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    // Ordinary client disconnects are not server faults.
+    if (err != error.EndOfStream and err != error.ReadFailed) {
+        std.debug.print("\x1b[31mconnection error: {}\x1b[0m\n", .{err});
+    }
     connJobFinish(context, job);
     return .done;
 }
@@ -1245,7 +1625,7 @@ fn serveConnStep(context: *ServeContext, job: *ConnJob) worker_pool_mod.Step {
         job.started = true;
         // The deadline covers every wait in this connection, from the
         // first request head to the last response.
-        job.guard.start(io, job.stream, context.timeout_seconds);
+        job.guard.start(io, context.timeout_watcher, job.stream, context.timeout_seconds);
         // The writer holds a whole minified page plus its headers, so a
         // response leaves in one write instead of a syscall per 4 KiB.
         job.reader_impl = job.stream.reader(io, &job.reader_buf);
@@ -1309,8 +1689,12 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
     }
 
     // Request metrics: /metrics answers here when enabled, and every
-    // request's latency is recorded for the histogram.
-    {
+    // request's latency is recorded for the histogram. The whole block is
+    // skipped when neither metrics nor JSON access logs are on, so the hot
+    // static path pays no clock reads or header scans.
+    const metrics_on = telemetry.isEnabled();
+    const json_logs = telemetry.logsJson();
+    if (metrics_on or json_logs) {
         const started = std.Io.Clock.awake.now(context.io);
         const method = request.head.method;
         const target = request.head.target;
@@ -1322,11 +1706,18 @@ fn serveOneRequest(context: *const ServeContext, request: *std.http.Server.Reque
             telemetry.recordRequest(elapsed_ns, false);
             telemetry.logRequest(@tagName(method), target, elapsed_ns, false);
         }
-        if (try telemetry.respondMetrics(context.io, context.allocator, request, target, auth.headerValue(request, "authorization") orelse "")) return;
+        if (metrics_on) {
+            const path_end = std.mem.indexOfScalar(u8, target, '?') orelse target.len;
+            if (std.mem.eql(u8, target[0..path_end], "/metrics")) {
+                if (try telemetry.respondMetrics(context.io, context.allocator, request, target, auth.headerValue(request, "authorization") orelse "")) return;
+            }
+        }
     }
 
     // Native middleware (maintenance, canonical host) may answer instead.
-    {
+    // Skip the Host header scan entirely when no middleware is configured.
+    const mw = middleware.active();
+    if (mw.maintenance or mw.redirect_host != null) {
         const host = auth.headerValue(request, "host") orelse "";
         if (try middleware.check(context.allocator, request.head.target, host)) |blocked| {
             defer if (blocked.location) |location| context.allocator.free(location);
@@ -1536,7 +1927,6 @@ fn appendEncodingHeaders(headers: *std.ArrayList(std.http.Header), allocator: st
 }
 
 fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request, asset: Asset) !void {
-    const allocator = context.allocator;
     const secure = auth.isSecureRequest(request, .{ .trust_proxy_proto = context.trust_proxy_proto });
     // Assets carry their precompressed variant (computed once when they
     // entered memory), so this path never compresses per request.
@@ -1570,19 +1960,16 @@ fn respondAsset(context: *const ServeContext, request: *std.http.Server.Request,
     // A built HTML page is sent as a plain file, without the dynamic renderer
     // that issues the CSRF double-submit cookie. Without that cookie the
     // browser cannot answer `query()`, form actions or auth POSTs, so issue it
-    // here too. A request that already carries the cookie keeps it. The token
-    // and cookie live until this function returns: the header slice must stay
-    // valid until `respond` below has written it.
-    var csrf_token: ?[]u8 = null;
-    defer if (csrf_token) |token| allocator.free(token);
-    var csrf_cookie: ?[]u8 = null;
-    defer if (csrf_cookie) |cookie| allocator.free(cookie);
+    // here too. A request that already carries the cookie keeps it. Stack
+    // buffers keep this off the heap on the hot path.
+    var csrf_token_buf: [32]u8 = undefined;
+    var csrf_cookie_buf: [160]u8 = undefined;
     if (std.mem.startsWith(u8, asset.content_type, "text/html")) {
         var csrf_buf: [128]u8 = undefined;
         if (auth.readCookie(request, auth.csrf_cookie_name, &csrf_buf) == null) {
-            csrf_token = try auth.generateCsrfToken(context.io, allocator);
-            csrf_cookie = try auth.csrfCookieAlloc(allocator, csrf_token.?, secure);
-            addHeader(&header_buf, &header_count, "set-cookie", csrf_cookie.?);
+            auth.generateCsrfTokenBuf(context.io, &csrf_token_buf);
+            const n = auth.formatCsrfCookie(&csrf_cookie_buf, &csrf_token_buf, secure);
+            if (n > 0) addHeader(&header_buf, &header_count, "set-cookie", csrf_cookie_buf[0..n]);
         }
     }
     try request.respond(bytes, .{

@@ -110,11 +110,13 @@ ns build --binary
 HOST=0.0.0.0 PORT=8080 ./norsa-server
 ```
 
-The server is a ReleaseSmall, stripped binary (about 442 KiB on Linux x86-64).
-It serves the built bundle from memory and still resolves dynamic routes,
-protected pages, form actions, and queries. On Windows the CLI names the file
-`norsa-server.exe`; host and port come from `--host`, `--port`, `HOST`, or
-`PORT`.
+The server is compiled for the host target and is about 28 MB on Linux x86-64
+(28,682,888 B). It uses the same production HTTP server as `ns serve` (the
+vendored `src/httpz` event loop and worker pool). It serves the built bundle
+from memory and resolves dynamic routes, protected pages, form actions, and
+queries; dynamic route handling is checked on a dynamic site. On Windows the
+CLI names the file `norsa-server.exe`; host and port come from `--host`,
+`--port`, `HOST`, or `PORT`.
 
 Building the framework itself needs only `zig build`; there is no root `.env`
 to configure and none is read by the build.

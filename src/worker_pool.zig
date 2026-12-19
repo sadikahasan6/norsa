@@ -5,10 +5,8 @@
 //! connection, not the whole connection: when the handler answers
 //! `.again` (keep-alive: more requests may follow on this connection),
 //! the job goes back on the requeue lane and any worker may take its
-//! next request. That granularity matters — a worker parked on an idle
-//! keep-alive socket otherwise starves queued connections behind it
-//! until a timeout frees it, which is a latency cliff under ordinary
-//! browser connection counts.
+//! next request. That lets a fixed worker set multiplex many keep-alive
+//! connections instead of one worker getting pinned to one idle socket.
 //!
 //! Two lanes feed the workers, alternating fairly when both are busy:
 //! the fresh lane is bounded (`submit` blocks the accept loop when full,
@@ -22,11 +20,14 @@
 
 const std = @import("std");
 
-/// Workers in a default pool: scales with the machine, bounded so a huge
-/// host does not drown the database pool in idle connections.
+/// Workers in a default pool: one per CPU, bounded so a huge host does
+/// not drown the database pool in idle connections. The server blocks on
+/// socket reads, so more workers than cores only adds scheduling overhead:
+/// a 4-thread machine with 16 workers spent most of its time switching
+/// between runnable threads instead of serving requests.
 pub fn defaultWorkerCount() usize {
     const cpus = std.Thread.getCpuCount() catch 4;
-    return std.math.clamp(cpus * 4, 8, 64);
+    return std.math.clamp(cpus, 1, 64);
 }
 
 /// Fresh-lane capacity for a default pool of `workers` threads.
@@ -96,14 +97,6 @@ pub fn Pool(
             self.not_empty.signal(self.io);
         }
 
-        /// Queues a job for its next request. Never blocks.
-        fn requeue(self: *Self, job: *Job) void {
-            self.mutex.lockUncancelable(self.io);
-            self.again.append(std.heap.page_allocator, job) catch {};
-            self.not_empty.signal(self.io);
-            self.mutex.unlock(self.io);
-        }
-
         /// Asks workers to exit once the lanes are drained. Detached on
         /// purpose (see the module note): never joined, never freed.
         pub fn shutdown(self: *Self) void {
@@ -138,20 +131,27 @@ pub fn Pool(
         }
 
         fn workerMain(self: *Self) void {
+            self.mutex.lockUncancelable(self.io);
             while (true) {
-                self.mutex.lock(self.io) catch continue;
                 var job = self.takeNext();
                 while (job == null and !self.stopped) {
                     self.not_empty.wait(self.io, &self.mutex) catch {};
                     job = self.takeNext();
                 }
+                if (job == null) break; // stopped and drained
                 self.mutex.unlock(self.io);
-                if (job == null) return; // stopped and drained
 
-                if (handle(self.ctx, job.?) == .again) {
-                    self.requeue(job.?);
+                const step = handle(self.ctx, job.?);
+
+                // Requeue and take the next job under one lock: keep-alive
+                // requests otherwise pay a second lock and wake per request.
+                self.mutex.lockUncancelable(self.io);
+                if (step == .again) {
+                    self.again.append(std.heap.page_allocator, job.?) catch {};
+                    self.not_empty.signal(self.io);
                 }
             }
+            self.mutex.unlock(self.io);
         }
     };
 }

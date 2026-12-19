@@ -20,6 +20,7 @@
 
 const std = @import("std");
 const auth = @import("auth.zig");
+const websocket = @import("websocket/websocket.zig");
 
 /// Every WebSocket endpoint lives under this path; the rest is the room.
 pub const path_prefix = "/_norsa/ws";
@@ -28,8 +29,13 @@ pub const path_prefix = "/_norsa/ws";
 /// allocator rather than a per-request arena.
 const hub_allocator = std.heap.page_allocator;
 
+const Op = enum { text, binary, pong };
+
 const Client = struct {
-    ws: std.http.Server.WebSocket,
+    backend: union(enum) {
+        std: std.http.Server.WebSocket,
+        httpz: *websocket.Conn,
+    },
     room: []const u8,
     /// Serializes frames: the connection's own thread (pong replies) and any
     /// broadcaster may write to the same socket at the same time.
@@ -52,10 +58,26 @@ const Client = struct {
         }
     }
 
-    fn send(self: *Client, io: std.Io, data: []const u8, op: std.http.Server.WebSocket.Opcode) !void {
+    fn send(self: *Client, io: std.Io, data: []const u8, op: Op) !void {
         self.mutex.lockUncancelable(io);
         defer self.mutex.unlock(io);
-        try self.ws.writeMessage(data, op);
+        switch (self.backend) {
+            .std => |*socket| try socket.writeMessage(data, switch (op) {
+                .text => .text,
+                .binary => .binary,
+                .pong => .pong,
+            }),
+            .httpz => |conn| switch (op) {
+                .text => try conn.writeText(data),
+                .binary => try conn.writeBin(data),
+                .pong => {
+                    var buf: [125]u8 = undefined;
+                    const n = @min(data.len, buf.len);
+                    @memcpy(buf[0..n], data[0..n]);
+                    try conn.writePong(buf[0..n]);
+                },
+            },
+        }
     }
 };
 
@@ -89,7 +111,7 @@ fn leaveClient(io: std.Io, client: *Client) void {
 /// socket cannot stall the others or the sender's read loop. `data` must
 /// stay valid for the call — it points into the sender's reader buffer, so
 /// broadcasting synchronously (before the next read) is what keeps it alive.
-fn broadcast(io: std.Io, room: []const u8, op: std.http.Server.WebSocket.Opcode, data: []const u8) void {
+fn broadcast(io: std.Io, room: []const u8, op: Op, data: []const u8) void {
     var snapshot: std.ArrayList(*Client) = .empty;
     defer snapshot.deinit(hub_allocator);
     {
@@ -126,7 +148,7 @@ pub fn isWsTarget(target: []const u8) bool {
 /// The room named by a target `/_norsa/ws/chat/lobby?via=nav`: `chat/lobby`.
 /// The bare prefix is the `default` room. Query strings are not part of the
 /// room name, so tracking parameters cannot split one room into many.
-fn roomFromTarget(target: []const u8) []const u8 {
+pub fn roomFromTarget(target: []const u8) []const u8 {
     const path = std.mem.sliceTo(target, '?');
     const room = std.mem.trim(u8, path[path_prefix.len..], "/");
     return if (room.len == 0) "default" else room;
@@ -178,7 +200,7 @@ pub fn handleWebSocket(io: std.Io, request: *std.http.Server.Request, transport:
     errdefer hub_allocator.free(room);
     const client = hub_allocator.create(Client) catch return true;
     errdefer hub_allocator.destroy(client);
-    client.* = .{ .ws = socket, .room = room };
+    client.* = .{ .backend = .{ .std = socket }, .room = room };
     joinClient(io, client) catch return true;
 
     // The handshake waited in the connection's buffered writer until now.
@@ -195,12 +217,58 @@ pub fn handleWebSocket(io: std.Io, request: *std.http.Server.Request, transport:
         switch (message.opcode) {
             // std hands pings to the caller instead of answering them.
             .ping => client.send(io, message.data, .pong) catch break,
-            .text, .binary => broadcast(io, client.room, message.opcode, message.data),
+            .text => broadcast(io, client.room, .text, message.data),
+            .binary => broadcast(io, client.room, .binary, message.data),
             else => {},
         }
     }
     return true;
 }
+
+/// httpz WebSocket handler for production rooms. The connection is registered
+/// after the 101 reply is written (`afterInit`) so broadcasts cannot reach the
+/// socket ahead of the handshake.
+pub const HttpzHandler = struct {
+    pub const Init = struct {
+        io: std.Io,
+        room: []const u8,
+    };
+
+    io: std.Io,
+    conn: *websocket.Conn,
+    room: []u8,
+    client: ?*Client = null,
+
+    pub fn init(conn: *websocket.Conn, ctx: Init) !HttpzHandler {
+        const room = hub_allocator.dupe(u8, ctx.room) catch return error.OutOfMemory;
+        return .{ .io = ctx.io, .conn = conn, .room = room };
+    }
+
+    pub fn afterInit(self: *HttpzHandler) !void {
+        const client = hub_allocator.create(Client) catch return error.OutOfMemory;
+        client.* = .{ .backend = .{ .httpz = self.conn }, .room = self.room };
+        joinClient(self.io, client) catch {
+            hub_allocator.destroy(client);
+            return error.OutOfMemory;
+        };
+        self.client = client;
+    }
+
+    pub fn clientMessage(self: *HttpzHandler, data: []const u8, kind: websocket.MessageType) !void {
+        if (self.client) |client| {
+            broadcast(self.io, client.room, if (kind == .text) .text else .binary, data);
+        }
+    }
+
+    pub fn close(self: *HttpzHandler) void {
+        if (self.client) |client| {
+            self.client = null;
+            leaveClient(self.io, client);
+        } else {
+            hub_allocator.free(self.room);
+        }
+    }
+};
 
 test "room names come from the path after the prefix" {
     const cases = [_]struct { target: []const u8, room: []const u8 }{

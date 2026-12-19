@@ -5,6 +5,7 @@ const proto = @import("../proto.zig");
 const buffer = @import("../buffer.zig");
 const CompressionOpts = @import("../websocket.zig").Compression;
 const ServerHandshake = @import("../server/handshake.zig").Handshake;
+const ensureTestServer = @import("../server/server.zig").ensureTestServer;
 
 const Io = std.Io;
 const ascii = std.ascii;
@@ -1240,6 +1241,7 @@ test "Client: handshake fragmented reads" {
 }
 
 test "Client: write/read" {
+    try ensureTestServer();
     var client = try Client.init(t.io, t.allocator, .{
         .port = 9292,
         .host = "127.0.0.1",
@@ -1262,6 +1264,7 @@ test "Client: write/read" {
 }
 
 test "Client: close with code" {
+    try ensureTestServer();
     var client = try Client.init(t.io, t.allocator, .{
         .port = 9292,
         .host = "127.0.0.1",
@@ -1276,6 +1279,7 @@ test "Client: close with code" {
 }
 
 test "Client: with code and reason" {
+    try ensureTestServer();
     var client = try Client.init(t.io, t.allocator, .{
         .port = 9292,
         .host = "127.0.0.1",
@@ -1290,6 +1294,7 @@ test "Client: with code and reason" {
 }
 
 test "Client: Handler" {
+    try ensureTestServer();
     var h = try ClientHandler.init(t.io, t.allocator);
     defer h.deinit();
 

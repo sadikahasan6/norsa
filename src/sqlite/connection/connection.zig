@@ -7611,6 +7611,9 @@ pub const Connection = struct {
                     _ = updateIndex;
                 }
                 try self.recomputeGeneratedColumns(tbl, row.values, true);
+                if (Schema.rowidAliasColumn(tbl)) |alias| {
+                    if (row.values[alias] == .integer) row.rowid = @bitCast(row.values[alias].integer);
+                }
                 try self.fireTriggers(store, tbl, .after, .update, candidate, oldSnapshot, value.columns);
                 changes += 1;
                 try affectedRows.append(self.allocator, row.values);
@@ -7640,13 +7643,25 @@ pub const Connection = struct {
         }
         var affectedRows = std.ArrayList([]const Value).empty;
         defer affectedRows.deinit(self.allocator);
+        // Select target rows before any row changes. A WHERE subquery can read
+        // the same table (a job claim uses `WHERE id = (SELECT id ... ORDER BY
+        // ... LIMIT 1)`); re-running it after an earlier row changed would pick
+        // and change more rows. A set of rowids keeps the main pass linear.
+        var targets: std.AutoHashMapUnmanaged(u64, void) = .empty;
+        defer targets.deinit(self.allocator);
+        for (tbl.rows.items) |row| {
+            if (try self.matches(tbl, row.values, value.condition, parameters)) try targets.put(self.allocator, row.rowid, {});
+        }
         var changes: usize = 0;
-        var cursor: usize = 0;
-        outer: while (cursor < tbl.rows.items.len) {
-            var rowIndex = cursor;
-            cursor += 1;
-            var row = &tbl.rows.items[rowIndex];
-            if (!(try self.matches(tbl, row.values, value.condition, parameters))) continue :outer;
+        var rowIndex: usize = 0;
+        update_rows: while (rowIndex < tbl.rows.items.len) {
+            if (!targets.contains(tbl.rows.items[rowIndex].rowid)) {
+                rowIndex += 1;
+                continue;
+            }
+            var currentIndex = rowIndex;
+            rowIndex += 1;
+            var row = &tbl.rows.items[currentIndex];
             const candidate = try self.allocator.alloc(Value, row.values.len);
             defer {
                 for (value.columns, value.values) |name, expr| {
@@ -7666,14 +7681,14 @@ pub const Connection = struct {
                 const index = try columnIndex(tbl, name);
                 var newValue = try self.eval(tbl, row.values, expr, parameters);
                 if (newValue == .null and tbl.columns[index].notNull) {
-                    if (effectiveConflict(value.conflict, tbl.columns[index].conflict) == .ignore) continue :outer;
+                    if (effectiveConflict(value.conflict, tbl.columns[index].conflict) == .ignore) continue :update_rows;
                     return error.ConstraintViolation;
                 }
                 if (tbl.strict) {
                     const oldTemp = newValue;
                     newValue = Schema.coerceStrict(self.allocator, tbl.columns[index].typeName, newValue) catch |err| {
                         if (evalOwnsResult(expr)) self.freeConcatText(oldTemp);
-                        if (err == error.ConstraintViolation and effectiveConflict(value.conflict, tbl.columns[index].conflict) == .ignore) continue :outer;
+                        if (err == error.ConstraintViolation and effectiveConflict(value.conflict, tbl.columns[index].conflict) == .ignore) continue :update_rows;
                         return err;
                     };
                     self.freeSupersededStrictTemp(expr, oldTemp, newValue);
@@ -7682,19 +7697,21 @@ pub const Connection = struct {
             }
             try self.recomputeGeneratedColumns(tbl, candidate, false);
             try self.fireTriggers(store, tbl, .before, .update, candidate, row.values, value.columns);
-            store.validateUpdate(tbl, rowIndex, candidate) catch |err| {
+            store.validateUpdate(tbl, currentIndex, candidate) catch |err| {
                 if (err != error.ConstraintViolation) return err;
                 switch (effectiveConflict(value.conflict, store.lastConstraintConflict)) {
-                    .ignore => continue :outer,
+                    .ignore => continue :update_rows,
                     .replace => {
-                        while (try conflicts.conflictRow(self.allocator, store, tbl, candidate, rowIndex)) |bad| {
+                        while (try conflicts.conflictRow(self.allocator, store, tbl, candidate, currentIndex)) |bad| {
                             try self.deleteRowAt(store, tbl, bad);
-                            if (bad < rowIndex) rowIndex -= 1;
-                            if (rowIndex >= tbl.rows.items.len) continue :outer;
-                            row = &tbl.rows.items[rowIndex];
-                            if (!(try self.matches(tbl, row.values, value.condition, parameters))) continue :outer;
+                            if (bad < currentIndex) {
+                                currentIndex -= 1;
+                                rowIndex -= 1;
+                                if (currentIndex >= tbl.rows.items.len) continue :update_rows;
+                                row = &tbl.rows.items[currentIndex];
+                            }
                         }
-                        try store.validateUpdate(tbl, rowIndex, candidate);
+                        try store.validateUpdate(tbl, currentIndex, candidate);
                     },
                     else => return err,
                 }
@@ -7702,7 +7719,7 @@ pub const Connection = struct {
             fkActions.applyUpdateActions(self.allocator, store, tbl.name, row.values, candidate) catch |err| {
                 if (err != error.ConstraintViolation) return err;
                 switch (effectiveConflict(value.conflict, store.lastConstraintConflict)) {
-                    .ignore => continue :outer,
+                    .ignore => continue :update_rows,
                     else => return err,
                 }
             };
@@ -7750,6 +7767,10 @@ pub const Connection = struct {
                 if (ownedResult and !valueBorrowsFrom(newValue, &.{ row.values, candidate })) self.freeConcatText(newValue);
             }
             try self.recomputeGeneratedColumns(tbl, row.values, true);
+            // Keep the stored rowid in step when the alias column changes.
+            if (Schema.rowidAliasColumn(tbl)) |alias| {
+                if (row.values[alias] == .integer) row.rowid = @bitCast(row.values[alias].integer);
+            }
             changes += 1;
             try affectedRows.append(self.allocator, row.values);
             try self.fireTriggers(store, tbl, .after, .update, candidate, oldSnapshot, value.columns);
@@ -7779,23 +7800,32 @@ pub const Connection = struct {
             }
             affectedRows.deinit(self.allocator);
         }
+        // Select targets before deleting any row, for the same reason as
+        // UPDATE: a subquery in WHERE must see the pre-statement table.
+        var targets: std.AutoHashMapUnmanaged(u64, void) = .empty;
+        defer targets.deinit(self.allocator);
+        for (tbl.rows.items) |row| {
+            if (try self.matches(tbl, row.values, value.condition, parameters)) try targets.put(self.allocator, row.rowid, {});
+        }
         var changes: usize = 0;
         var index: usize = 0;
         while (index < tbl.rows.items.len) {
-            if (try self.matches(tbl, tbl.rows.items[index].values, value.condition, parameters)) {
-                try self.fireTriggers(store, tbl, .before, .delete, null, tbl.rows.items[index].values, &.{});
-                try fkActions.applyDeleteActions(self.allocator, store, tbl.name, tbl.rows.items[index].values);
-                const row = tbl.rows.orderedRemove(index);
-                try self.fireTriggers(store, tbl, .after, .delete, null, row.values, &.{});
-                if (value.returning.len > 0) {
-                    const cloned = try self.allocator.alloc(Value, row.values.len);
-                    for (row.values, 0..) |item, i| cloned[i] = try self.copyValue(item);
-                    try affectedRows.append(self.allocator, cloned);
-                }
-                for (row.values) |item| if (item == .text) self.allocator.free(item.text) else if (item == .blob) self.allocator.free(item.blob);
-                self.allocator.free(row.values);
-                changes += 1;
-            } else index += 1;
+            if (!targets.contains(tbl.rows.items[index].rowid)) {
+                index += 1;
+                continue;
+            }
+            try self.fireTriggers(store, tbl, .before, .delete, null, tbl.rows.items[index].values, &.{});
+            try fkActions.applyDeleteActions(self.allocator, store, tbl.name, tbl.rows.items[index].values);
+            const row = tbl.rows.orderedRemove(index);
+            try self.fireTriggers(store, tbl, .after, .delete, null, row.values, &.{});
+            if (value.returning.len > 0) {
+                const cloned = try self.allocator.alloc(Value, row.values.len);
+                for (row.values, 0..) |item, i| cloned[i] = try self.copyValue(item);
+                try affectedRows.append(self.allocator, cloned);
+            }
+            for (row.values) |item| if (item == .text) self.allocator.free(item.text) else if (item == .blob) self.allocator.free(item.blob);
+            self.allocator.free(row.values);
+            changes += 1;
         }
         if (value.returning.len > 0) {
             const sliceOfSlices = try self.allocator.alloc([]const Value, affectedRows.items.len);

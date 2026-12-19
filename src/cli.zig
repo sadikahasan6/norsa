@@ -1213,6 +1213,17 @@ fn runJobsWork(init: std.process.Init, job_args: []const []const u8) !void {
     if (try resolveMailSettings(init, io, allocator)) |mail_settings| jobs.mail_settings = mail_settings;
 
     std.debug.print("Running jobs from queue \x1b[36m{s}\x1b[0m{s}.\n", .{ queue, if (once) " (once)" else " (Ctrl+C to stop)" });
+    if (once) {
+        // Recurring entries first: each due one becomes a normal job.
+        const scheduled = jobs.runDueSchedules(io, allocator) catch 0;
+        if (scheduled > 0) std.debug.print("Enqueued {d} scheduled job(s).\n", .{scheduled});
+        const ran = jobs.drain(io, allocator, queue) catch |err| {
+            std.debug.print("\x1b[31mjob runner: {}\x1b[0m\n", .{err});
+            std.process.exit(1);
+        };
+        if (ran == 0) std.debug.print("No pending jobs.\n", .{});
+        return;
+    }
     while (true) {
         // Recurring entries first: each due one becomes a normal job.
         const scheduled = jobs.runDueSchedules(io, allocator) catch 0;
@@ -1221,10 +1232,6 @@ fn runJobsWork(init: std.process.Init, job_args: []const []const u8) !void {
             std.debug.print("\x1b[31mjob runner: {}\x1b[0m\n", .{err});
             std.process.exit(1);
         };
-        if (once) {
-            if (!ran) std.debug.print("No pending jobs.\n", .{});
-            return;
-        }
         if (!ran) std.Io.sleep(io, std.Io.Duration.fromMilliseconds(1000), .awake) catch {};
     }
 }
@@ -1474,8 +1481,13 @@ fn printMailReadHelp() !void {
             "  --limit <n>      Show the newest n messages (default 10)\n" ++
             "  --show <seq>     Print the whole message with that sequence number\n" ++
             "  --folders        List the folders and exit\n" ++
-            "\x1b[34mEnvironment:\x1b[0m MAIL_HOST, MAIL_PORT (143 plain, 993 tls),\n" ++
-            "  MAIL_USERNAME, MAIL_PASSWORD, MAIL_INSECURE=1 for self-signed servers.\n",
+            "\x1b[34mEnvironment:\x1b[0m\n" ++
+            "  MAIL_HOST            IMAP server (default 127.0.0.1)\n" ++
+            "  MAIL_IMAP_PORT       IMAP port (default: MAIL_PORT, then 143 none/starttls, 993 tls)\n" ++
+            "  MAIL_PORT            Shared port fallback (default: 25 none, 587 starttls, 465 tls)\n" ++
+            "  MAIL_ENCRYPTION      none | starttls | tls (implicit)\n" ++
+            "  MAIL_USERNAME, MAIL_PASSWORD\n" ++
+            "  MAIL_INSECURE=1      Skip TLS certificate checks (local dev)\n",
         .{},
     );
 }
@@ -1522,14 +1534,27 @@ fn runMailRead(init: std.process.Init, read_args: []const []const u8) !void {
         std.debug.print("MAIL_USERNAME is not set. Add it to .env to read mail.\n", .{});
         std.process.exit(2);
     };
+    const imap_encryption: imap.Encryption = switch (encryption) {
+        .none => .none,
+        .starttls => .starttls,
+        .tls => .tls,
+    };
+    // MAIL_IMAP_PORT wins when set and valid; an invalid value falls through to
+    // MAIL_PORT, then to the encryption default (143 none/starttls, 993 tls).
+    var port: u16 = 0;
+    if (try envSetting(init, io, allocator, "MAIL_IMAP_PORT")) |value| {
+        port = parsePort(value) catch 0;
+    }
+    if (port == 0) {
+        if (try envSetting(init, io, allocator, "MAIL_PORT")) |value| {
+            port = parsePort(value) catch 0;
+        }
+    }
+    if (port == 0) port = imap.defaultPort(imap_encryption);
     const settings = imap.Settings{
         .host = (try envSetting(init, io, allocator, "MAIL_HOST")) orelse "127.0.0.1",
-        .port = if (try envSetting(init, io, allocator, "MAIL_IMAP_PORT")) |value| (parsePort(value) catch 143) else 143,
-        .encryption = switch (encryption) {
-            .none => .none,
-            .starttls => .starttls,
-            .tls => .tls,
-        },
+        .port = port,
+        .encryption = imap_encryption,
         .username = username,
         .password = (try envSetting(init, io, allocator, "MAIL_PASSWORD")) orelse "",
         .insecure = insecure,
@@ -1661,15 +1686,25 @@ fn printInitMailHelp() !void {
     );
 }
 
+const init_gitignore = "dist/\ndist-static/\n.env\ndb/\nbackups/\nstorage/\nnorsa-server\n";
+
+const init_help_subcommands =
+    "  db            Configure a database in .env. Asks which engine to use\n" ++
+    "                (SQLite or PostgreSQL) when it is run on a terminal.\n" ++
+    "  auth          Add the /auth and /protected demo pages. Needs a\n" ++
+    "                configured, reachable database first.\n" ++
+    "  data          Add the sample todo page at /data. Needs a configured\n" ++
+    "                database first.\n" ++
+    "  admin         Generate CRUD admin pages from the project database.\n" ++
+    "  mail          Write the MAIL_* settings into .env with local\n" ++
+    "                development defaults.\n";
+
 fn printInitHelp() !void {
     std.debug.print(
         "\x1b[32mCreate a Norsa project in the current directory.\x1b[0m\n" ++
-            "Usage: ns init [db|auth] [flags]\n" ++
+            "Usage: ns init [db|auth|data|admin|mail] [flags]\n" ++
             "\x1b[34mSubcommands:\x1b[0m\n" ++
-            "  db            Configure a database in .env. Asks which engine to use\n" ++
-            "                (SQLite or PostgreSQL) when it is run on a terminal.\n" ++
-            "  auth          Add the /auth and /protected demo pages. Needs a\n" ++
-            "                configured, reachable database first.\n" ++
+            init_help_subcommands ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  --help, -h    Show help for ns or a command\n",
         .{},
@@ -2035,7 +2070,7 @@ pub fn run(init: std.process.Init) !void {
             }
             return initializeData(init);
         }
-        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth] [--help]\n", .{next_arg});
+        std.debug.print("Unknown option for `ns init`: {s}. Usage: ns init [db|auth|data|admin|mail] [--help]\n", .{next_arg});
         std.process.exit(2);
     }
     return printHelp();
@@ -2336,7 +2371,7 @@ fn initializeProject(init: std.process.Init) !void {
     ;
     const library_created = extractStarterLibrary(init) catch |err| return err;
     const env_created = createTemplateFile(init.io, ".env", env_template) catch |err| return err;
-    const gitignore_created = createTemplateFile(init.io, ".gitignore", "dist/\ndist-static/\n") catch |err| return err;
+    const gitignore_created = createTemplateFile(init.io, ".gitignore", init_gitignore) catch |err| return err;
     const favicon_created = createTemplateFile(init.io, "public/favicon.svg", build_options.favicon) catch |err| return err;
     const index_created = createTemplateFile(init.io, "src/index.html", "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n</head>\n<body>\n    <Norsa />\n</body>\n</html>\n") catch |err| return err;
     const stylesheet_created = createTemplateFile(init.io, "src/layout.css", default_layout_css) catch |err| return err;
@@ -5219,7 +5254,8 @@ const debug_bar_client =
     \\  '.nd-tl-scale{position:relative;height:14px;color:var(--nd-faint);font:10px/1.4 ui-monospace,Menlo,monospace;text-transform:none;letter-spacing:0}' +
     \\  '.nd-tl-scale span{position:absolute;white-space:nowrap}' +
     \\  '.nd-note{grid-column:1/-1;margin:8px 0;padding:8px 10px;border-radius:8px;background:var(--nd-soft);color:var(--nd-note);font-size:12px;white-space:pre-wrap;word-break:break-word}' +
-    \\  '.nd-code{grid-column:1/-1;margin:8px 0 0;padding:9px 10px;border-radius:8px;background:var(--nd-codebg);border:1px solid var(--nd-line);color:var(--nd-fg);font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}' +
+    \\  '.nd-code-wrap{grid-column:1/-1;min-width:0;margin:8px 0 0}' +
+    \\  '.nd-code{display:block;box-sizing:border-box;margin:0;padding:9px 10px;border-radius:8px;background:var(--nd-codebg);border:1px solid var(--nd-line);color:var(--nd-fg);font:12px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;max-height:150px;overflow:auto}' +
     \\  '.nd-actions{grid-column:1/-1;display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}' +
     \\  '.nd-action{background:var(--nd-chip);border:1px solid var(--nd-hoverline);color:var(--nd-fg2);font:12px/1 ui-sans-serif,system-ui,sans-serif;border-radius:7px;padding:7px 10px;cursor:pointer}' +
     \\  '.nd-action:hover{border-color:var(--nd-hoverline);color:var(--nd-fg)}' +
@@ -5687,7 +5723,7 @@ const debug_bar_client =
     \\    frag.appendChild(row('Last status', last.status, last.status >= 400 ? 'warn' : 'ok'));
     \\    frag.appendChild(row('Last duration', fmtMs(last.ms)));
     \\    frag.appendChild(section('Last statement'));
-    \\    frag.appendChild(el('pre', 'nd-code', last.sql || '(empty)'));
+    \\    { const wrap = el('div', 'nd-code-wrap'); wrap.appendChild(el('pre', 'nd-code', last.sql || '(empty)')); frag.appendChild(wrap); }
     \\  } else {
     \\    frag.appendChild(note('No query(sql, params) call has run in this tab yet.'));
     \\  }
@@ -6469,6 +6505,32 @@ test "init command and help are recognized" {
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "serve", "--help" }) == .serve_help);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init" }) == .init);
     try std.testing.expect(cliMode(&[_][]const u8{ "ns", "init", "--help" }) == .init_help);
+}
+
+test "init gitignore hides secrets, local data and the standalone server" {
+    // Guard the generated .gitignore: .env, the SQLite database and its
+    // backups, uploads, and the standalone binary are all local artifacts.
+    const required = [_][]const u8{ ".env", "db/", "backups/", "storage/", "norsa-server" };
+    var lines = std.mem.splitScalar(u8, init_gitignore, '\n');
+    for (required) |entry| {
+        var found = false;
+        lines.reset();
+        while (lines.next()) |line| {
+            if (std.mem.eql(u8, line, entry)) {
+                found = true;
+                break;
+            }
+        }
+        try std.testing.expect(found);
+    }
+}
+
+test "init help lists every subcommand" {
+    // Guard the init help against dropping a subcommand that exists.
+    const required = [_][]const u8{ "  db ", "  auth ", "  data ", "  admin ", "  mail " };
+    for (required) |entry| {
+        try std.testing.expect(std.mem.indexOf(u8, init_help_subcommands, entry) != null);
+    }
 }
 
 test "help command shows help" {

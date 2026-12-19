@@ -25,7 +25,8 @@ MAIL_FROM=Norsa <norsa@localhost>
 - Variable — Default — Meaning
 
 - MAIL_HOST — 127.0.0.1 — SMTP server address.
-- MAIL_PORT — 25 · 587 · 465 — Port; defaults follow the encryption (25 none, 587 starttls, 465 tls).
+- MAIL_PORT — follows encryption — Port; defaults follow the encryption. SMTP: 25 none, 587 starttls, 465 tls. IMAP: 143 none/starttls, 993 tls.
+- MAIL_IMAP_PORT — MAIL_PORT — IMAP port for ns mail:read ; overrides MAIL_PORT , then the encryption default.
 - MAIL_ENCRYPTION — none — none , starttls , or tls (implicit).
 - MAIL_USERNAME — — — AUTH PLAIN user, when the server requires one.
 - MAIL_PASSWORD — — — AUTH PLAIN password.
@@ -67,7 +68,7 @@ ns mail:read --folders             # list folders
 ns mail:read --show 42             # print one whole message
 ```
 
-Reads over IMAP from the same `MAIL_HOST`, `MAIL_USERNAME` and `MAIL_PASSWORD` (port 143 plain or 993 TLS). Servers usually refuse a plaintext login, so set `MAIL_ENCRYPTION=starttls` (or `tls` for 993) - and `MAIL_INSECURE=1` for a self-signed local server. In project code, `src/imap.zig` exposes the same client: `listFolders`, `select`, `searchAll` and `fetch`.
+Reads over IMAP from the same `MAIL_HOST`, `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. The port comes from `MAIL_IMAP_PORT` when set, otherwise `MAIL_PORT`, then the encryption default (143 for `none`/`starttls`, 993 for `tls` implicit). Servers usually refuse a plaintext login, so set `MAIL_ENCRYPTION=starttls` (or `tls` for port 993) - and `MAIL_INSECURE=1` for a self-signed local server. In project code, `src/imap.zig` exposes the same client: `listFolders`, `select`, `searchAll` and `fetch`.
 
 ## Attachments
 

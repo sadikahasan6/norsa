@@ -354,10 +354,12 @@ fn buildTableBtree(allocator: std.mem.Allocator, pageBuilder: *PageBuilder, tabl
     }
     defer if (storedValues) |sv| allocator.free(sv);
 
-    for (table.rows.items, 0..) |row, rowIndex| {
+    for (table.rows.items) |row| {
         // Stable rowid: a deleted row leaves a gap; survivors keep their
         // numbers. Positional numbering would renumber every later row.
-        const rowid: u64 = if (row.rowid != 0) row.rowid else @intCast(rowIndex + 1);
+        // A rowid of 0 is a real key (an explicit INTEGER PRIMARY KEY 0),
+        // so do not replace it with a positional number.
+        const rowid: u64 = row.rowid;
         const valuesToStore = if (storedValues) |sv| blk: {
             var destIdx: usize = 0;
             for (table.columns, 0..) |col, colIdx| {

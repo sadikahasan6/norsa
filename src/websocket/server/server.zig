@@ -2026,19 +2026,34 @@ const t = @import("../t.zig");
 var test_thread: Thread = undefined;
 var test_server: Server(TestHandler) = undefined;
 var global_test_allocator = std.heap.DebugAllocator(.{}){};
+var test_server_mutex: std.atomic.Mutex = .unlocked;
+var test_server_started = false;
 
-test "tests:beforeAll" {
+pub fn ensureTestServer() !void {
+    while (!test_server_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer test_server_mutex.unlock();
+    if (test_server_started) return;
     test_server = try Server(TestHandler).init(t.io, global_test_allocator.allocator(), .{
         .port = 9292,
         .address = "127.0.0.1",
     });
     test_thread = try test_server.listenInNewThread({});
+    test_server_started = true;
 }
 
-test "tests:afterAll" {
-    test_server.stop();
-    test_thread.join();
-    test_server.deinit();
+test "00:beforeAll" {
+    try ensureTestServer();
+}
+
+test "zz:afterAll" {
+    while (!test_server_mutex.tryLock()) std.atomic.spinLoopHint();
+    defer test_server_mutex.unlock();
+    if (test_server_started) {
+        test_server.stop();
+        test_thread.join();
+        test_server.deinit();
+        test_server_started = false;
+    }
     try t.expectEqual(0, global_test_allocator.detectLeaks());
 }
 
@@ -2157,6 +2172,7 @@ test "Conn: close" {
 }
 
 fn testStream(handshake: bool) !Io.net.Stream {
+    try ensureTestServer();
     const address = try Io.net.IpAddress.parse("127.0.0.1", 9292);
     const stream = try address.connect(t.io, .{ .mode = .stream });
 

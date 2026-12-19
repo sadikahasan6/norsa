@@ -870,7 +870,7 @@ ns build --binary
 HOST=0.0.0.0 PORT=8080 ./norsa-server
 ```
 
-The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The binary is ReleaseSmall and stripped; on Linux x86-64 it is about 5.0 MiB (5,205,728 B) in the current build.
+The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The server uses the same production HTTP server as `ns serve` (the vendored `src/httpz` event loop and worker pool). It is compiled for the host target; on Linux x86-64 it is about 28 MB (28,682,888 B) in the current build. Dynamic routes, protected pages, form actions, and queries are resolved per request, and dynamic route support is checked on a dynamic site.
 
 Portable
 
@@ -1041,32 +1041,32 @@ Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Ever
 
 ## Results
 
-Median of 3 runs (50 connections, 10 s each, autocannon). 30 successful runs, zero errors. This run used the current httpz-based Norsa build (working tree) rebuilt with `ns build --binary`; Django was skipped because its bench venv was stale on this machine.
+Session `clean-httpz-20261219`: median of 3 runs (2 load-generator worker threads, 50 connections, 10 s each, autocannon). 30 successful runs, zero errors. Norsa uses the current standalone server from the 0.1.5 tree (`production.serve` on the vendored `src/httpz` event loop and worker pool, about 28 MB, 28,682,888 B). It is about 12% below Ziex on both `/plaintext` and `/html`. Django was skipped because its bench venv is stale on this machine.
 
 - Place — Framework — Endpoint — Median req/s — Avg latency — p99 latency — Bytes/resp
 
-- 1st — ziex — /plaintext — 12,456 — 3.52 ms — 13 ms — 70
-- 2nd — axum — /plaintext — 12,358 — 3.53 ms — 10 ms — 130
-- 3rd — norsa — /plaintext — 11,173 — 4.00 ms — 13 ms — 202
-- 4th — sveltekit — /plaintext — 4,224 — 11.32 ms — 34 ms — 136
-- 5th — laravel — /plaintext — 2,170 — 22.98 ms — 83 ms — 1,078
-- 1st — ziex — /html — 12,322 — 3.57 ms — 12 ms — 287
-- 2nd — norsa — /html — 11,358 — 3.92 ms — 12 ms — 459
-- 3rd — axum — /html — 10,931 — 4.06 ms — 13 ms — 387
-- 4th — laravel — /html — 2,120 — 23.43 ms — 78 ms — 1,336
-- 5th — sveltekit — /html — 1,548 — 31.84 ms — 85 ms — 4,201
+- 1st — ziex — /plaintext — 29,093 — 1.28 ms — 5.00 ms — 70
+- 2nd — axum — /plaintext — 27,064 — 1.38 ms — 5.00 ms — 130
+- 3rd — norsa — /plaintext — 25,669 — 1.45 ms — 5.00 ms — 490
+- 4th — sveltekit — /plaintext — 4,365 — 10.96 ms — 30.00 ms — 136
+- 5th — laravel — /plaintext — 3,250 — 14.86 ms — 46.00 ms — 1,078
+- 1st — ziex — /html — 26,893 — 1.40 ms — 5.00 ms — 287
+- 2nd — axum — /html — 26,752 — 1.40 ms — 6.00 ms — 387
+- 3rd — norsa — /html — 23,723 — 1.60 ms — 7.00 ms — 843
+- 4th — laravel — /html — 2,146 — 22.81 ms — 93.00 ms — 1,336
+- 5th — sveltekit — /html — 1,882 — 26.13 ms — 55.00 ms — 4,201
 
 ## When and where
-- Run (this page): 2026-12-17 (+06:00), clean machine, full suite (Django skipped: stale local venv path).
-- Where: loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux (x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are modest; treat comparisons as relative.
+- Run (this page): session `clean-httpz-20261219`, 2026-12-19 08:45 (+06:00), clean machine, full suite except Django (stale bench venv). Raw files live in one isolated session folder, the harness refuses a busy port and checks the server process, both endpoints are warmed up, and each binary’s SHA-256 is recorded.
+- Where: loopback (127.0.0.1) on the maintainer’s machine — Intel Core i5-3230M (2 cores / 4 threads) @ 2.6 GHz, 7 GiB RAM, CachyOS Linux 7.3.9 (x86_64). The load generator shares the same 4 threads with the server under test, so absolute numbers are relative.
 
 ## Versions and sizes
 
 - Framework — Version built — Server binary — Notes
 
-- Norsa — 0.1.4 working tree (httpz) — 5,205,728 B — ReleaseSmall, linux-musl x86_64 standalone; Zig 0.17.1
+- Norsa — 0.1.5 tree — 28,682,888 B — ReleaseFast, native linux x86_64 standalone (production.serve on vendored src/httpz); Zig 0.17.1
 - Axum — 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) — 1,844,728 B — Release build; Rust 1.100.1
-- Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10 (not measured this run)
+- Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10 (not measured: stale venv)
 - SvelteKit — 3.5.2 — — (interpreter) — adapter-node build on Bun 1.4.5
 - Ziex — 0.2.0-dev — 16,544,568 B — Release-fast bundle; SQLite/KV features compiled in
 - Laravel Rust — framework 0.3.0 — 40,837,816 B — Release build; SQLite, memory session/cache
@@ -1074,8 +1074,8 @@ Median of 3 runs (50 connections, 10 s each, autocannon). 30 successful runs, ze
 Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bun 1.4.5 · Python 3.14.10.
 
 ## Methodology
-- Load: autocannon, 50 connections, 10 s per run, 3 runs per endpoint, median reported; warmup before measuring.
-- Norsa: standalone server binary from `ns build --binary` (ReleaseSmall), serving the prebuilt bundle from memory; dynamic routes render per request.
+- Load: autocannon 8.0.0, 2 load-generator worker threads (`-w 2`), 50 connections, 10 s per run, 3 runs per endpoint, median reported; both endpoints warmed up (10 connections, 2 s). A single autocannon process caps near 17k req/s on this 4-thread host, so 2 workers keep the load generator above the servers. Sessions are isolated under `results/raw/<session>/`; the summary reads only one session.
+- Norsa: standalone server binary built from the current tree (ReleaseFast, 28,682,888 B), serving `dist/` from memory via `production.serve` on the vendored `src/httpz` event loop and worker pool. Security headers and the HTML CSRF cookie are kept; dynamic routes render per request.
 - Axum: release binary, multi-thread Tokio runtime.
 - Django: Gunicorn sync workers (2 × 2 threads), `DEBUG=False`.
 - SvelteKit: adapter-node build executed on the Bun runtime.
@@ -1085,7 +1085,8 @@ Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bu
 ## Reading the numbers
 - `/plaintext` mostly measures framework + HTTP-stack overhead per request; `/html` adds template/render work.
 - Bytes/resp counts headers (autocannon throughput). Norsa’s larger response size comes from security headers and a CSRF cookie on HTML; the other bare handlers send minimal headers.
-- Rank is per endpoint by median req/s (1st = highest). Absolute numbers vary by machine/load; treat comparisons as relative.
+- Norsa and Ziex both use the vendored httpz stack with similar settings (one event-loop worker and 4 request-pool threads). Norsa’s server CPU per request measured at or below Ziex’s (about 18.2 µs vs 18.3 µs on `/plaintext`, and 21.6 µs vs 25.1 µs on `/html` in a short paired diagnostic). Raising the load generator to 4 workers and 100 connections narrowed the gap to about 5% (39,144 vs 41,202 req/s on `/plaintext`), so the 2-worker session gap is mostly response-size parsing in the shared load generator: Norsa keeps its security headers (about 420 extra bytes per `/plaintext` response and 556 on `/html`).
+- Rank is per endpoint by median req/s (1st = highest). Absolute numbers vary by machine/load and run-to-run spread is reported in the session summary; treat comparisons as relative.
 
 [← Development toolbar](/docs/devtools) [Production →](/docs/production)
 
@@ -1186,7 +1187,8 @@ MAIL_FROM=Norsa <norsa@localhost>
 - Variable — Default — Meaning
 
 - MAIL_HOST — 127.0.0.1 — SMTP server address.
-- MAIL_PORT — 25 · 587 · 465 — Port; defaults follow the encryption (25 none, 587 starttls, 465 tls).
+- MAIL_PORT — follows encryption — Port; defaults follow the encryption. SMTP: 25 none, 587 starttls, 465 tls. IMAP: 143 none/starttls, 993 tls.
+- MAIL_IMAP_PORT — MAIL_PORT — IMAP port for ns mail:read ; overrides MAIL_PORT , then the encryption default.
 - MAIL_ENCRYPTION — none — none , starttls , or tls (implicit).
 - MAIL_USERNAME — — — AUTH PLAIN user, when the server requires one.
 - MAIL_PASSWORD — — — AUTH PLAIN password.
@@ -1228,7 +1230,7 @@ ns mail:read --folders             # list folders
 ns mail:read --show 42             # print one whole message
 ```
 
-Reads over IMAP from the same `MAIL_HOST`, `MAIL_USERNAME` and `MAIL_PASSWORD` (port 143 plain or 993 TLS). Servers usually refuse a plaintext login, so set `MAIL_ENCRYPTION=starttls` (or `tls` for 993) - and `MAIL_INSECURE=1` for a self-signed local server. In project code, `src/imap.zig` exposes the same client: `listFolders`, `select`, `searchAll` and `fetch`.
+Reads over IMAP from the same `MAIL_HOST`, `MAIL_ENCRYPTION`, `MAIL_USERNAME` and `MAIL_PASSWORD`. The port comes from `MAIL_IMAP_PORT` when set, otherwise `MAIL_PORT`, then the encryption default (143 for `none`/`starttls`, 993 for `tls` implicit). Servers usually refuse a plaintext login, so set `MAIL_ENCRYPTION=starttls` (or `tls` for port 993) - and `MAIL_INSECURE=1` for a self-signed local server. In project code, `src/imap.zig` exposes the same client: `listFolders`, `select`, `searchAll` and `fetch`.
 
 ## Attachments
 

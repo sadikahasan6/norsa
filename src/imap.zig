@@ -2,8 +2,9 @@
 //!
 //! `ns mail:read` uses it to list folders, list the newest messages of a
 //! folder, and print one message. Settings are the `MAIL_*` ones: `MAIL_HOST`,
-//! `MAIL_PORT` (default 143, plain; 993 for implicit TLS), `MAIL_USERNAME`,
-//! `MAIL_PASSWORD`, and `MAIL_INSECURE=1` for self-signed local servers.
+//! `MAIL_PORT` (default 143 none/starttls, 993 tls), `MAIL_ENCRYPTION`
+//! (`none`, `starttls`, `tls`), `MAIL_USERNAME`, `MAIL_PASSWORD`, and
+//! `MAIL_INSECURE=1` for self-signed local servers.
 //!
 //! The client speaks the minimum a project needs: LOGIN, LIST, SELECT,
 //! SEARCH, FETCH (headers or the whole message) and LOGOUT, with literals
@@ -13,9 +14,18 @@ const std = @import("std");
 
 pub const Encryption = enum { none, starttls, tls };
 
+/// Port used when `MAIL_PORT` is not set: 993 for implicit TLS, else 143.
+pub fn defaultPort(encryption: Encryption) u16 {
+    return switch (encryption) {
+        .none, .starttls => 143,
+        .tls => 993,
+    };
+}
+
 pub const Settings = struct {
     host: []const u8 = "127.0.0.1",
-    port: u16 = 143,
+    /// Zero selects `defaultPort(encryption)`.
+    port: u16 = 0,
     encryption: Encryption = .none,
     username: []const u8,
     password: []const u8,
@@ -68,9 +78,11 @@ pub const Client = struct {
     /// Connects (and logs in). The result is heap-held so the reader/writer
     /// pointers into it stay valid; release it with `close`.
     pub fn open(io: std.Io, allocator: std.mem.Allocator, settings: Settings) !*Client {
-        const address = std.Io.net.IpAddress.parse(settings.host, settings.port) catch
-            std.Io.net.IpAddress{ .ip4 = .{ .bytes = .{ 127, 0, 0, 1 }, .port = settings.port } };
+        const port = if (settings.port == 0) defaultPort(settings.encryption) else settings.port;
+        const address = std.Io.net.IpAddress.parse(settings.host, port) catch
+            std.Io.net.IpAddress{ .ip4 = .{ .bytes = .{ 127, 0, 0, 1 }, .port = port } };
         const stream = try address.connect(io, .{ .mode = .stream });
+        errdefer stream.close(io);
         const self = try allocator.create(Client);
         errdefer allocator.destroy(self);
         self.* = .{ .io = io, .allocator = allocator, .stream = stream };
@@ -78,6 +90,10 @@ pub const Client = struct {
         self.writer_impl = stream.writer(io, &self.write_buf);
         self.reader = &self.reader_impl.interface;
         self.writer = &self.writer_impl.interface;
+
+        // Implicit TLS (port 993) starts the handshake before the server
+        // sends its greeting; STARTTLS keeps the plain greeting first.
+        if (settings.encryption == .tls) try self.startTls(settings);
 
         const greeting = try self.readLine();
         if (!std.mem.startsWith(u8, greeting, "* OK") and !std.mem.startsWith(u8, greeting, "* PREAUTH")) return error.ImapGreetingFailed;
@@ -299,6 +315,12 @@ pub fn headerField(raw: []const u8, name: []const u8) []const u8 {
         }
     }
     return "";
+}
+
+test "IMAP default ports follow MAIL_ENCRYPTION" {
+    try std.testing.expectEqual(@as(u16, 143), defaultPort(.none));
+    try std.testing.expectEqual(@as(u16, 143), defaultPort(.starttls));
+    try std.testing.expectEqual(@as(u16, 993), defaultPort(.tls));
 }
 
 test "header fields are read from raw headers" {

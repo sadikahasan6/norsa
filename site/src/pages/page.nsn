@@ -215,7 +215,7 @@ created src/pages, src/lib, .env
 <span class="text-slate-400">→</span> http://127.0.0.1:8080
 <span class="text-emerald-400">$</span> ns build --binary
 Built 8 routes, 1 asset into dist/
-Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB)</span></code></pre>
+Standalone production server: norsa-server <span class="text-slate-400">(26 MB)</span></code></pre>
             </div>
         </div>
     </section>
@@ -224,7 +224,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
         <div class="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-6 py-10 text-center md:grid-cols-4">
             <StatItem value="55" label="norsa-components" />
             <StatItem value="6,287" label="Tabler icons" />
-            <StatItem value="1.8 MiB" label="standalone server" />
+            <StatItem value="26 MB" label="standalone server" />
             <StatItem value="0" label="runtime dependencies" />
         </div>
     </section>
@@ -355,10 +355,10 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
                 <Badge variant="secondary">Standalone server</Badge>
                 <h2 class="mt-4 text-3xl font-bold tracking-tight md:text-4xl">One binary runs the whole app.</h2>
                 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
-                    <code class="font-mono text-sm">ns build --binary</code> writes a single self-contained production server (~1.8 MiB) — pages, components, and database access bundled in, with no runtime dependencies.
+                    <code class="font-mono text-sm">ns build --binary</code> writes a single self-contained production server (~28 MB) — pages, components, and database access bundled in, with no runtime dependencies.
                 </p>
                 <ul class="mt-6 space-y-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                    <li><strong class="text-slate-900 dark:text-white">Dynamic routes work.</strong> <code class="font-mono text-xs">[slug]</code> pages, form actions, auth, and browser <code class="font-mono text-xs">query()</code> all run — it is a server, not just static files.</li>
+                    <li><strong class="text-slate-900 dark:text-white">Dynamic routes work.</strong> <code class="font-mono text-xs">[slug]</code> pages, form actions, auth, and browser <code class="font-mono text-xs">query()</code> all run — it is a server, not just static files. Dynamic route support is checked on a dynamic site.</li>
                     <li><strong class="text-slate-900 dark:text-white">Fast out of the box.</strong> Gzipped variants are precomputed at startup and anonymous documents are cached server-side, so repeat requests are plain memory writes.</li>
                     <li><strong class="text-slate-900 dark:text-white">Copy and run anywhere.</strong> Drop the binary next to your <code class="font-mono text-xs">.env</code> on any Linux, macOS, or Windows host — no Zig, npm, or Python installed.</li>
                 </ul>
@@ -376,7 +376,7 @@ Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB
                 </div>
                 <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns build --binary
 Built 77 routes into dist/
-Standalone production server: norsa-server <span class="text-slate-400">(1.8 MiB)</span>
+Standalone production server: norsa-server <span class="text-slate-400">(26 MB)</span>
 <span class="text-emerald-400">$</span> ./norsa-server --port 8080
 <span class="text-slate-400">→</span> http://127.0.0.1:8080
 <span class="text-emerald-400">$</span> curl -sI -H "Accept-Encoding: gzip" localhost:8080/

@@ -193,10 +193,38 @@ pub fn headerValue(request: *const std.http.Server.Request, name: []const u8) ?[
 }
 
 pub fn generateCsrfToken(io: std.Io, allocator: std.mem.Allocator) ![]u8 {
-    var bytes: [16]u8 = undefined;
-    io.random(&bytes);
-    var hex: [32]u8 = std.fmt.bytesToHex(bytes, .lower);
+    var hex: [32]u8 = undefined;
+    generateCsrfTokenBuf(io, &hex);
     return allocator.dupe(u8, &hex);
+}
+
+/// Per-thread CSPRNG for CSRF tokens, seeded once from the OS. ChaCha8 with
+/// forward security is as unguessable as `io.random` without a syscall on
+/// every HTML response that needs a fresh cookie.
+threadlocal var csrf_prng: ?std.Random.DefaultCsprng = null;
+
+/// Fills `buf` with a 32-char lowercase-hex CSRF token (no allocation).
+pub fn generateCsrfTokenBuf(io: std.Io, buf: *[32]u8) void {
+    if (csrf_prng == null) {
+        var seed: [std.Random.DefaultCsprng.secret_seed_length]u8 = undefined;
+        io.random(&seed);
+        csrf_prng = std.Random.DefaultCsprng.init(seed);
+    }
+    var bytes: [16]u8 = undefined;
+    if (csrf_prng) |*gen| gen.random().bytes(&bytes);
+    buf.* = std.fmt.bytesToHex(bytes, .lower);
+}
+
+/// Formats a CSRF cookie into `buf` and returns the bytes written.
+pub fn formatCsrfCookie(buf: []u8, token: []const u8, secure: bool) usize {
+    const secure_part: []const u8 = if (secure) "Secure; " else "";
+    const slice = std.fmt.bufPrint(buf, "{s}={s}; Path=/; {s}SameSite=Lax; Max-Age={d}", .{
+        csrf_cookie_name,
+        token,
+        secure_part,
+        @as(u32, 30 * 24 * 60 * 60),
+    }) catch return 0;
+    return slice.len;
 }
 
 pub fn csrfValidAlloc(
@@ -760,7 +788,8 @@ pub fn handle(
     // submitted username (truncated if very long), so one account's attempts do
     // not lock out another.
     if (std.mem.eql(u8, action, "signin") or std.mem.eql(u8, action, "signup") or
-        std.mem.eql(u8, action, "forgot") or std.mem.eql(u8, action, "reset"))
+        std.mem.eql(u8, action, "forgot") or std.mem.eql(u8, action, "reset") or
+        std.mem.eql(u8, action, "verify-email"))
     {
         var rate_key_buf: [256]u8 = undefined;
         const rate_key = rateKey(&rate_key_buf, action, username);
@@ -1060,7 +1089,7 @@ pub fn isSecureRequest(request: *const std.http.Server.Request, transport: Trans
 
 /// The left-most value of `x-forwarded-proto` is the scheme the client used;
 /// each proxy appends its own hop after it.
-fn protoHeaderIsHttps(value: []const u8) bool {
+pub fn protoHeaderIsHttps(value: []const u8) bool {
     const first = std.mem.sliceTo(value, ',');
     return std.ascii.eqlIgnoreCase(std.mem.trim(u8, first, " \t"), "https");
 }
@@ -1134,21 +1163,28 @@ pub fn queryAuthorized(
     return queryPermitted(allow_anonymous, signed_in);
 }
 
+/// The value of `name` from a `Cookie` header value, copied into `buf`.
+pub fn readCookieHeader(header_value: ?[]const u8, name: []const u8, buf: []u8) ?[]const u8 {
+    const header = header_value orelse return null;
+    var pairs = std.mem.splitScalar(u8, header, ';');
+    while (pairs.next()) |pair| {
+        const trimmed = std.mem.trim(u8, pair, " \t");
+        const eq = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
+        if (!std.mem.eql(u8, trimmed[0..eq], name)) continue;
+        const value = trimmed[eq + 1 ..];
+        if (value.len > buf.len) return null;
+        @memcpy(buf[0..value.len], value);
+        return buf[0..value.len];
+    }
+    return null;
+}
+
 /// The value of `name` from the request's `Cookie` header, copied into `buf`.
 pub fn readCookie(request: *const std.http.Server.Request, name: []const u8, buf: []u8) ?[]const u8 {
     var it = request.iterateHeaders();
     while (it.next()) |header| {
         if (!std.ascii.eqlIgnoreCase(header.name, "cookie")) continue;
-        var pairs = std.mem.splitScalar(u8, header.value, ';');
-        while (pairs.next()) |pair| {
-            const trimmed = std.mem.trim(u8, pair, " \t");
-            const eq = std.mem.indexOfScalar(u8, trimmed, '=') orelse continue;
-            if (!std.mem.eql(u8, trimmed[0..eq], name)) continue;
-            const value = trimmed[eq + 1 ..];
-            if (value.len > buf.len) return null;
-            @memcpy(buf[0..value.len], value);
-            return buf[0..value.len];
-        }
+        return readCookieHeader(header.value, name, buf);
     }
     return null;
 }

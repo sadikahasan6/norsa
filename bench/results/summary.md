@@ -1,12 +1,16 @@
+Session: 20261219-124050
+Started: 2026-12-19T12:40:50+06:00
+Host: Linux 7.3.9-1-cachyos x86_64 GNU/Linux, 4 CPUs, autocannon autocannon v8.0.0, 2 loadgen workers, 50 connections, 10 s x 3 runs
+
 | Place | Framework | Endpoint | Median req/s | Avg latency (ms) | p99 latency (ms) | Bytes/resp | Errors |
 |------:|-----------|----------|-------------:|-----------------:|-----------------:|-----------:|-------:|
-| 1st | ziex | /plaintext | 12,456 | 3.52 | 13.00 | 70 | 0 |
-| 2nd | axum | /plaintext | 12,358 | 3.53 | 10.00 | 130 | 0 |
-| 3rd | norsa | /plaintext | 11,173 | 4.00 | 13.00 | 202 | 0 |
-| 4th | sveltekit | /plaintext | 4,224 | 11.32 | 34.00 | 136 | 0 |
-| 5th | laravel | /plaintext | 2,170 | 22.98 | 83.00 | 1,078 | 0 |
-| 1st | ziex | /html | 12,322 | 3.57 | 12.00 | 287 | 0 |
-| 2nd | norsa | /html | 11,358 | 3.92 | 12.00 | 459 | 0 |
-| 3rd | axum | /html | 10,931 | 4.06 | 13.00 | 387 | 0 |
-| 4th | laravel | /html | 2,120 | 23.43 | 78.00 | 1,336 | 0 |
-| 5th | sveltekit | /html | 1,548 | 31.84 | 85.00 | 4,201 | 0 |
+| 1st | ziex | /plaintext | 13,307 | 3.26 | 15.00 | 70 | 0 |
+| 2nd | norsa | /plaintext | 12,510 | 3.50 | 17.00 | 490 | 0 |
+| 1st | ziex | /html | 16,829 | 2.48 | 10.00 | 287 | 0 |
+| 2nd | norsa | /html | 13,204 | 3.29 | 15.00 | 843 | 0 |
+
+Run-to-run spread:
+  norsa      /plaintext 3 runs, min 12,389, max 13,890 (spread 12.0% of median)
+  norsa      /html      3 runs, min 12,777, max 13,493 (spread 5.4% of median)
+  ziex       /plaintext 3 runs, min 12,542, max 18,340 (spread 43.6% of median)
+  ziex       /html      3 runs, min 12,127, max 17,409 (spread 31.4% of median)

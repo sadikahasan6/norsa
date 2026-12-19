@@ -1527,12 +1527,13 @@ pub const Schema = struct {
     pub fn appendRowWithRowid(self: *Schema, table: *Table, values: []const Value, rowid: u64) !void {
         const before = table.rows.items.len;
         try self.appendRow(table, values);
-        if (rowid != 0 and table.rows.items.len == before + 1) {
+        if (table.rows.items.len == before + 1) {
             table.rows.items[before].rowid = rowid;
-            // Keep the rowid-alias column in step with the stored rowid.
+            // Keep the rowid-alias column in step with the stored rowid. A
+            // zero or negative rowid is a real key, so do not skip it.
             if (rowidAliasColumn(table)) |alias| {
                 if (table.rows.items[before].values[alias] != .integer) {
-                    table.rows.items[before].values[alias] = .{ .integer = @intCast(rowid) };
+                    table.rows.items[before].values[alias] = .{ .integer = @bitCast(rowid) };
                 }
             }
         }
@@ -1542,17 +1543,27 @@ pub const Schema = struct {
     /// (or the largest rowid-alias value), never a removed row's number
     /// while a larger rowid survives.
     fn nextRowid(table: *const Table, values: []const Value) u64 {
-        var best: u64 = 0;
-        for (table.rows.items) |existing| {
-            if (existing.rowid > best) best = existing.rowid;
-        }
+        // On an INTEGER PRIMARY KEY table the alias column *is* the rowid.
+        // The value was already chosen by applyAutoincrement/assignRowidAlias,
+        // and sqlite_sequence holds that same value; adding one here would
+        // make the stored rowid (and so the id on disk) one larger.
         if (rowidAliasColumn(table)) |alias| {
             if (values[alias] == .integer) {
-                const v = values[alias].integer;
-                if (v > 0 and @as(u64, @intCast(v)) > best) best = @intCast(v);
+                // An explicit INTEGER PRIMARY KEY (including 0 and negative
+                // values) is its own rowid. Keep the signed value's bits so
+                // the on-disk varint round-trips through external SQLite.
+                return @bitCast(values[alias].integer);
             }
         }
-        return best + 1;
+        // No alias given: pick one past the largest stored rowid, treating
+        // rowids as signed to match SQLite.
+        var best: i64 = 0;
+        for (table.rows.items) |existing| {
+            const current: i64 = @bitCast(existing.rowid);
+            if (current > best) best = current;
+        }
+        if (best == std.math.maxInt(i64)) return 1;
+        return @bitCast(best + 1);
     }
 
     pub fn appendRow(self: *Schema, table: *Table, values: []const Value) !void {

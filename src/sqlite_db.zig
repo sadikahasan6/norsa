@@ -722,3 +722,111 @@ test "reopening a database whose schema page 1 is an interior page keeps all tab
     try std.testing.expectEqual(@as(usize, 1), written.rows.len);
     try std.testing.expectEqualStrings("still here", written.rows[0][0].text);
 }
+
+test "AUTOINCREMENT id matches sqlite_sequence and the stored rowid" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-autoincrement-id-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    {
+        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena_state.deinit();
+        const a = arena_state.allocator();
+        _ = try query(a, "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)", &.{});
+        const first = try query(a, "INSERT INTO t (name) VALUES ('a') RETURNING id", &.{});
+        try std.testing.expectEqual(@as(i64, 1), first.rows[0][0].integer);
+        const second = try query(a, "INSERT INTO t (name) VALUES ('b') RETURNING id", &.{});
+        try std.testing.expectEqual(@as(i64, 2), second.rows[0][0].integer);
+
+        const ids = try query(a, "SELECT id FROM t ORDER BY id", &.{});
+        try std.testing.expectEqual(@as(usize, 2), ids.rows.len);
+        try std.testing.expectEqual(@as(i64, 1), ids.rows[0][0].integer);
+        try std.testing.expectEqual(@as(i64, 2), ids.rows[1][0].integer);
+
+        const seq = try query(a, "SELECT seq FROM sqlite_sequence WHERE name = 't'", &.{});
+        try std.testing.expectEqual(@as(usize, 1), seq.rows.len);
+        try std.testing.expectEqual(@as(i64, 2), seq.rows[0][0].integer);
+    }
+    close();
+
+    // The rowid written into the file must equal the alias column and the
+    // sequence value: a rowid of 2 for id 1 made external SQLite tools see
+    // the wrong key.
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, file, std.testing.allocator, .limited(1 << 20));
+    defer std.testing.allocator.free(bytes);
+    const sqliteImage = @import("sqlite/storage/sqlite_image.zig");
+    var decoded = try sqliteImage.decode(std.testing.allocator, bytes);
+    defer decoded.deinit();
+    const table = decoded.findConst("t") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 2), table.rows.items.len);
+    for (table.rows.items, 1..) |row, expected| {
+        try std.testing.expectEqual(@as(u64, @intCast(expected)), row.rowid);
+        try std.testing.expectEqual(@as(i64, @intCast(expected)), row.values[0].integer);
+    }
+
+    try configure(file, std.testing.io);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const reopened = try query(a, "SELECT id FROM t ORDER BY id", &.{});
+    try std.testing.expectEqual(@as(i64, 1), reopened.rows[0][0].integer);
+    try std.testing.expectEqual(@as(i64, 2), reopened.rows[1][0].integer);
+    const third = try query(a, "INSERT INTO t (name) VALUES ('c') RETURNING id", &.{});
+    try std.testing.expectEqual(@as(i64, 3), third.rows[0][0].integer);
+    const seq = try query(a, "SELECT seq FROM sqlite_sequence WHERE name = 't'", &.{});
+    try std.testing.expectEqual(@as(i64, 3), seq.rows[0][0].integer);
+}
+
+test "UPDATE and DELETE with a subquery WHERE change only one row" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fmt.allocPrint(std.testing.allocator, ".zig-cache/tmp/{s}/sqlite-subquery-update-test.db", .{tmp.sub_path});
+    defer std.testing.allocator.free(file);
+    defer close();
+
+    try configure(file, std.testing.io);
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    _ = try query(a, "CREATE TABLE jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, run_at INTEGER NOT NULL)", &.{});
+    _ = try query(a, "INSERT INTO jobs (state, run_at) VALUES ('pending', 100), ('pending', 100)", &.{});
+
+    // Same shape as the job worker claim: a subquery picks one pending row.
+    // Before the fix the first row's update changed the subquery result, so
+    // the second row was claimed and marked running too.
+    const claimed = try query(a,
+        \\UPDATE jobs SET state = 'running'
+        \\WHERE id = (SELECT id FROM jobs WHERE state = 'pending' ORDER BY run_at LIMIT 1)
+        \\RETURNING id, state
+    , &.{});
+    try std.testing.expectEqual(@as(usize, 1), claimed.rows.len);
+    try std.testing.expectEqual(@as(usize, 1), claimed.changes);
+    try std.testing.expectEqual(@as(i64, 1), claimed.rows[0][0].integer);
+    try std.testing.expectEqualStrings("running", claimed.rows[0][1].text);
+    const running = try query(a, "SELECT count(*) FROM jobs WHERE state = 'running'", &.{});
+    try std.testing.expectEqual(@as(i64, 1), running.rows[0][0].integer);
+    const pending = try query(a, "SELECT count(*) FROM jobs WHERE state = 'pending'", &.{});
+    try std.testing.expectEqual(@as(i64, 1), pending.rows[0][0].integer);
+
+    // Finish the first job, then claim the second one.
+    _ = try query(a, "UPDATE jobs SET state = 'done' WHERE id = $1", &[_]std.json.Value{.{ .integer = 1 }});
+    const second = try query(a,
+        \\UPDATE jobs SET state = 'running'
+        \\WHERE id = (SELECT id FROM jobs WHERE state = 'pending' ORDER BY run_at LIMIT 1)
+        \\RETURNING id
+    , &.{});
+    try std.testing.expectEqual(@as(usize, 1), second.rows.len);
+    try std.testing.expectEqual(@as(i64, 2), second.rows[0][0].integer);
+    const done = try query(a, "SELECT count(*) FROM jobs WHERE state = 'done'", &.{});
+    try std.testing.expectEqual(@as(i64, 1), done.rows[0][0].integer);
+
+    // DELETE with the same subquery shape removes one row only.
+    const deleted = try query(a, "DELETE FROM jobs WHERE id = (SELECT id FROM jobs WHERE state = 'running' ORDER BY id LIMIT 1)", &.{});
+    try std.testing.expectEqual(@as(usize, 1), deleted.changes);
+    const left = try query(a, "SELECT count(*) FROM jobs", &.{});
+    try std.testing.expectEqual(@as(i64, 1), left.rows[0][0].integer);
+}
+

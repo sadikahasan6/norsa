@@ -26,7 +26,6 @@ comptime {
     if (!builtin.is_test) {
         _ = @import("httpz/httpz.zig");
         _ = @import("websocket/websocket.zig");
-        _ = @import("production_httpz.zig");
     }
 }
 
@@ -69,4 +68,5 @@ test {
     _ = @import("ws.zig");
     _ = @import("sqlite/sqlite.zig");
     _ = @import("metrics/metrics.zig");
+    _ = @import("standalone.zig");
 }

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Builds site/public/search-index.json for the site's client-side search.
 
-Reads every page under site/src/pages/ (78 routes: docs, tutorials, the
-component showcase and the rest), extracts its title and plain text, and
-writes one compact JSON document the header search overlay fetches lazily.
+Reads every page under site/src/pages/ (docs, tutorials, the component
+showcase and the rest), extracts its title and plain text, and writes one
+compact JSON document the header search overlay fetches lazily.
 The file is generated output: regenerate it after editing a page, and the
 deploy.sh runs it before every build
 so a stale index never ships. Run from the project root:

@@ -29,6 +29,10 @@ dist/
 # Pages worktree (built by deploy.sh)
 site/deploy
 
+# Standalone server output, not a source file
+site/norsa-server
+site/norsa-server.exe
+
 # Environment, Databases & Packages
 .env
 .env.*

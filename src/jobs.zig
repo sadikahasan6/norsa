@@ -149,6 +149,14 @@ pub fn runOnce(io: std.Io, allocator: std.mem.Allocator, queue: []const u8) !boo
     return true;
 }
 
+/// Claims and runs every currently available pending job in `queue`.
+/// Returns how many jobs ran. Used by `ns jobs:work --once`.
+pub fn drain(io: std.Io, allocator: std.mem.Allocator, queue: []const u8) !usize {
+    var ran: usize = 0;
+    while (try runOnce(io, allocator, queue)) ran += 1;
+    return ran;
+}
+
 fn jsonString(object: std.json.ObjectMap, key: []const u8) ?[]const u8 {
     const value = object.get(key) orelse return null;
     return switch (value) {
@@ -513,4 +521,45 @@ test "cron expressions match whole minutes" {
     try std.testing.expect(!cronMatches("36 2 * * 1", t)); // Monday
     try std.testing.expect(!cronMatches("0 0 1 1 *", t));
     try std.testing.expect(!cronMatches("bad", t));
+}
+
+test "drain runs every pending job and marks only one row per claim" {
+    const io = std.testing.io;
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fmt.allocPrint(allocator, ".zig-cache/tmp/{s}/jobs-claim-test.db", .{tmp.sub_path});
+    defer allocator.free(path);
+
+    const saved_engine = db.engine;
+    const saved_configured = db.configured;
+    defer {
+        @import("sqlite_db.zig").close();
+        db.engine = saved_engine;
+        db.configured = saved_configured;
+    }
+    try db.initSqlite(io, path, false);
+    try ensureSchema(io, allocator);
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    _ = try db.pgQuery(io, arena, "CREATE TABLE notes (title TEXT NOT NULL)", &.{});
+
+    // Two pending jobs in the same queue, with the same run_at.
+    try enqueue(io, allocator, "batch", "{\"type\":\"sql\",\"statement\":\"INSERT INTO notes (title) VALUES ('first')\"}");
+    try enqueue(io, allocator, "batch", "{\"type\":\"sql\",\"statement\":\"INSERT INTO notes (title) VALUES ('second')\"}");
+
+    // `--once` drains the queue: both jobs run, both payloads ran, and no row
+    // is left 'running' or 'pending'. Before the fix the claim UPDATE changed
+    // both rows to 'running' (the WHERE subquery saw the first change), so the
+    // second job sat stuck until its five-minute lock expired.
+    try std.testing.expectEqual(@as(usize, 2), try drain(io, allocator, "batch"));
+    try std.testing.expectEqual(@as(usize, 0), try drain(io, allocator, "batch"));
+    const states = try db.pgQuery(io, arena, "SELECT state, count(*) FROM norsa_jobs WHERE queue = 'batch' GROUP BY state", &.{});
+    try std.testing.expectEqual(@as(usize, 1), states.rows.len);
+    try std.testing.expectEqualStrings("done", states.rows[0][0].text);
+    try std.testing.expectEqual(@as(i64, 2), states.rows[0][1].integer);
+    const notes = try db.pgQuery(io, arena, "SELECT count(*) FROM notes", &.{});
+    try std.testing.expectEqual(@as(i64, 2), notes.rows[0][0].integer);
 }
