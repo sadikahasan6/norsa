@@ -16,10 +16,12 @@
             <tr><th class="px-4 py-3">Command</th><th class="px-4 py-3">Description</th></tr>
         </thead>
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-            <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app with pages, layouts, <code class="font-mono">public/</code>, and the norsa-components.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns create</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Create a project in a new folder named after the app: <code class="font-mono">ns create my-app</code>. Refuses a folder that exists and is not empty.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns init</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Scaffold a new app in the current directory with pages, layouts, <code class="font-mono">public/</code>, and the norsa-components. On a terminal it asks for the app name (written as <code class="font-mono">APP_NAME</code> in <code class="font-mono">.env</code>).</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init db</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Configure PostgreSQL or SQLite in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init data</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write the sample todo page at <code class="font-mono">/data</code>, and allow its browser queries in <code class="font-mono">.env</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns init auth</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Add session auth with login, register, and logout routes.</td></tr>
+            <tr><td class="px-4 py-3 font-mono font-medium">ns init api</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Write the JSON API example at <code class="font-mono">/api/notes</code> with <code class="font-mono">&lt;norsa:api&gt;</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns dev</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Start the development server with hot reload and the <a href="/docs/devtools" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">development toolbar</a>. Defaults to <code class="font-mono">127.0.0.1:8080</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Build the production bundle into <code class="font-mono">dist/</code>.</td></tr>
             <tr><td class="px-4 py-3 font-mono font-medium">ns build --binary</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Emit a standalone server binary that runs without Zig installed.</td></tr>
@@ -37,13 +39,13 @@
 <h2 class="mt-12 border-b border-slate-200 pb-3 text-xl font-semibold tracking-tight dark:border-slate-800">Common workflows</h2>
 
 <h3 class="mt-8 text-lg font-semibold">Scaffold and run</h3>
-<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init
+<pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns create my-app
 cd my-app
 ns dev</code></pre>
 
 <h3 class="mt-8 text-lg font-semibold">Build a standalone server</h3>
 <pre class="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --binary
-./norsa-server --port 8080</code></pre>
+./my-app --port 8080   # named after APP_NAME (norsa-server when unset)</code></pre>
 
 <h3 class="mt-8 text-lg font-semibold">Build a static site</h3>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">

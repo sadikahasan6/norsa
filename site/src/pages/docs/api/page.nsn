@@ -1,0 +1,98 @@
+<norsa:head>
+    <title>API routes — Norsa</title>
+    <meta name="description" content="JSON endpoints declared in src/api with norsa:api blocks: parameters, validation, responses, and CSRF." />
+</norsa:head>
+
+<Badge variant="secondary">Server</Badge>
+<h1 class="mt-4 text-4xl font-bold tracking-tight">API routes</h1>
+<p class="mt-4 text-lg leading-7 text-slate-600 dark:text-slate-400">
+    A file under <code class="font-mono text-sm">src/api/**</code> declares JSON endpoints with the same file routing as pages, but no page is involved: <code class="font-mono text-sm">src/api/v1/invoices/page.nsn</code> answers <code class="font-mono text-sm">/api/v1/invoices</code> directly.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Quick start</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns init api     # writes src/api/notes/page.nsn over the todos table</code></pre>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    API routes need a running server (<code class="font-mono text-sm">ns dev</code>, <code class="font-mono text-sm">ns serve</code> or the standalone binary); static builds skip them like other dynamic routes.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Declaring endpoints</h2>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&lt;norsa:api&gt;
+  GET list: SELECT id, number, total FROM invoices ORDER BY id DESC
+  POST create(number: required, total: int minValue=0):
+    INSERT INTO invoices (number, total) VALUES ($body.number, $body.total) RETURNING id
+  DELETE remove: DELETE FROM invoices WHERE id = $query.id
+&lt;/norsa:api&gt;</code></pre>
+<ul class="mt-4 space-y-2 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li>One declaration per line: <code class="font-mono text-sm">METHOD name: SQL</code>, one statement each. Methods: <code class="font-mono text-sm">GET</code>, <code class="font-mono text-sm">POST</code>, <code class="font-mono text-sm">PUT</code>, <code class="font-mono text-sm">PATCH</code>, <code class="font-mono text-sm">DELETE</code>.</li>
+    <li><code class="font-mono text-sm">GET</code> must be a single <code class="font-mono text-sm">SELECT</code>; other methods may write.</li>
+    <li>Values are always bound as protocol parameters, never pasted into the SQL.</li>
+    <li>Rules in parentheses after the name validate the bound fields before the SQL runs.</li>
+</ul>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Parameters</h2>
+<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+            <tr><th class="px-4 py-3">Token</th><th class="px-4 py-3">Value</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$slug</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The <code class="font-mono">[slug]</code> dynamic segment of the route.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$query.name</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A query string value (<code class="font-mono">?name=…</code>).</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$body.field</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A field of the JSON body; dotted paths reach nested objects.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$user.username</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The signed-in user (empty when signed out).</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$header.x_api_key</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A request header; header names fold <code class="font-mono">-</code> to <code class="font-mono">_</code>.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">$verify.hmac</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400"><code class="font-mono">1</code> when <code class="font-mono">x-signature</code> (or <code class="font-mono">x-hub-signature-256</code>) holds the hex HMAC-SHA256 of the raw body under <code class="font-mono">NORSA_SIGNING_SECRET</code>, else <code class="font-mono">0</code>.</td></tr>
+        </tbody>
+    </table>
+</div>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Guard a webhook statement with the signature: <code class="font-mono text-sm">INSERT INTO events (payload) SELECT $body.payload WHERE $verify.hmac = 1</code>.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Validation rules</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono text-sm">required</code>, <code class="font-mono text-sm">string</code>, <code class="font-mono text-sm">int</code>, <code class="font-mono text-sm">number</code>, <code class="font-mono text-sm">bool</code>, <code class="font-mono text-sm">email</code>, <code class="font-mono text-sm">min=N</code>, <code class="font-mono text-sm">max=N</code>, <code class="font-mono text-sm">minValue=N</code>, <code class="font-mono text-sm">maxValue=N</code>, <code class="font-mono text-sm">oneOf=a|b</code>.
+</p>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Fields are looked up in the bound parameters (body, query, slug, user, header) and coerced (<code class="font-mono text-sm">int</code>, <code class="font-mono text-sm">number</code>, <code class="font-mono text-sm">bool</code>) before the SQL runs. A failing request answers <code class="font-mono text-sm">400</code> and the statement never executes:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>&#123;"error":"invalid request","fields":&#123;"total":"Must be at least 0"&#125;&#125;</code></pre>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Responses and errors</h2>
+<div class="mt-5 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+    <table class="w-full text-left text-sm">
+        <thead class="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 dark:bg-slate-900 dark:text-slate-400">
+            <tr><th class="px-4 py-3">Status</th><th class="px-4 py-3">When</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">200</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Reads and updates: <code class="font-mono">&#123;"rows":[...]&#125;</code>.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">201</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A <code class="font-mono">POST</code> that ran.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">204</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A <code class="font-mono">DELETE</code> that matched nothing.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-amber-700 dark:text-amber-300">400</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Malformed body or parameter, or a failed validation rule.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-amber-700 dark:text-amber-300">401</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A <code class="font-mono">+</code> folder requires a session.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-amber-700 dark:text-amber-300">403</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">A write without a matching CSRF token, or a cross-site request.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-amber-700 dark:text-amber-300">404</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">No API file answers the path.</td></tr>
+            <tr><td class="px-4 py-3 font-mono text-amber-700 dark:text-amber-300">405</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The path exists but the method is not declared; the <code class="font-mono">Allow</code> header lists the ones that are.</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Writes need the CSRF pair</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    <code class="font-mono text-sm">POST</code>, <code class="font-mono text-sm">PUT</code>, <code class="font-mono text-sm">PATCH</code> and <code class="font-mono text-sm">DELETE</code> require a same-origin request with the <code class="font-mono text-sm">norsa_csrf</code> cookie echoed in the <code class="font-mono text-sm">X-CSRF-Token</code> header. Browser pages get both for free; from a terminal, copy the cookie:
+</p>
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
+     -H 'Content-Type: application/json' \
+     -d '&#123;"title": "from curl"&#125;' http://127.0.0.1:8080/api/notes</code></pre>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Versioning and protection</h2>
+<p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+    Folders are just URL segments: <code class="font-mono text-sm">src/api/v1/notes/page.nsn</code> is <code class="font-mono text-sm">/api/v1/notes</code>, and <code class="font-mono text-sm">src/api/v2/notes/page.nsn</code> can evolve separately. A <code class="font-mono text-sm">+</code> folder requires a session: <code class="font-mono text-sm">src/api/+v2/notes/page.nsn</code> answers <code class="font-mono text-sm">401</code> to anonymous callers.
+</p>
+
+<h2 class="mt-10 text-2xl font-semibold tracking-tight">Notes</h2>
+<ul class="mt-4 space-y-2 text-sm leading-7 text-slate-600 dark:text-slate-400">
+    <li>Comments are not parsed inside the block: every non-empty line in it must be a declaration.</li>
+    <li>The parser scans for the literal opening tag, so do not write <code class="font-mono text-sm">&lt;norsa:api&gt;</code> anywhere else in the file (a comment mentioning it shadows the real block).</li>
+    <li>Multi-step logic stays in page actions; an API declaration is one statement.</li>
+</ul>

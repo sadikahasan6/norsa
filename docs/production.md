@@ -29,9 +29,11 @@ The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: 
 
 ```
 ns build --binary
-./norsa-server --port 8080
-HOST=0.0.0.0 PORT=8080 ./norsa-server
+./my-app --port 8080
+HOST=0.0.0.0 PORT=8080 ./my-app
 ```
+
+The server is named after the project's `APP_NAME` (written by `ns init`; `norsa-server` when unset), so the same name follows `ns build --binary` and `ns build --vercel`.
 
 The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The server uses the same production HTTP server as `ns serve` (the vendored `src/httpz` event loop and worker pool). It is compiled for the host target; on Linux x86-64 it is about 28 MB (28,682,888 B) in the current build. Dynamic routes, protected pages, form actions, and queries are resolved per request, and dynamic route support is checked on a dynamic site.
 
