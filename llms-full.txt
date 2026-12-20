@@ -2,7 +2,7 @@
 
 > Norsa is a web framework for Zig. Pages are `.nsn` files, the build is one binary, and a project gets optional auth, browser SQL over SQLite or Postgres, and static or dynamic builds.
 
-Version 0.1.6. Site: https://sadikahasan6.github.io/norsa
+Version 0.1.7. Site: https://sadikahasan6.github.io/norsa
 
 
 ---
@@ -882,7 +882,7 @@ HOST=0.0.0.0 PORT=8080 ./my-app
 
 The server is named after the project's `APP_NAME` (written by `ns init`; `norsa-server` when unset), so the same name follows `ns build --binary` and `ns build --vercel`.
 
-The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The server uses the same production HTTP server as `ns serve` (the vendored `src/httpz` event loop and worker pool). It is compiled for the host target; on Linux x86-64 it is about 28 MB (28,682,888 B) in the current build. Dynamic routes, protected pages, form actions, and queries are resolved per request, and dynamic route support is checked on a dynamic site.
+The bytes are compiled into `ns` when the framework is built, then copied out by the CLI. A project never needs Zig installed to produce or run its own server. The server uses the same production HTTP server as `ns serve` (the vendored `src/httpz` event loop and worker pool). It is compiled for the host target; on Linux x86-64 a ReleaseFast build is about 28 MB (the exact size varies with the build). Dynamic routes, protected pages, form actions, and queries are resolved per request, and dynamic route support is checked on a dynamic site.
 
 Portable
 
@@ -1141,7 +1141,7 @@ Norsa against Axum, Django, SvelteKit (on Bun), Ziex, and Laravel for Rust. Ever
 
 ## Results
 
-Session `clean-httpz-20261219`: median of 3 runs (2 load-generator worker threads, 50 connections, 10 s each, autocannon). 30 successful runs, zero errors. Norsa uses the current standalone server from the 0.1.5 tree (`production.serve` on the vendored `src/httpz` event loop and worker pool, about 28 MB, 28,682,888 B). It is about 12% below Ziex on both `/plaintext` and `/html`. Django was skipped because its bench venv is stale on this machine.
+Session `clean-httpz-20261219`: median of 3 runs (2 load-generator worker threads, 50 connections, 10 s each, autocannon). 30 successful runs, zero errors. Norsa uses the current standalone server from the 0.1.5 tree (`production.serve` on the vendored `src/httpz` event loop and worker pool, about 28 MB). It is about 12% below Ziex on both `/plaintext` and `/html`. Django was skipped because its bench venv is stale on this machine.
 
 - Place — Framework — Endpoint — Median req/s — Avg latency — p99 latency — Bytes/resp
 
@@ -1164,7 +1164,7 @@ Session `clean-httpz-20261219`: median of 3 runs (2 load-generator worker thread
 
 - Framework — Version built — Server binary — Notes
 
-- Norsa — 0.1.5 tree — 28,682,888 B — ReleaseFast, native linux x86_64 standalone (production.serve on vendored src/httpz); Zig 0.17.1
+- Norsa — 0.1.5 tree — ~28 MB — ReleaseFast, native linux x86_64 standalone (production.serve on vendored src/httpz); Zig 0.17.1
 - Axum — 0.8.9 (Tokio 1.54.2, Hyper 1.13.1) — 1,844,728 B — Release build; Rust 1.100.1
 - Django — 5.2.20 — — (interpreter) — Gunicorn 27.0.1 sync 2×2; Python 3.14.10 (not measured: stale venv)
 - SvelteKit — 3.5.2 — — (interpreter) — adapter-node build on Bun 1.4.5
@@ -1175,7 +1175,7 @@ Toolchains: Zig 0.17.1 · Rust 1.100.1 · Node v26.15.0 (autocannon 8.0.0) · Bu
 
 ## Methodology
 - Load: autocannon 8.0.0, 2 load-generator worker threads (`-w 2`), 50 connections, 10 s per run, 3 runs per endpoint, median reported; both endpoints warmed up (10 connections, 2 s). A single autocannon process caps near 17k req/s on this 4-thread host, so 2 workers keep the load generator above the servers. Sessions are isolated under `results/raw/<session>/`; the summary reads only one session.
-- Norsa: standalone server binary built from the current tree (ReleaseFast, 28,682,888 B), serving `dist/` from memory via `production.serve` on the vendored `src/httpz` event loop and worker pool. Security headers and the HTML CSRF cookie are kept; dynamic routes render per request.
+- Norsa: standalone server binary built from the current tree (ReleaseFast, ~28 MB), serving `dist/` from memory via `production.serve` on the vendored `src/httpz` event loop and worker pool. Security headers and the HTML CSRF cookie are kept; dynamic routes render per request.
 - Axum: release binary, multi-thread Tokio runtime.
 - Django: Gunicorn sync workers (2 × 2 threads), `DEBUG=False`.
 - SvelteKit: adapter-node build executed on the Bun runtime.
