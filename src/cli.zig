@@ -167,6 +167,8 @@ fn parseDevPortArgs(args: []const []const u8) !?u16 {
 const DevArgs = struct {
     port: ?u16 = null,
     host: ?[]const u8 = null,
+    /// `--open`: open the dev url in the browser once the server listens.
+    open: bool = false,
 };
 
 fn parseDevArgs(args: []const []const u8) !DevArgs {
@@ -196,6 +198,10 @@ fn parseDevArgs(args: []const []const u8) !DevArgs {
         if (std.mem.startsWith(u8, argument, "--host=")) {
             if (parsed.host != null) return error.DuplicateHostOption;
             parsed.host = try hostArg(argument["--host=".len..]);
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--open")) {
+            parsed.open = true;
             continue;
         }
         return error.UnknownDevOption;
@@ -1187,6 +1193,7 @@ fn printDevHelp() !void {
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
             "  --host        Address to bind (default 127.0.0.1; 0.0.0.0 exposes it to the network)\n" ++
+            "  --open        Open the dev url in the browser once the server listens\n" ++
             "  --help, -h    Show help for the dev command\n",
         .{},
     );
@@ -1919,7 +1926,7 @@ pub fn run(init: std.process.Init) !void {
             }
             std.process.exit(2);
         };
-        return dev(init, dev_options.port, dev_options.host);
+        return dev(init, dev_options.port, dev_options.host, dev_options.open);
     }
     if (std.mem.eql(u8, first_arg, "build")) {
         var minify_output = true;
@@ -2699,19 +2706,24 @@ fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, fol
 /// The commands worth knowing about once a project exists. `ns init` prints
 /// this last, so it stays on screen after the file list scrolls away.
 fn printNextSteps(folder: ?[]const u8) void {
+    std.debug.print("\n{f}\n\n", .{cli_style.bold("What's next?")});
+    var step: usize = 1;
     if (folder) |name| {
-        std.debug.print("\n\x1b[34mNext steps:\x1b[0m\n  \x1b[36mcd {s}\x1b[0m\n", .{name});
-    } else std.debug.print(
-        "\n\x1b[34mNext steps:\x1b[0m\n" ++
-            "  \x1b[36mns init db\x1b[0m     configure SQLite or PostgreSQL in .env\n" ++
-            "  \x1b[36mns init auth\x1b[0m   add the /auth and /protected demo pages (needs a database)\n" ++
-            "  \x1b[36mns dev\x1b[0m         start the development server\n" ++
-            "  \x1b[36mns build\x1b[0m       build the production bundle into dist/\n" ++
-            "  \x1b[36mns build --binary\x1b[0m dist/ + standalone production server\n" ++
-            "  \x1b[36mns serve\x1b[0m       serve the production bundle\n" ++
-            "  \x1b[36mns db:studio\x1b[0m   browse the configured database in the browser\n",
-        .{},
-    );
+        var cd_buf: [256]u8 = undefined;
+        std.debug.print("  {d}  {f}\n", .{ step, cli_style.cyan(std.fmt.bufPrint(&cd_buf, "cd {s}", .{name}) catch "cd") });
+        step += 1;
+    }
+    std.debug.print("  {d}  {f}\n", .{ step, cli_style.cyan("ns dev --open") });
+    step += 1;
+    std.debug.print("  {d}  {f}\n", .{ step, cli_style.cyan("ns init db") });
+    std.debug.print("{f}\n", .{cli_style.dim("     configure SQLite or PostgreSQL in .env")});
+    step += 1;
+    std.debug.print("  {d}  {f}\n", .{ step, cli_style.cyan("ns init auth") });
+    std.debug.print("{f}\n", .{cli_style.dim("     add the /auth and /protected demo pages (needs a database)")});
+    step += 1;
+    std.debug.print("  {d}  {f}\n", .{ step, cli_style.cyan("ns build --binary") });
+    std.debug.print("{f}\n", .{cli_style.dim("     dist/ + standalone production server")});
+    std.debug.print("\n{f} {f}\n", .{ cli_style.dim("Docs:"), cli_style.cyan("https://sadikahasan6.github.io/norsa/") });
 }
 
 /// The answer to the database question: an engine, plus what the engine is
@@ -4039,6 +4051,23 @@ fn localNetworkAddressAlloc(allocator: std.mem.Allocator) ?NetworkAddress {
     return null;
 }
 
+/// Opens the dev url with the platform's opener (used by `--open` and the
+/// `o` shortcut). The opener is fire-and-forget: its exit status is ignored.
+fn openInBrowser(io: std.Io, port: u16) void {
+    var url_buf: [64]u8 = undefined;
+    const url = std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port}) catch return;
+    const argv: []const []const u8 = switch (build_target.os.tag) {
+        .windows => &.{ "cmd", "/c", "start", url },
+        .macos => &.{ "open", url },
+        else => &.{ "xdg-open", url },
+    };
+    var child = std.process.spawn(io, .{ .argv = argv }) catch {
+        std.debug.print("could not open a browser\n", .{});
+        return;
+    };
+    _ = child.wait(io) catch {};
+}
+
 /// Reads shortcut lines on the dev terminal: h help, u url, c clear, o open
 /// the browser, q quit. A piped stdin simply ends at EOF.
 fn devShortcuts(io: std.Io, port: u16) void {
@@ -4068,18 +4097,7 @@ fn devShortcuts(io: std.Io, port: u16) void {
             'u' => std.debug.print("http://127.0.0.1:{d}/\n", .{port}),
             'c' => std.debug.print("\x1b[2J\x1b[H", .{}),
             'o' => {
-                var url_buf: [64]u8 = undefined;
-                const url = std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port}) catch continue;
-                const argv: []const []const u8 = switch (build_target.os.tag) {
-                    .windows => &.{ "cmd", "/c", "start", url },
-                    .macos => &.{ "open", url },
-                    else => &.{ "xdg-open", url },
-                };
-                var child = std.process.spawn(io, .{ .argv = argv }) catch {
-                    std.debug.print("could not open a browser\n", .{});
-                    continue;
-                };
-                _ = child.wait(io) catch {};
+                openInBrowser(io, port);
             },
             'q' => {
                 std.posix.raise(std.posix.SIG.INT) catch {};
@@ -4106,7 +4124,7 @@ fn ensureDevAuthSchema(io: std.Io, allocator: std.mem.Allocator, configured: boo
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
 }
 
-fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
+fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, open_browser: bool) !void {
     const started = std.Io.Clock.awake.now(init.io);
     const io = init.io;
     const allocator = std.heap.page_allocator;
@@ -4212,6 +4230,8 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
         std.debug.print("{f}  {f} {f} {f}\n", .{ cli_style.green("➜"), cli_style.dim("press"), cli_style.cyan("h + enter"), cli_style.dim("for shortcuts, Ctrl+C to stop") });
         std.debug.print("\n", .{});
     }
+
+    if (open_browser) openInBrowser(io, port);
 
     // Shortcut keys on the dev terminal (detached: it ends with the process).
     if (std.Thread.spawn(.{}, devShortcuts, .{ io, port })) |thread| {
