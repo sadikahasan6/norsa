@@ -7,6 +7,7 @@ Language support for Norsa (`.nsn`) files in Visual Studio Code.
 - Syntax highlighting for Norsa scripts, inline event handlers, directives, bindings, and component tags.
 - Snippets, file icons, utility-class completions, and CSS details in `.nsn` and HTML files.
 - Directive and binding completions (`#if`, `#each`, `:else`, `{title}`, `{page.url}`, …) that insert as you type.
+- Two-way `bind:` attributes (`bind:value`, `bind:checked`, `bind:group`, `bind:files`, `bind:open`, `bind:this`): highlighted as Norsa keywords, completed inside tags, and documented on hover.
 - Script helper completions and hovers for `query(sql, params)`, `formData()`, `Actions`, `goto`, `redirect`, and `onMount`, plus the `urlMatch(…):class` and `:attr` directives.
 - Route parameter completions and hovers for dynamic `[slug]` pages, including `<slug />`.
 - Tailwind CSS IntelliSense support for `.nsn` files when the Tailwind CSS IntelliSense extension is installed.

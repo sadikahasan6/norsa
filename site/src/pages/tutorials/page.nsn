@@ -16,6 +16,7 @@
         { slug: "postgres", title: "PostgreSQL and server data" },
         { slug: "realtime", title: "Transactions and realtime" },
         { slug: "api", title: "API routes" },
+        { slug: "safe-writes", title: "Safe writes" },
     ];
 
     let doneTotal = 0;
@@ -162,6 +163,13 @@
             <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">API routes</h2>
             <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
                 Declare JSON endpoints as SQL under src/api/** — parameters, session gates, and webhook signatures.
+            </p>
+        </a>
+        <a href="/tutorials/safe-writes" class="group rounded-2xl border border-slate-200 p-6 transition-colors hover:border-emerald-500 dark:border-slate-800 dark:hover:border-emerald-400">
+            <div class="flex items-center justify-between font-mono text-xs text-emerald-700 dark:text-emerald-400"><span>13 · 10 min</span><span data-check="safe-writes" class="hidden font-semibold">✓ done</span></div>
+            <h2 class="mt-2 text-lg font-semibold group-hover:text-emerald-700 dark:group-hover:text-emerald-400">Safe writes</h2>
+            <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">
+                Keep invariants in SQL: guarded updates, server-side prices, transactions, and API writes.
             </p>
         </a>
     </div>

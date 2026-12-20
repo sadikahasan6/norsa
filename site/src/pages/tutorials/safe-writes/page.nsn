@@ -1,0 +1,84 @@
+<norsa:head>
+    <title>Safe writes — Norsa</title>
+</norsa:head>
+
+<section class="mx-auto max-w-3xl pt-6 pb-16">
+    <h1 class="mt-4 text-4xl font-bold tracking-tight">Safe writes</h1>
+    <p class="mt-3 text-slate-600 dark:text-slate-400">About 10 minutes. You need the todo app from <a href="/tutorials/database" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">A todo list with SQLite</a>.</p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">1. Browser checks are UX, not security</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A page script runs in the browser. Its <code class="font-mono">if</code> checks can be skipped by anyone who calls the query endpoint directly:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>// looks like a guard, but nothing enforces it
+if (product.stock &lt; qty) return;
+query("UPDATE products SET stock = stock - $1 WHERE id = $2", [qty, id]);</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        The query endpoint does protect a lot: it needs a session (unless the project opts out), a matching CSRF token and a same-origin request, and it only runs statements written in your own sources. What it cannot know is <em>your</em> rules: the stock check, the price, who may do what. Those must live in the SQL.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">2. Put the rule in the WHERE clause</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        <code class="font-mono">query()</code> answers <code class="font-mono">&#123; rows &#125;</code>, so a write with <code class="font-mono">RETURNING</code> tells you whether it actually changed anything:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>const changed = query(
+    "UPDATE products SET stock = stock - $1 WHERE id = $2 AND stock &gt;= $1 RETURNING id",
+    [qty, id],
+);
+if (changed.rows.length === 0) {
+    error = "Out of stock";
+    flush();
+    return;
+}</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Now the database refuses the write itself: no stock, no update, whoever calls it and in whatever order. The <code class="font-mono">if</code> only turns that refusal into a message.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">3. Never trust a number from the browser</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A price or total sent from the page can be edited before it is sent. Compute it from the database instead:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>query(
+    "INSERT INTO orders (product_id, qty, total) " ++
+        "SELECT $1, $2, $2 * price FROM products WHERE id = $1 AND stock &gt;= $2 RETURNING id",
+    [id, qty],
+);</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        One statement checks the product exists, has stock, and writes the server-side price. Zero rows back means it was refused for one of those reasons.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">4. Group writes with tx()</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        When several statements form one operation, <code class="font-mono">tx(fn)</code> runs them in one transaction: all commit, or all roll back if <code class="font-mono">fn</code> throws. Throw on a refused invariant so the earlier writes roll back too:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>tx(() =&gt; {
+    const order = query("INSERT INTO orders (product_id, qty, total) SELECT $1, $2, $2 * price FROM products WHERE id = $1 RETURNING id", [id, qty]);
+    if (order.rows.length === 0) throw new Error("No stock");
+    query("UPDATE products SET stock = stock - $1 WHERE id = $2", [qty, id]);
+});</code></pre>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">5. Or write through an API route</h2>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        A <code class="font-mono">&lt;norsa:api&gt;</code> declaration runs entirely on the server, one statement per endpoint, with the same bound parameters:
+    </p>
+    <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>// src/api/orders/page.nsn
+&lt;norsa:api&gt;
+  POST create(product_id: int, qty: int minValue=1):
+    INSERT INTO orders (product_id, qty, total)
+    SELECT $body.product_id, $body.qty, $body.qty * price
+    FROM products WHERE id = $body.product_id AND stock &gt;= $body.qty
+    RETURNING id
+&lt;/norsa:api&gt;</code></pre>
+    <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
+        Writes need the <code class="font-mono">norsa_csrf</code> cookie echoed in the <code class="font-mono">X-CSRF-Token</code> header; a page's fetch gets both for free. Put <code class="font-mono">+</code> on the folder when the endpoint should require a session.
+    </p>
+
+    <h2 class="mt-10 text-2xl font-semibold tracking-tight">Checklist</h2>
+    <ul class="mt-4 space-y-2 text-sm leading-7 text-slate-600 dark:text-slate-400">
+        <li>Every invariant (stock, balance, ownership, price) appears in the SQL, not only in an <code class="font-mono">if</code>.</li>
+        <li>Writes use <code class="font-mono">RETURNING</code> and check <code class="font-mono">rows.length</code>.</li>
+        <li>Amounts are computed by the database from stored values, never accepted from the request.</li>
+        <li>Multi-statement operations run inside <code class="font-mono">tx()</code> and throw on a refused invariant.</li>
+        <li>Anything that must not be reachable from a page goes in an API route under a <code class="font-mono">+</code> folder.</li>
+    </ul>
+</section>

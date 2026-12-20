@@ -34,6 +34,7 @@
         { slug: "postgres", title: "PostgreSQL and server data", mins: 15 },
         { slug: "realtime", title: "Transactions and realtime", mins: 15 },
         { slug: "api", title: "API routes", mins: 10, badge: "0.2.0" },
+        { slug: "safe-writes", title: "Safe writes", mins: 10 },
     ];
 
     const storageKey = "norsa-tutorials-done";
