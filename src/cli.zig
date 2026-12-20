@@ -162,8 +162,49 @@ fn parseDevPortArgs(args: []const []const u8) !?u16 {
     return selected_port;
 }
 
-/// Options of `ns serve`. Unlike `ns dev`, the production server can be told
-/// which address to bind, so a container can listen on `0.0.0.0`.
+/// Options of `ns dev`: the port and the address to bind, so a phone on the
+/// same network can reach the development server.
+const DevArgs = struct {
+    port: ?u16 = null,
+    host: ?[]const u8 = null,
+};
+
+fn parseDevArgs(args: []const []const u8) !DevArgs {
+    var parsed = DevArgs{};
+    var index: usize = 0;
+    while (index < args.len) : (index += 1) {
+        const argument = args[index];
+        if (std.mem.eql(u8, argument, "--port") or std.mem.eql(u8, argument, "-p")) {
+            index += 1;
+            if (index >= args.len) return error.MissingPort;
+            if (parsed.port != null) return error.DuplicatePortOption;
+            parsed.port = try parsePort(args[index]);
+            continue;
+        }
+        if (std.mem.startsWith(u8, argument, "--port=")) {
+            if (parsed.port != null) return error.DuplicatePortOption;
+            parsed.port = try parsePort(argument["--port=".len..]);
+            continue;
+        }
+        if (std.mem.eql(u8, argument, "--host")) {
+            index += 1;
+            if (index >= args.len) return error.MissingHost;
+            if (parsed.host != null) return error.DuplicateHostOption;
+            parsed.host = try hostArg(args[index]);
+            continue;
+        }
+        if (std.mem.startsWith(u8, argument, "--host=")) {
+            if (parsed.host != null) return error.DuplicateHostOption;
+            parsed.host = try hostArg(argument["--host=".len..]);
+            continue;
+        }
+        return error.UnknownDevOption;
+    }
+    return parsed;
+}
+
+/// Options of `ns serve`. The production server can be told which address to
+/// bind, so a container can listen on `0.0.0.0`.
 const ServeArgs = struct {
     port: ?u16 = null,
     host: ?[]const u8 = null,
@@ -1142,9 +1183,10 @@ fn upgrade(init: std.process.Init) !void {
 fn printDevHelp() !void {
     std.debug.print(
         "\x1b[32mStart the Norsa development server.\x1b[0m\n" ++
-            "Usage: ns dev [--port <port>]\n" ++
+            "Usage: ns dev [--port <port>] [--host <host>]\n" ++
             "\x1b[34mFlags:\x1b[0m\n" ++
             "  -p, --port    Port to listen on (overrides PORT in .env or the environment)\n" ++
+            "  --host        Address to bind (default 127.0.0.1; 0.0.0.0 exposes it to the network)\n" ++
             "  --help, -h    Show help for the dev command\n",
         .{},
     );
@@ -1862,16 +1904,18 @@ pub fn run(init: std.process.Init) !void {
             try dev_args.append(std.heap.page_allocator, argument);
             if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printDevHelp();
         }
-        const cli_port = parseDevPortArgs(dev_args.items) catch |err| {
+        const dev_options = parseDevArgs(dev_args.items) catch |err| {
             switch (err) {
-                error.MissingPort => std.debug.print("Missing port value. Usage: ns dev [--port <port>]\n", .{}),
+                error.MissingPort => std.debug.print("Missing port value. Usage: ns dev [--port <port>] [--host <host>]\n", .{}),
                 error.InvalidPort => std.debug.print("Invalid port. Use a number from 1 to 65535.\n", .{}),
                 error.DuplicatePortOption => std.debug.print("Specify the port only once.\n", .{}),
-                else => std.debug.print("Unknown dev option. Usage: ns dev [--port <port>]\n", .{}),
+                error.MissingHost => std.debug.print("Missing host value. Usage: ns dev [--port <port>] [--host <host>]\n", .{}),
+                error.DuplicateHostOption => std.debug.print("Specify the host only once.\n", .{}),
+                else => std.debug.print("Unknown dev option. Usage: ns dev [--port <port>] [--host <host>]\n", .{}),
             }
             std.process.exit(2);
         };
-        return dev(init, cli_port);
+        return dev(init, dev_options.port, dev_options.host);
     }
     if (std.mem.eql(u8, first_arg, "build")) {
         var minify_output = true;
@@ -3942,7 +3986,7 @@ fn ensureDevAuthSchema(io: std.Io, allocator: std.mem.Allocator, configured: boo
     auth.ensureSchema(io, allocator) catch |err| std.debug.print("auth schema: {}\n", .{err});
 }
 
-fn dev(init: std.process.Init, cli_port: ?u16) !void {
+fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
     const started = std.Io.Clock.awake.now(init.io);
     const io = init.io;
     const allocator = std.heap.page_allocator;
@@ -3950,8 +3994,9 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     query_allow_anonymous = try resolveQueryAllowAnonymous(init, io, allocator, true);
     api.setSigningSecret(try envSetting(init, io, allocator, "NORSA_SIGNING_SECRET"));
 
-    const address = std.Io.net.IpAddress.parseIp4("127.0.0.1", port) catch |err| {
-        std.debug.print("\x1b[31mInvalid PORT value: {}. Set PORT in .env or export PORT=<port> to a valid port between 1 and 65535.\x1b[0m\n", .{err});
+    const host = cli_host orelse "127.0.0.1";
+    const address = std.Io.net.IpAddress.parse(host, port) catch |err| {
+        cli_style.fail("Invalid host or port: {}. Use a literal IP (127.0.0.1, 0.0.0.0 or ::) and a port between 1 and 65535.", .{err});
         return err;
     };
 
@@ -4013,14 +4058,23 @@ fn dev(init: std.process.Init, cli_port: ?u16) !void {
     defer server.deinit(io);
 
     {
+        const wildcard = std.mem.eql(u8, host, "0.0.0.0") or std.mem.eql(u8, host, "::");
+        const shown = if (wildcard) "127.0.0.1" else host;
         var url_buf: [96]u8 = undefined;
-        const url = std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port}) catch "";
+        const url = if (std.mem.indexOfScalar(u8, shown, ':') != null)
+            std.fmt.bufPrint(&url_buf, "http://[{s}]:{d}/", .{ shown, port }) catch ""
+        else
+            std.fmt.bufPrint(&url_buf, "http://{s}:{d}/", .{ shown, port }) catch "";
         const elapsed = std.Io.Clock.awake.now(io).nanoseconds - started.nanoseconds;
         var ready_buf: [32]u8 = undefined;
         const ready = std.fmt.bufPrint(&ready_buf, "ready in {d} ms", .{@divFloor(@max(elapsed, 0), std.time.ns_per_ms)}) catch "";
         std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green(ready) });
         cli_style.info("{f}  {f}", .{ cli_style.bold("Local:  "), cli_style.cyan(url) });
-        cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("use --host 0.0.0.0 to expose") });
+        if (wildcard) {
+            cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("listening on all interfaces") });
+        } else {
+            cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("use --host 0.0.0.0 to expose") });
+        }
         var time_buf: [32]u8 = undefined;
         cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeUtc(&time_buf, io)) });
         std.debug.print("\n", .{});
@@ -6923,6 +6977,15 @@ test "dev port option rejects missing, duplicate and unknown arguments" {
     try std.testing.expectError(error.MissingPort, parseDevPortArgs(&.{"--port"}));
     try std.testing.expectError(error.DuplicatePortOption, parseDevPortArgs(&.{ "--port", "3000", "-p", "4000" }));
     try std.testing.expectError(error.UnknownDevOption, parseDevPortArgs(&.{"--host"}));
+    const dev_defaults = try parseDevArgs(&.{});
+    try std.testing.expectEqual(@as(?u16, null), dev_defaults.port);
+    try std.testing.expectEqual(@as(?[]const u8, null), dev_defaults.host);
+    const dev_network = try parseDevArgs(&.{ "--port", "2000", "--host", "0.0.0.0" });
+    try std.testing.expectEqual(@as(?u16, 2000), dev_network.port);
+    try std.testing.expectEqualStrings("0.0.0.0", dev_network.host.?);
+    try std.testing.expectEqualStrings("::", (try parseDevArgs(&.{"--host=::"})).host.?);
+    try std.testing.expectError(error.DuplicateHostOption, parseDevArgs(&.{ "--host", "127.0.0.1", "--host", "0.0.0.0" }));
+    try std.testing.expectError(error.MissingHost, parseDevArgs(&.{"--host"}));
     try std.testing.expectError(error.InvalidPort, parseDevPortArgs(&.{ "--port", "0" }));
 }
 
