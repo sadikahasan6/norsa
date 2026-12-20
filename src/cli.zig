@@ -5966,6 +5966,8 @@ const debug_bar_client =
     \\      line.appendChild(el('span', 'nd-route-url', url));
     \\      if (route.dynamic) line.appendChild(el('span', 'nd-tag nd-count', 'dynamic'));
     \\      if (route.protected) line.appendChild(el('span', 'nd-tag', 'auth'));
+    \\      if (route.kind === 'api') line.appendChild(el('span', 'nd-tag nd-page', 'API'));
+    \\      if (route.methods) line.appendChild(el('span', 'nd-tag nd-count', route.methods));
     \\      if (isCurrent) line.appendChild(el('span', 'nd-tag nd-page', 'current'));
     \\      line.appendChild(el('span', 'nd-route-file', route.file || ''));
     \\      list.appendChild(line);
@@ -6367,11 +6369,16 @@ const debug_bar_client =
 /// One route in the project: the URL a `page.nsn` answers, the file behind
 /// it, and whether the folder pattern is dynamic (`[slug]`) or protected
 /// (`+folder`, which serves the segment without the `+`).
+const RouteKind = enum { page, api };
+
 const RouteEntry = struct {
     url: []u8,
     file: []u8,
     dynamic: bool,
     protected: bool,
+    kind: RouteKind = .page,
+    /// API routes only: the declared methods, comma separated ("GET, POST").
+    methods: ?[]u8 = null,
 };
 
 /// Frees a route list from `collectRoutesAlloc`.
@@ -6379,6 +6386,7 @@ fn freeRoutesAlloc(allocator: std.mem.Allocator, routes: []const RouteEntry) voi
     for (routes) |route| {
         allocator.free(route.url);
         allocator.free(route.file);
+        if (route.methods) |methods| allocator.free(methods);
     }
     if (routes.len > 0) allocator.free(routes);
 }
@@ -6391,7 +6399,8 @@ fn freeRoutesAlloc(allocator: std.mem.Allocator, routes: []const RouteEntry) voi
 fn collectRoutesAlloc(io: std.Io, allocator: std.mem.Allocator) ![]RouteEntry {
     var out: std.ArrayList(RouteEntry) = .empty;
     errdefer freeRoutesAlloc(allocator, out.items);
-    try collectRoutesInDir(io, allocator, &out, "src/pages", "", false, false, 0);
+    try collectRoutesInDir(io, allocator, &out, "src/pages", "", false, false, 0, .page);
+    try collectRoutesInDir(io, allocator, &out, "src/api", "/api", false, false, 0, .api);
     var index: usize = 1;
     while (index < out.items.len) : (index += 1) {
         var hole = index;
@@ -6413,6 +6422,7 @@ fn collectRoutesInDir(
     dynamic: bool,
     protected: bool,
     depth: usize,
+    kind: RouteKind,
 ) !void {
     if (depth > 16) return;
     var dir = std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true }) catch return;
@@ -6427,13 +6437,48 @@ fn collectRoutesInDir(
             defer allocator.free(child_dir);
             const child_url = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ url_prefix, display });
             defer allocator.free(child_url);
-            try collectRoutesInDir(io, allocator, out, child_dir, child_url, dynamic or seg_dynamic, protected or seg_protected, depth + 1);
+            try collectRoutesInDir(io, allocator, out, child_dir, child_url, dynamic or seg_dynamic, protected or seg_protected, depth + 1, kind);
         } else if (entry.kind == .file and std.mem.eql(u8, entry.name, "page.nsn")) {
             const url = try allocator.dupe(u8, if (url_prefix.len == 0) "/" else url_prefix);
             errdefer allocator.free(url);
             const file = try std.fmt.allocPrint(allocator, "{s}/page.nsn", .{dir_path});
             errdefer allocator.free(file);
-            try out.append(allocator, .{ .url = url, .file = file, .dynamic = dynamic, .protected = protected });
+            // An API route lists the methods its declarations answer, in the
+            // conventional order, so the toolbar shows what each endpoint does.
+            var methods: ?[]u8 = null;
+            if (kind == .api) {
+                if (std.Io.Dir.cwd().readFileAlloc(io, file, allocator, .limited(1024 * 1024))) |source| {
+                    defer allocator.free(source);
+                    const decls = api.parseAlloc(allocator, source) catch &.{};
+                    defer {
+                        for (decls) |decl| {
+                            allocator.free(decl.name);
+                            allocator.free(decl.sql);
+                        }
+                        if (decls.len > 0) allocator.free(decls);
+                    }
+                    const order = [_]struct { method: api.Method, text: []const u8 }{
+                        .{ .method = .get, .text = "GET" },
+                        .{ .method = .post, .text = "POST" },
+                        .{ .method = .put, .text = "PUT" },
+                        .{ .method = .patch, .text = "PATCH" },
+                        .{ .method = .delete, .text = "DELETE" },
+                    };
+                    var joined: std.ArrayList(u8) = .empty;
+                    defer joined.deinit(allocator);
+                    for (order) |candidate| {
+                        for (decls) |decl| {
+                            if (decl.method != candidate.method) continue;
+                            if (joined.items.len > 0) try joined.appendSlice(allocator, ", ");
+                            try joined.appendSlice(allocator, candidate.text);
+                            break;
+                        }
+                    }
+                    if (joined.items.len > 0) methods = try joined.toOwnedSlice(allocator);
+                } else |_| {}
+            }
+            errdefer if (methods) |list| allocator.free(list);
+            try out.append(allocator, .{ .url = url, .file = file, .dynamic = dynamic, .protected = protected, .kind = kind, .methods = methods });
         }
     }
 }
@@ -6513,7 +6558,13 @@ fn debugInfoAlloc(
         try out.appendSlice(allocator, ",\"file\":");
         try appendJsonString(&out, allocator, route.file);
         try out.appendSlice(allocator, if (route.dynamic) ",\"dynamic\":true" else ",\"dynamic\":false");
-        try out.appendSlice(allocator, if (route.protected) ",\"protected\":true}" else ",\"protected\":false}");
+        try out.appendSlice(allocator, if (route.protected) ",\"protected\":true" else ",\"protected\":false");
+        try out.appendSlice(allocator, if (route.kind == .api) ",\"kind\":\"api\"" else ",\"kind\":\"page\"");
+        if (route.methods) |methods| {
+            try out.appendSlice(allocator, ",\"methods\":");
+            try appendJsonString(&out, allocator, methods);
+        }
+        try out.append(allocator, '}');
     }
     try out.appendSlice(allocator, if (failed) "],\"failed\":true}" else "],\"failed\":false}");
     return try out.toOwnedSlice(allocator);
