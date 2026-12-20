@@ -540,7 +540,7 @@
         <h3 class="mt-8 text-lg font-semibold">CommandDialog</h3>
         <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">Renders a centered modal that wraps its children in <code class="font-mono">Command</code>. Open or close it with <code class="font-mono">window.norsaCommandDialog(id)</code>, which toggles when called with no second argument; <code class="font-mono">window.norsaCommandDialog(id, true)</code> and <code class="font-mono">window.norsaCommandDialog(id, false)</code> are explicit. Escape, the overlay, and picking an item close it.</p>
 
-        <DocsPager prevHref="/components/collapsible" prevLabel="Collapsible" nextHref="/components/context-menu" nextLabel="ContextMenu" />
+        <DocsPager prevHref="/components/combobox" prevLabel="Combobox" nextHref="/components/context-menu" nextLabel="ContextMenu" />
     </div>
 
     <DocsToc>

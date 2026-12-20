@@ -78,7 +78,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">… · className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on every sub-component.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="/components/collapsible" prevLabel="Collapsible" nextHref="/components/command" nextLabel="Command" />
+        <DocsPager prevHref="/components/collapsible" prevLabel="Collapsible" nextHref="/components/combobox" nextLabel="Combobox" />
     </div>
 
     <DocsToc>

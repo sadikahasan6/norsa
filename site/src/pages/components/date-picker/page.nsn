@@ -28,7 +28,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The date shown in the trigger, as YYYY-MM-DD.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">placeholder</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"Pick a date"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text shown before a date is chosen.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="/components/calendar" prevLabel="Calendar" nextHref="/components/card" nextLabel="Card" />
+        <DocsPager prevHref="/components/data-table" prevLabel="DataTable" nextHref="/components/dialog" nextLabel="Dialog" />
     </div>
 
     <DocsToc>

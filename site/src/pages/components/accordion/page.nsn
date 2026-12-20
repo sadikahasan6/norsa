@@ -77,7 +77,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">AccordionContent</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">sub-component</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">—</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The collapsible panel.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="" prevLabel="" nextHref="/components/alert" nextLabel="Alert" />
+        <DocsPager nextHref="/components/alert" nextLabel="Alert" />
     </div>
 
     <DocsToc>

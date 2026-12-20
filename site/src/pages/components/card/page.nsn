@@ -93,7 +93,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">title</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The card title. Its presence adds the header.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">description</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Supporting text under the title.</td></tr><tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">footer</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Text in a bordered footer at the bottom.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="/components/date-picker" prevLabel="DatePicker" nextHref="/components/carousel" nextLabel="Carousel" />
+        <DocsPager prevHref="/components/calendar" prevLabel="Calendar" nextHref="/components/carousel" nextLabel="Carousel" />
     </div>
 
     <DocsToc>

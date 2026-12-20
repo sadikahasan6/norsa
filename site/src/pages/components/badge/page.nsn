@@ -44,7 +44,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">variant</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"default" | "secondary" | "outline" | "destructive" | "success"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"default"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The visual style of the badge.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="/components/avatar" prevLabel="Avatar" nextHref="/components/breadcrumb" nextLabel="Breadcrumb" />
+        <DocsPager prevHref="/components/avatar" prevLabel="Avatar" nextHref="/components/barcode" nextLabel="Barcode" />
     </div>
 
     <DocsToc>

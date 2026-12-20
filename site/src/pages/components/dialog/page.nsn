@@ -46,7 +46,7 @@
 <tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">open</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">boolean</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Whether the dialog is visible.</td></tr>
 </DocsApiTable>
 
-        <DocsPager prevHref="/components/context-menu" prevLabel="ContextMenu" nextHref="/components/drawer" nextLabel="Drawer" />
+        <DocsPager prevHref="/components/date-picker" prevLabel="DatePicker" nextHref="/components/drawer" nextLabel="Drawer" />
     </div>
 
     <DocsToc>
