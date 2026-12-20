@@ -72,7 +72,11 @@
 		return value === undefined || value === null ? "" : String(value);
 	};
 
-	fn gridTemplate() { return "repeat(" + (columnList().length + (selectable === "true" ? 1 : 0)) + ", minmax(0, 1fr))"; }
+	fn gridTemplate() {
+		const cols = columnList().map((c) => c.width || "minmax(0, 1fr)");
+		if (selectable === "true") cols.unshift("3rem");
+		return "grid-template-columns: " + cols.join(" ");
+	}
 	fn onSearch(event) { queryText = event.target.value; currentPage = 1; flush(); }
 	fn sortBy(key) { if (sortKey === key) sortDirection = -sortDirection; else { sortKey = key; sortDirection = 1; } flush(); }
 	fn previousPage() { if (currentPage > 1) currentPage -= 1; flush(); }
