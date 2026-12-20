@@ -179,7 +179,7 @@
         or try the bindings in the <a href="/playground" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">playground</a>.
         Reference: the <a href="/docs/cli" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">CLI reference</a>,
         the <a href="/docs/devtools" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">development toolbar</a>, environment
-        variables in <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production</a>, and all 57 components
+        variables in <a href="/docs/production" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">Production</a>, and all 59 components
         in the <a href="/components" class="font-medium text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400">component gallery</a>.
     </div>
 </section>
