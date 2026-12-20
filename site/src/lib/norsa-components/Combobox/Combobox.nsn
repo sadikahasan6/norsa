@@ -1,0 +1,111 @@
+<norsa:script>
+	type value = default("");
+	type name = default("");
+	type className = default("");
+
+	// Sub-components opt in by attribute and the root wires them together:
+	//   [data-combobox-input]    the text field that also filters
+	//   [data-combobox-hidden]   the form value the selection writes
+	//   [data-combobox-content]  the floating listbox
+	//   [data-combobox-item]     an option carrying data-value
+	//   [data-combobox-empty]    shown when the filter matches nothing
+	onMount(() => {
+		const roots = document.querySelectorAll("[data-combobox]");
+		for (let r = 0; r < roots.length; r += 1) {
+			const root = roots[r];
+			if (root.dataset.comboboxReady === "true") continue;
+			root.dataset.comboboxReady = "true";
+
+			const input = root.querySelector("[data-combobox-input]");
+			const content = root.querySelector("[data-combobox-content]");
+			const hidden = root.querySelector("[data-combobox-hidden]");
+			const empty = root.querySelector("[data-combobox-empty]");
+			if (!input || !content) continue;
+
+			const items = () => Array.from(root.querySelectorAll("[data-combobox-item]"));
+			const visible = () => items().filter((item) => item.style.display !== "none");
+			let active = -1;
+
+			const paint = () => {
+				const shown = visible();
+				shown.forEach((item, index) => {
+					const on = index === active;
+					item.setAttribute("data-active", on ? "true" : "false");
+					item.setAttribute("aria-selected", on ? "true" : "false");
+					if (on && item.scrollIntoView) item.scrollIntoView({ block: "nearest" });
+				});
+			};
+
+			const open = () => {
+				content.classList.remove("hidden");
+				input.setAttribute("aria-expanded", "true");
+			};
+			const close = () => {
+				content.classList.add("hidden");
+				input.setAttribute("aria-expanded", "false");
+				active = -1;
+				paint();
+			};
+			const filter = () => {
+				const needle = input.value.trim().toLowerCase();
+				for (const item of items()) {
+					const text = (item.textContent || "").toLowerCase();
+					item.style.display = !needle || text.indexOf(needle) >= 0 ? "" : "none";
+				}
+				if (empty) empty.classList.toggle("hidden", visible().length > 0);
+				active = -1;
+				paint();
+			};
+			const choose = (item) => {
+				if (!item) return;
+				const chosen = item.getAttribute("data-value") || "";
+				root.dataset.value = chosen;
+				if (hidden) {
+					hidden.value = chosen;
+					hidden.dispatchEvent(new Event("change", { bubbles: true }));
+				}
+				input.value = (item.textContent || "").trim();
+				close();
+			};
+
+			input.addEventListener("focus", () => {
+				input.select();
+				open();
+			});
+			input.addEventListener("click", open);
+			input.addEventListener("input", () => {
+				root.dataset.value = "";
+				if (hidden) hidden.value = "";
+				filter();
+				open();
+			});
+			input.addEventListener("keydown", (event) => {
+				const shown = visible();
+				if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+					event.preventDefault();
+					if (shown.length === 0) return;
+					const step = event.key === "ArrowDown" ? 1 : -1;
+					active = (active + step + shown.length) % shown.length;
+					paint();
+				} else if (event.key === "Enter") {
+					if (!content.classList.contains("hidden")) {
+						event.preventDefault();
+						choose(shown[active] || shown[0]);
+					}
+				} else if (event.key === "Escape") {
+					close();
+				}
+			});
+			for (const item of items()) item.addEventListener("click", () => choose(item));
+			document.addEventListener("click", (event) => {
+				if (!root.contains(event.target)) close();
+			});
+			filter();
+		}
+	});
+</norsa:script>
+
+<div data-combobox data-value="{value}" class="relative {className}">
+	<input type="hidden" data-combobox-hidden name="{name}" value="{value}" />
+	<slot />
+</div>

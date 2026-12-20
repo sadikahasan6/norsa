@@ -1,0 +1,57 @@
+<norsa:head>
+    <title>Combobox — norsa-components — Norsa</title>
+    <meta name="description" content="A searchable picker: an input that filters a listbox and writes the choice to a form value." />
+</norsa:head>
+
+<DocsPageHeader title="Combobox" description="A searchable picker: an input that filters a listbox and writes the choice to a form value." />
+
+<div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
+    <div class="min-w-0">
+        <ComponentPreview name="Combobox.nsn" code="&lt;Combobox name=&quot;framework&quot; value=&quot;norsa&quot;&gt;
+  &lt;ComboboxInput placeholder=&quot;Pick a framework…&quot; /&gt;
+  &lt;ComboboxContent&gt;
+    &lt;ComboboxItem value=&quot;norsa&quot;&gt;Norsa&lt;/ComboboxItem&gt;
+    &lt;ComboboxItem value=&quot;sveltekit&quot;&gt;SvelteKit&lt;/ComboboxItem&gt;
+    &lt;ComboboxItem value=&quot;axum&quot;&gt;Axum&lt;/ComboboxItem&gt;
+    &lt;ComboboxEmpty text=&quot;No framework matches.&quot; /&gt;
+  &lt;/ComboboxContent&gt;
+&lt;/Combobox&gt;">
+<Combobox name="framework" value="norsa">
+    <ComboboxInput placeholder="Pick a framework…" />
+    <ComboboxContent>
+        <ComboboxItem value="norsa">Norsa</ComboboxItem>
+        <ComboboxItem value="sveltekit">SvelteKit</ComboboxItem>
+        <ComboboxItem value="axum">Axum</ComboboxItem>
+        <ComboboxEmpty text="No framework matches." />
+    </ComboboxContent>
+</Combobox>
+</ComponentPreview>
+
+        <DocsHeading id="installation" title="Installation" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 59 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/Combobox/</code>.</p>
+        <DocsCodeBlock lang="shell" code="ns init" />
+
+        <DocsHeading id="usage" title="Usage" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">The root wires the parts you compose: typing filters the items, the arrow keys move through them, Enter chooses, and the choice is written to the hidden input (so a form submits it). Items are matched by <code class="font-mono">data-value</code>; a <code class="font-mono">value</code> on the root preselects the hidden field.</p>
+
+        <DocsHeading id="api" title="API Reference" />
+<DocsApiTable>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">Combobox · value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Initial value of the hidden field.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">Combobox · name</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Form field name for the submitted value.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">ComboboxInput · placeholder</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"Search…"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Placeholder of the filter field.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">ComboboxItem · value</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Value written when the item is chosen.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">ComboboxEmpty · text</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"No results."</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Shown when the filter matches nothing.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">… · className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on every sub-component.</td></tr>
+</DocsApiTable>
+
+        <DocsPager prevHref="/components/color-picker" prevLabel="ColorPicker" nextHref="/components/command" nextLabel="Command" />
+    </div>
+
+    <DocsToc>
+		<DocsTocLink href="#preview" label="Preview" />
+		<DocsTocLink href="#installation" label="Installation" />
+		<DocsTocLink href="#usage" label="Usage" />
+		<DocsTocLink href="#api" label="API Reference" />
+</DocsToc>
+</div>

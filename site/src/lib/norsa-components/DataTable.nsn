@@ -1,0 +1,154 @@
+<norsa:script>
+	// rows: an array of objects; columns: [{ key, label?, align? }].
+	// search, sort, paging and selection run in the browser over the rows.
+	type rows = default("[]");
+	type columns = default("[]");
+	type pageSize = default("10");
+	type searchable = default("true");
+	type selectable = default("false");
+	type rowKey = default("");
+	type emptyText = default("No rows.");
+	type className = default("");
+
+	let queryText = "";
+	let sortKey = "";
+	let sortDirection = 1;
+	let currentPage = 1;
+	let selected = [];
+
+	const rowList = () => (Array.isArray(rows) ? rows : []);
+	const columnList = () => (Array.isArray(columns) ? columns : []);
+	const pageSizeNumber = () => Math.max(1, Number(pageSize) || 10);
+
+	// A stable id across sorting and filtering: the row's key value, or its
+	// position in the original list when no key column exists.
+	const keyOf = (row) => {
+		const cols = columnList();
+		const key = rowKey || (cols[0] ? cols[0].key : "");
+		if (key) {
+			const value = row ? row[key] : null;
+			if (value !== undefined && value !== null) return String(value);
+		}
+		return String(rowList().indexOf(row));
+	};
+
+	const view = () => {
+		let list = rowList().slice();
+		const cols = columnList();
+		const needle = queryText.trim().toLowerCase();
+		if (needle) {
+			list = list.filter((row) => cols.some((column) => {
+				const value = row ? row[column.key] : "";
+				return String(value === undefined || value === null ? "" : value).toLowerCase().indexOf(needle) >= 0;
+			}));
+		}
+		if (sortKey) {
+			list.sort((a, b) => {
+				const va = a ? a[sortKey] : null;
+				const vb = b ? b[sortKey] : null;
+				const na = Number(va);
+				const nb = Number(vb);
+				const bothNumbers = va !== "" && vb !== "" && !isNaN(na) && !isNaN(nb);
+				const cmp = bothNumbers ? na - nb : String(va === undefined || va === null ? "" : va).localeCompare(String(vb === undefined || vb === null ? "" : vb));
+				return cmp * sortDirection;
+			});
+		}
+		return list;
+	};
+	const pageCount = () => Math.max(1, Math.ceil(view().length / pageSizeNumber()));
+	const pageRows = () => {
+		const size = pageSizeNumber();
+		const page = Math.min(Math.max(1, currentPage), pageCount());
+		return view().slice((page - 1) * size, page * size);
+	};
+	const allOnPageSelected = () => {
+		const page = pageRows();
+		return page.length > 0 && page.every((row) => selected.indexOf(keyOf(row)) >= 0);
+	};
+	const isSelected = (row) => selected.indexOf(keyOf(row)) >= 0;
+	const sortMark = (key) => (sortKey === key ? (sortDirection > 0 ? "↑" : "↓") : "");
+	const cellText = (row, key) => {
+		const value = row ? row[key] : null;
+		return value === undefined || value === null ? "" : String(value);
+	};
+
+	fn gridTemplate() { return "repeat(" + (columnList().length + (selectable === "true" ? 1 : 0)) + ", minmax(0, 1fr))"; }
+	fn onSearch(event) { queryText = event.target.value; currentPage = 1; flush(); }
+	fn sortBy(key) { if (sortKey === key) sortDirection = -sortDirection; else { sortKey = key; sortDirection = 1; } flush(); }
+	fn previousPage() { if (currentPage > 1) currentPage -= 1; flush(); }
+	fn nextPage() { if (currentPage < pageCount()) currentPage += 1; flush(); }
+	fn toggleRow(row, event) {
+		const id = keyOf(row);
+		selected = selected.indexOf(id) >= 0 ? selected.filter((item) => item !== id) : selected.concat([id]);
+		if (event && event.target) event.target.checked = selected.indexOf(id) >= 0;
+		flush();
+	}
+	fn togglePage(event) {
+		const ids = pageRows().map((row) => keyOf(row));
+		const all = allOnPageSelected();
+		selected = all
+			? selected.filter((id) => ids.indexOf(id) < 0)
+			: selected.concat(ids.filter((id) => selected.indexOf(id) < 0));
+		if (event && event.target) event.target.checked = !all;
+		flush();
+	}
+</norsa:script>
+
+<div class="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 {className}" role="table">
+	{#if searchable === "true"}
+		<div class="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3 dark:border-slate-800">
+			<Input placeholder="Search…" oninput={onSearch} className="max-w-xs" />
+			{#if selectable === "true" && selected.length > 0}
+				<Badge variant="secondary">{selected.length} selected</Badge>
+			{/if}
+		</div>
+	{/if}
+
+	<!-- Rows are divs with table roles: an {#each} marker is a <span>, which an
+	     HTML parser refuses to keep inside <table>/<tbody>/<tr>. -->
+	<div role="rowgroup" class="border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900">
+		<div role="row" class="grid items-center" style={gridTemplate()}>
+			{#if selectable === "true"}
+				<div role="columnheader" class="p-3">
+					<input type="checkbox" checked={allOnPageSelected()} onchange={togglePage} aria-label="Select this page" class="size-4 cursor-pointer accent-slate-900 dark:accent-slate-50" />
+				</div>
+			{/if}
+			{#each columnList() as column}
+				<div role="columnheader" class="p-3 text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+					<button type="button" onclick={() => sortBy(column.key)} class="inline-flex items-center gap-1 transition-colors hover:text-slate-900 dark:hover:text-slate-100">
+						{column.label || column.key}
+						<span class="text-[10px]">{sortMark(column.key)}</span>
+					</button>
+				</div>
+			{/each}
+		</div>
+	</div>
+
+	<div role="rowgroup">
+		{#if pageRows().length === 0}
+			<div class="p-6 text-center text-sm text-slate-500 dark:text-slate-400">{emptyText}</div>
+		{:else}
+			{#each pageRows() as row}
+				<div role="row" class="grid items-center border-b border-slate-200 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/60" style={gridTemplate()}>
+					{#if selectable === "true"}
+						<div role="cell" class="p-3">
+							<input type="checkbox" checked={isSelected(row)} onchange={(event) => toggleRow(row, event)} aria-label="Select row" class="size-4 cursor-pointer accent-slate-900 dark:accent-slate-50" />
+						</div>
+					{/if}
+					{#each columnList() as column}
+						<div role="cell" class="p-3 text-sm {column.align === 'right' ? 'text-right' : column.align === 'center' ? 'text-center' : ''}">{cellText(row, column.key)}</div>
+					{/each}
+				</div>
+			{/each}
+		{/if}
+	</div>
+
+	<div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+		<span>{view().length} row{view().length === 1 ? "" : "s"}</span>
+		<div class="flex items-center gap-2">
+			<span>Page {currentPage} of {pageCount()}</span>
+			<Button variant="outline" size="sm" onclick={previousPage}>Previous</Button>
+			<Button variant="outline" size="sm" onclick={nextPage}>Next</Button>
+		</div>
+	</div>
+</div>

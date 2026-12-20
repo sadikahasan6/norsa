@@ -1,0 +1,16 @@
+<norsa:script>
+	type placeholder = default("Search…");
+	type className = default("");
+</norsa:script>
+
+<input
+	data-combobox-input
+	type="text"
+	placeholder="{placeholder}"
+	autocomplete="off"
+	spellcheck="false"
+	role="combobox"
+	aria-expanded="false"
+	aria-autocomplete="list"
+	class="flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-xs transition-colors placeholder:text-slate-500 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400/40 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:placeholder:text-slate-400 {className}"
+/>

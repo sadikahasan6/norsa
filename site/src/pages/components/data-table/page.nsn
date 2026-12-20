@@ -1,0 +1,67 @@
+<norsa:head>
+    <title>DataTable — norsa-components — Norsa</title>
+    <meta name="description" content="A table with search, column sorting, paging and row selection over an array of rows." />
+</norsa:head>
+
+<norsa:script>
+    const demoColumns = [
+        { key: "id", label: "ID" },
+        { key: "name", label: "Customer" },
+        { key: "total", label: "Total", align: "right" },
+    ];
+    const demoRows = [
+        { id: 1, name: "Ada Lovelace", total: 120 },
+        { id: 2, name: "Grace Hopper", total: 80 },
+        { id: 3, name: "Alan Turing", total: 240 },
+        { id: 4, name: "Edsger Dijkstra", total: 60 },
+        { id: 5, name: "Margaret Hamilton", total: 310 },
+        { id: 6, name: "Barbara Liskov", total: 95 },
+        { id: 7, name: "Donald Knuth", total: 180 },
+        { id: 8, name: "Frances Allen", total: 150 },
+    ];
+</norsa:script>
+
+<DocsPageHeader title="DataTable" description="A table with search, column sorting, paging and row selection over an array of rows." />
+
+<div class="mt-10 grid gap-10 xl:grid-cols-[1fr_12rem]">
+    <div class="min-w-0">
+        <ComponentPreview name="DataTable.nsn" code="&lt;DataTable columns={columns} rows={rows} rowKey=&quot;id&quot; selectable=&quot;true&quot; /&gt;">
+<DataTable columns={demoColumns} rows={demoRows} rowKey="id" selectable="true" pageSize="5" />
+</ComponentPreview>
+
+        <DocsHeading id="installation" title="Installation" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">norsa-components ships with Norsa. Running <code class="font-mono">ns init</code> adds all 59 components to <code class="font-mono">src/lib/norsa-components/</code>; there is no separate registry step.</p>
+        <p class="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-400">This component lives at <code class="font-mono">src/lib/norsa-components/DataTable.nsn</code>.</p>
+        <DocsCodeBlock lang="shell" code="ns init" />
+
+        <DocsHeading id="usage" title="Usage" />
+        <p class="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-400">Pass arrays from the page script: <code class="font-mono">rows</code> is a list of objects and <code class="font-mono">columns</code> names the keys to show. Searching, sorting, paging and selection all run in the browser over the given rows; use <code class="font-mono">rowKey</code> so selection survives sorting.</p>
+        <DocsCodeBlock lang="norsa" code="&lt;norsa:script&gt;
+  const columns = [{ key: &quot;id&quot;, label: &quot;ID&quot; }, { key: &quot;name&quot;, label: &quot;Customer&quot; }];
+  const rows = [{ id: 1, name: &quot;Ada Lovelace&quot; }, { id: 2, name: &quot;Grace Hopper&quot; }];
+&lt;/norsa:script&gt;
+
+&lt;DataTable columns={columns} rows={rows} rowKey=&quot;id&quot; selectable=&quot;true&quot; /&gt;" />
+
+        <DocsHeading id="api" title="API Reference" />
+<DocsApiTable>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">rows</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">array</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">[]</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">The row objects to show.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">columns</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">array</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">[]</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Objects with key, optional label and align ("left" | "center" | "right").</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">pageSize</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"10"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Rows per page.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">searchable</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"true" | "false"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"true"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Show the search field.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">selectable</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"true" | "false"</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"false"</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Show the selection checkboxes and the selected count.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">rowKey</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Column that identifies a row for selection (defaults to the first column).</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">emptyText</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">"No rows."</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Shown when nothing matches.</td></tr>
+<tr><td class="px-4 py-3 font-mono text-emerald-700 dark:text-emerald-300">className</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">string</td><td class="px-4 py-3 font-mono text-xs text-slate-500 dark:text-slate-400">""</td><td class="px-4 py-3 text-slate-600 dark:text-slate-400">Extra classes on the wrapper.</td></tr>
+</DocsApiTable>
+
+        <DocsPager prevHref="/components/context-menu" prevLabel="ContextMenu" nextHref="/components/date-picker" nextLabel="DatePicker" />
+    </div>
+
+    <DocsToc>
+		<DocsTocLink href="#preview" label="Preview" />
+		<DocsTocLink href="#installation" label="Installation" />
+		<DocsTocLink href="#usage" label="Usage" />
+		<DocsTocLink href="#api" label="API Reference" />
+</DocsToc>
+</div>

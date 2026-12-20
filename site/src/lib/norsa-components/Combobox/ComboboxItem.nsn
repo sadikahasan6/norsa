@@ -1,0 +1,15 @@
+<norsa:script>
+	type value = default("");
+	type className = default("");
+</norsa:script>
+
+<div
+	role="option"
+	data-combobox-item
+	data-value="{value}"
+	aria-selected="false"
+	data-active="false"
+	class="relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none data-[active=true]:bg-slate-100 dark:data-[active=true]:bg-slate-800 {className}"
+>
+	<slot />
+</div>
