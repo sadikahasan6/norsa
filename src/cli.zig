@@ -4175,7 +4175,11 @@ fn serveDevStep(ctx: *DevServeCtx, job: *DevConnJob) worker_pool_mod.Step {
     };
     {
         var time_buf: [32]u8 = undefined;
-        std.debug.print("{f} {s} {s}\n", .{ cli_style.dim(cli_style.stamp(&time_buf, io)), @tagName(request.head.method), request.head.target });
+        // The hot reload poll fires every few hundred milliseconds; logging it
+        // would bury every real request.
+        if (std.mem.indexOf(u8, request.head.target, "__norsa_reload") == null) {
+            std.debug.print("{f} {s} {s}\n", .{ cli_style.dim(cli_style.stamp(&time_buf, io)), @tagName(request.head.method), request.head.target });
+        }
     }
     job.guard.touch();
 
