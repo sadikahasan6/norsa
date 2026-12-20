@@ -46,7 +46,7 @@ Static conditions are folded while the page builds. Dynamic ones ship as lightwe
 
 ## Using norsa-components
 
-`ns init` unpacks 57 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
+`ns init` unpacks 59 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
 
 ```
 <Card title="Deploy faster" description="One binary, zero runtime.">
