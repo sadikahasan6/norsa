@@ -71,6 +71,11 @@ pub fn blue(text: []const u8) Painted {
     return .{ .code = "\x1b[34m", .text = text };
 }
 
+/// Bold green, the framework name in banners (Vite's `VITE`).
+pub fn boldGreen(text: []const u8) Painted {
+    return .{ .code = "\x1b[1;32m", .text = text };
+}
+
 pub fn magenta(text: []const u8) Painted {
     return .{ .code = "\x1b[35m", .text = text };
 }
@@ -100,7 +105,7 @@ pub fn fail(comptime fmt: []const u8, args: anytype) void {
 
 /// `➜ message` with the arrow in cyan: a URL, a command, the thing acted on.
 pub fn info(comptime fmt: []const u8, args: anytype) void {
-    std.debug.print("{f}  " ++ fmt ++ "\n", .{cyan("➜")} ++ args);
+    std.debug.print("{f}  " ++ fmt ++ "\n", .{green("➜")} ++ args);
 }
 
 /// A short date-time stamp at zero offset, for banners and log lines:

@@ -4050,13 +4050,20 @@ fn devShortcuts(io: std.Io, port: u16) void {
         if (key.len == 0) continue;
         switch (key[0]) {
             'h' => std.debug.print(
-                "\n  Shortcuts\n" ++
-                    "  h + enter  show this help\n" ++
-                    "  u + enter  show the server url\n" ++
-                    "  c + enter  clear this console\n" ++
-                    "  o + enter  open the url in the browser\n" ++
-                    "  q + enter  quit the dev server\n\n",
-                .{},
+                "\n  {f}\n" ++
+                    "  {f}  show this help\n" ++
+                    "  {f}  show the server url\n" ++
+                    "  {f}  clear this console\n" ++
+                    "  {f}  open the url in the browser\n" ++
+                    "  {f}  quit the dev server\n\n",
+                .{
+                    cli_style.bold("Shortcuts"),
+                    cli_style.cyan("h + enter"),
+                    cli_style.cyan("u + enter"),
+                    cli_style.cyan("c + enter"),
+                    cli_style.cyan("o + enter"),
+                    cli_style.cyan("q + enter"),
+                },
             ),
             'u' => std.debug.print("http://127.0.0.1:{d}/\n", .{port}),
             'c' => std.debug.print("\x1b[2J\x1b[H", .{}),
@@ -4179,9 +4186,11 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
         else
             std.fmt.bufPrint(&url_buf, "http://{s}:{d}/", .{ shown, port }) catch "";
         const elapsed = std.Io.Clock.awake.now(io).nanoseconds - started.nanoseconds;
-        var ready_buf: [32]u8 = undefined;
-        const ready = std.fmt.bufPrint(&ready_buf, "ready in {d} ms", .{@divFloor(@max(elapsed, 0), std.time.ns_per_ms)}) catch "";
-        std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green(ready) });
+        var ready_buf: [16]u8 = undefined;
+        const ready = std.fmt.bufPrint(&ready_buf, "{d} ms", .{@divFloor(@max(elapsed, 0), std.time.ns_per_ms)}) catch "";
+        var version_buf: [16]u8 = undefined;
+        const version_text = std.fmt.bufPrint(&version_buf, "v{s}", .{build_options.version}) catch build_options.version;
+        std.debug.print("\n  {f} {f}  {f} {f}\n\n", .{ cli_style.boldGreen("Norsa"), cli_style.green(version_text), cli_style.dim("ready in"), cli_style.magenta(ready) });
         cli_style.info("{f}  {f}", .{ cli_style.bold("Local:  "), cli_style.cyan(url) });
         if (wildcard) {
             if (localNetworkAddressAlloc(std.heap.page_allocator)) |local| {
@@ -4200,7 +4209,7 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
         }
         var time_buf: [32]u8 = undefined;
         cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeLocal(&time_buf, io)) });
-        cli_style.info("{f}", .{cli_style.dim("Press h + enter for shortcuts, Ctrl+C to stop")});
+        std.debug.print("{f}  {f} {f} {f}\n", .{ cli_style.green("➜"), cli_style.dim("press"), cli_style.cyan("h + enter"), cli_style.dim("for shortcuts, Ctrl+C to stop") });
         std.debug.print("\n", .{});
     }
 
