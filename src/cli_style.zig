@@ -183,19 +183,57 @@ pub fn clockLocal(buf: []u8, io: std.Io) []const u8 {
     return full;
 }
 
+const weekday_names = [_][]const u8{ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+const month_names = [_][]const u8{ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+/// Day of week for a civil date, 0 = Sunday (Sakamoto's algorithm).
+fn weekdayOf(year: i64, month: i64, day: i64) usize {
+    const offsets = [_]i64{ 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    const y = if (month < 3) year - 1 else year;
+    const index = y + @divTrunc(y, 4) - @divTrunc(y, 100) + @divTrunc(y, 400) + offsets[@intCast(month - 1)] + day;
+    return @intCast(@mod(index, 7));
+}
+
+/// Classic server stamp for log lines, CodeIgniter style:
+/// `[Sun Dec 20 13:45:25 2026]`. Uses the same local/UTC choice as the other
+/// stamps (LOG_TIME_UTC).
+pub fn stamp(buf: []u8, io: std.Io) []const u8 {
+    var dt_buf: [32]u8 = undefined;
+    const dt = dateTimeLocal(&dt_buf, io);
+    if (dt.len < 19) return "";
+    const year = std.fmt.parseInt(i64, dt[0..4], 10) catch return "";
+    const month = std.fmt.parseInt(i64, dt[5..7], 10) catch return "";
+    const day = std.fmt.parseInt(i64, dt[8..10], 10) catch return "";
+    return std.fmt.bufPrint(buf, "[{s} {s} {d:0>2} {s} {d}]", .{
+        weekday_names[weekdayOf(year, month, day)],
+        month_names[@intCast(month - 1)],
+        @as(u32, @intCast(day)),
+        dt[11..19],
+        year,
+    }) catch "";
+}
+
+test "stamps carry the weekday and the year" {
+    var buf: [48]u8 = undefined;
+    const text = stamp(&buf, std.testing.io);
+    try std.testing.expect(text.len == "[Sun Dec 20 13:45:25 2026]".len);
+    try std.testing.expect(text[0] == '[' and text[text.len - 1] == ']');
+    try std.testing.expect(text[1] == 'S' or text[1] == 'M' or text[1] == 'T' or text[1] == 'W' or text[1] == 'F');
+}
+
 test "utc stamps have a stable shape" {
     var buf: [32]u8 = undefined;
-    const stamp = dateTimeUtc(&buf, std.testing.io);
-    try std.testing.expect(stamp.len == "2026-12-19 23:00:27 +00:00".len);
-    try std.testing.expect(stamp[4] == '-');
-    try std.testing.expectEqualStrings("+00:00", stamp[stamp.len - 6 ..]);
+    const text = dateTimeUtc(&buf, std.testing.io);
+    try std.testing.expect(text.len == "2026-12-19 23:00:27 +00:00".len);
+    try std.testing.expect(text[4] == '-');
+    try std.testing.expectEqualStrings("+00:00", text[text.len - 6 ..]);
 }
 
 test "LOG_TIME_UTC switches stamps to the zero offset" {
     init(std.testing.io, true, true);
     defer init(std.testing.io, true, false);
     var buf: [32]u8 = undefined;
-    const stamp = dateTimeLocal(&buf, std.testing.io);
-    try std.testing.expectEqualStrings("+00:00", stamp[stamp.len - 6 ..]);
-    try std.testing.expect(stamp[13] == ':' and stamp[16] == ':');
+    const text = dateTimeLocal(&buf, std.testing.io);
+    try std.testing.expectEqualStrings("+00:00", text[text.len - 6 ..]);
+    try std.testing.expect(text[13] == ':' and text[16] == ':');
 }

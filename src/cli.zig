@@ -4081,6 +4081,7 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
         }
         var time_buf: [32]u8 = undefined;
         cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeLocal(&time_buf, io)) });
+        cli_style.info("{f}", .{cli_style.dim("Press Ctrl+C to stop")});
         std.debug.print("\n", .{});
     }
     warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
@@ -4174,7 +4175,7 @@ fn serveDevStep(ctx: *DevServeCtx, job: *DevConnJob) worker_pool_mod.Step {
     };
     {
         var time_buf: [32]u8 = undefined;
-        std.debug.print("{f} {s} {s}\n", .{ cli_style.dim(cli_style.clockLocal(&time_buf, io)), @tagName(request.head.method), request.head.target });
+        std.debug.print("{f} {s} {s}\n", .{ cli_style.dim(cli_style.stamp(&time_buf, io)), @tagName(request.head.method), request.head.target });
     }
     job.guard.touch();
 
