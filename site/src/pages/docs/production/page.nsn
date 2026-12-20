@@ -11,7 +11,7 @@
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Build the bundle</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build
 ns build --no-minify
-ns serve --port 8080</code></pre>
+ns serve --port 6677</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     <code class="font-mono">dist/</code> contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled <code class="font-mono">404.html</code>. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
 </p>
@@ -28,8 +28,8 @@ ns build --no-minify # keep original names/readable output</code></pre>
 
 <h2 class="mt-10 text-2xl font-semibold tracking-tight">Emit a standalone binary</h2>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --binary
-./my-app --port 8080
-HOST=0.0.0.0 PORT=8080 ./my-app</code></pre>
+./my-app --port 6677
+HOST=0.0.0.0 PORT=6677 ./my-app</code></pre>
 <p class="mt-4 leading-7 text-slate-600 dark:text-slate-400">
     The server is named after the project's <code class="font-mono">APP_NAME</code> (written by <code class="font-mono">ns init</code>; <code class="font-mono">norsa-server</code> when unset), so the same name follows <code class="font-mono">ns build --binary</code> and <code class="font-mono">ns build --vercel</code>.
 </p>
@@ -51,7 +51,7 @@ HOST=0.0.0.0 PORT=8080 ./my-app</code></pre>
 <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
     The standalone server reads the project's <code class="font-mono">.env</code>, the same way <code class="font-mono">ns dev</code> and <code class="font-mono">ns serve</code> do. An exported environment variable wins over the file. Run the binary from the project root so it finds <code class="font-mono">.env</code>, <code class="font-mono">dist/</code>, the SQLite <code class="font-mono">db/</code> folder, and the dynamic route sources.
 </p>
-<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>PORT=8080
+<pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>PORT=6677
 HOST=0.0.0.0
 DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
@@ -123,8 +123,8 @@ FROM scratch
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/norsa-server /app/norsa-server
 WORKDIR /app
-ENV HOST=0.0.0.0 PORT=8080
-EXPOSE 8080
+ENV HOST=0.0.0.0 PORT=6677
+EXPOSE 6677
 ENTRYPOINT ["/app/norsa-server"]</code></pre>
 <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code># .dockerignore
 .git

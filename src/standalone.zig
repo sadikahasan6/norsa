@@ -247,7 +247,7 @@ pub fn main(init: std.process.Init) !void {
     var host: []const u8 = "127.0.0.1";
     if (try projectValue(init, io, allocator, "HOST")) |value| host = value;
 
-    var port: u16 = 8080;
+    var port: u16 = 6677;
     if (try projectValue(init, io, allocator, "PORT")) |value| {
         if (parsePort(value)) |parsed| port = parsed;
     }

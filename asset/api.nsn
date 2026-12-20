@@ -12,10 +12,10 @@
   Reads answer {"rows": [...]}. Writes need a same-origin request with the
   norsa_csrf cookie sent back as the X-CSRF-Token header; a POST answers 201.
   Try it while the server runs (TOKEN is the norsa_csrf cookie value):
-    curl -s http://127.0.0.1:8080/api/notes
+    curl -s http://127.0.0.1:6677/api/notes
     curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
          -H 'Content-Type: application/json' \
-         -d '{"title": "from curl"}' http://127.0.0.1:8080/api/notes
+         -d '{"title": "from curl"}' http://127.0.0.1:6677/api/notes
 -->
 <norsa:api>
   GET list: SELECT id, title, completed FROM todos ORDER BY id DESC

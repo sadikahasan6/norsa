@@ -56,7 +56,7 @@
 ns init
 ns dev
 ns build --binary
-./norsa-server --port 8080</code></pre>
+./norsa-server --port 6677</code></pre>
 
 <p class="mt-6 leading-7 text-slate-600 dark:text-slate-400">
     Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.

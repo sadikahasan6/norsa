@@ -152,7 +152,7 @@
                 <ol class="space-y-4 text-sm leading-6 text-slate-600 dark:text-slate-400">
                     <li class="flex gap-3">
                         <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">1</span>
-                        <p>Run <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">ns dev</code> and open <span class="whitespace-nowrap">http://127.0.0.1:8080</span>.</p>
+                        <p>Run <code class="rounded bg-slate-100 px-1 py-0.5 text-xs text-slate-800 dark:bg-slate-800 dark:text-slate-200">ns dev</code> and open <span class="whitespace-nowrap">http://127.0.0.1:6677</span>.</p>
                     </li>
                     <li class="flex gap-3">
                         <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">2</span>

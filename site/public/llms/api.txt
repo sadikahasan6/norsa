@@ -69,7 +69,7 @@ Fields are looked up in the bound parameters (body, query, slug, user, header) a
 ```
 curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
      -H 'Content-Type: application/json' \
-     -d '{"title": "from curl"}' http://127.0.0.1:8080/api/notes
+     -d '{"title": "from curl"}' http://127.0.0.1:6677/api/notes
 ```
 
 ## Versioning and protection

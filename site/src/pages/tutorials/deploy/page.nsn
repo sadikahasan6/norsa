@@ -11,7 +11,7 @@
         One command produces a single binary that bundles your pages, components, and database access:
     </p>
     <pre class="mt-4 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-5 font-mono text-sm leading-7 dark:border-slate-800 dark:bg-slate-900"><code>ns build --binary
-./norsa-server --port 8080</code></pre>
+./norsa-server --port 6677</code></pre>
     <p class="mt-3 leading-7 text-slate-600 dark:text-slate-400">
         The host needs nothing installed — no Zig, no Node. Dynamic routes, auth, and browser queries all work, because the server renders pages the same way <code class="font-mono">ns dev</code> does. Copy <code class="font-mono">.env</code> next to the binary (or set the variables in the environment) for database settings.
     </p>

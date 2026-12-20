@@ -133,7 +133,7 @@ my-app/
 The generated `.env` documents every setting. All variables are optional; exported environment variables win over the file.
 
 ```
-PORT=8080
+PORT=6677
 # HOST=127.0.0.1
 # STUDIO_PORT=4983
 
@@ -147,7 +147,7 @@ PORT=8080
 ```
 ns build              # dist/ bundle
 ns build --binary     # dist/ + ./norsa-server
-./norsa-server --port 8080
+./norsa-server --port 6677
 ```
 
 The binary is embedded in `ns` when the framework itself is compiled. A project that only needs to deploy can copy `dist/` and `norsa-server` to a machine with no Zig toolchain.
@@ -185,7 +185,7 @@ mkdir my-app && cd my-app
 ns init
 ns dev
 ns build --binary
-./norsa-server --port 8080
+./norsa-server --port 6677
 ```
 
 Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.
@@ -725,7 +725,7 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 - ns init db — Configure PostgreSQL or SQLite in .env .
 - ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
 - ns init auth — Add session auth with login, register, and logout routes.
-- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:8080 .
+- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:6677 .
 - ns build — Build the production bundle into dist/ .
 - ns build --binary — Emit a standalone server binary that runs without Zig installed.
 - ns build --static — Write a self-contained static site to dist-static/ for any static host.
@@ -750,7 +750,7 @@ ns dev
 
 ```
 ns build --binary
-./my-app --port 8080   # named after APP_NAME (norsa-server when unset)
+./my-app --port 6677   # named after APP_NAME (norsa-server when unset)
 ```
 
 ### Build a static site
@@ -787,7 +787,7 @@ ns db:studio
 
 - Flag — Commands — Description
 
-- --port <port> — dev, serve — Port to listen on. Defaults to 8080 .
+- --port <port> — dev, serve — Port to listen on. Defaults to 6677 .
 - --host <host> — dev, serve — Host to bind. Defaults to 127.0.0.1 .
 - --binary — build — Emit a standalone executable instead of only the bundle.
 - --static — build, serve — Build to, or serve from, dist-static/ .
@@ -856,7 +856,7 @@ Norsa builds a static bundle plus a small server that can resolve dynamic routes
 ```
 ns build
 ns build --no-minify
-ns serve --port 8080
+ns serve --port 6677
 ```
 
 `dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
@@ -876,8 +876,8 @@ The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: 
 
 ```
 ns build --binary
-./my-app --port 8080
-HOST=0.0.0.0 PORT=8080 ./my-app
+./my-app --port 6677
+HOST=0.0.0.0 PORT=6677 ./my-app
 ```
 
 The server is named after the project's `APP_NAME` (written by `ns init`; `norsa-server` when unset), so the same name follows `ns build --binary` and `ns build --vercel`.
@@ -897,7 +897,7 @@ No npm, Python, or runtime packages. Copy `dist/`, the binary, and your `db/` fo
 The standalone server reads the project's `.env`, the same way `ns dev` and `ns serve` do. An exported environment variable wins over the file. Run the binary from the project root so it finds `.env`, `dist/`, the SQLite `db/` folder, and the dynamic route sources.
 
 ```
-PORT=8080
+PORT=6677
 HOST=0.0.0.0
 DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
@@ -974,8 +974,8 @@ FROM scratch
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/norsa-server /app/norsa-server
 WORKDIR /app
-ENV HOST=0.0.0.0 PORT=8080
-EXPOSE 8080
+ENV HOST=0.0.0.0 PORT=6677
+EXPOSE 6677
 ENTRYPOINT ["/app/norsa-server"]
 ```
 
@@ -1118,7 +1118,7 @@ Fields are looked up in the bound parameters (body, query, slug, user, header) a
 ```
 curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
      -H 'Content-Type: application/json' \
-     -d '{"title": "from curl"}' http://127.0.0.1:8080/api/notes
+     -d '{"title": "from curl"}' http://127.0.0.1:6677/api/notes
 ```
 
 ## Versioning and protection

@@ -212,7 +212,7 @@
                 <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns init
 created src/pages, src/lib, .env
 <span class="text-emerald-400">$</span> ns dev
-<span class="text-slate-400">→</span> http://127.0.0.1:8080
+<span class="text-slate-400">→</span> http://127.0.0.1:6677
 <span class="text-emerald-400">$</span> ns build --binary
 Built 8 routes, 1 asset into dist/
 Standalone production server: my-app <span class="text-slate-400">(~28 MB)</span></code></pre>
@@ -377,9 +377,9 @@ Standalone production server: my-app <span class="text-slate-400">(~28 MB)</span
                 <pre class="overflow-x-auto px-6 py-6 font-mono text-sm leading-7 text-slate-200"><code><span class="text-emerald-400">$</span> ns build --binary
 Built 77 routes into dist/
 Standalone production server: my-app <span class="text-slate-400">(~28 MB)</span>
-<span class="text-emerald-400">$</span> ./my-app --port 8080
-<span class="text-slate-400">→</span> http://127.0.0.1:8080
-<span class="text-emerald-400">$</span> curl -sI -H "Accept-Encoding: gzip" localhost:8080/
+<span class="text-emerald-400">$</span> ./my-app --port 6677
+<span class="text-slate-400">→</span> http://127.0.0.1:6677
+<span class="text-emerald-400">$</span> curl -sI -H "Accept-Encoding: gzip" localhost:6677/
 <span class="text-slate-400">content-encoding: gzip</span>
 <span class="text-slate-400">content-length: 2207</span></code></pre>
             </div>

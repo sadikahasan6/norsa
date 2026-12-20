@@ -35,7 +35,7 @@ const migrate = @import("migrate.zig");
 const prompt = @import("prompt.zig");
 const cli_style = @import("cli_style.zig");
 
-const default_port: u16 = 8080;
+const default_port: u16 = 6677;
 
 /// Default SQLite database path when `ns init db` needs one and the project
 /// did not supply one. Kept out of the project root so a SQLite scaffold does
@@ -2471,7 +2471,7 @@ fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, fol
         \\# values are the defaults. Uncomment only what the project needs.
         \\
         \\# Port and address for `ns dev` and `ns serve`.
-        \\PORT=8080
+        \\PORT=6677
         \\# HOST=127.0.0.1
         \\
         \\# Port for the database studio (`ns db:studio`). Defaults to 4983.
@@ -2585,7 +2585,7 @@ fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, fol
         \\# values are the defaults. Uncomment only what the project needs.
         \\
         \\# Port and address for `ns dev` and `ns serve`.
-        \\PORT=8080
+        \\PORT=6677
         \\# HOST=127.0.0.1
         \\
         \\# Port for the database studio (`ns db:studio`). Defaults to 4983.
@@ -3310,7 +3310,7 @@ fn initializeAuth(init: std.process.Init) !void {
     const error_updated = addAuthRedirectToErrorPage(io) catch |err| return err;
 
     std.debug.print(
-        "Auth pages: \x1b[32m{s}src/pages/auth/page.nsn\x1b[0m\n{s}src/pages/+protected/page.nsn\nAuth tables created.\nNext: `ns dev`, then open http://127.0.0.1:8080/auth\n",
+        "Auth pages: \x1b[32m{s}src/pages/auth/page.nsn\x1b[0m\n{s}src/pages/+protected/page.nsn\nAuth tables created.\nNext: `ns dev`, then open http://127.0.0.1:6677/auth\n",
         .{
             if (auth_created) "created " else "kept existing ",
             if (protected_created) "created " else "kept existing ",
@@ -3564,7 +3564,7 @@ fn writeStandaloneBinary(init: std.process.Init) !void {
         cwd.setFilePermissions(io, name, std.Io.File.Permissions.executable_file, .{}) catch {};
     }
     std.debug.print(
-        "Standalone production server: \x1b[32m{s}\x1b[0m ({d} B) — run \x1b[36m./{s} --port 8080\x1b[0m from the project root\n",
+        "Standalone production server: \x1b[32m{s}\x1b[0m ({d} B) — run \x1b[36m./{s} --port 6677\x1b[0m from the project root\n",
         .{ name, bytes.len, name },
     );
 }
@@ -6986,13 +6986,13 @@ test "parseEngine accepts the spellings people reach for" {
 test "an active env line is updated where it stands" {
     const allocator = std.testing.allocator;
 
-    const engine = try setEnvValue(allocator, "PORT=8080\nDB_ENGINE=postgres\nDB_DATABASE=myapp\n", "DB_ENGINE", "sqlite");
+    const engine = try setEnvValue(allocator, "PORT=6677\nDB_ENGINE=postgres\nDB_DATABASE=myapp\n", "DB_ENGINE", "sqlite");
     defer allocator.free(engine);
-    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\nDB_DATABASE=myapp\n", engine);
+    try std.testing.expectEqualStrings("PORT=6677\nDB_ENGINE=sqlite\nDB_DATABASE=myapp\n", engine);
 
     const database = try setEnvValue(allocator, engine, "DB_DATABASE", "shop.db");
     defer allocator.free(database);
-    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\nDB_DATABASE=shop.db\n", database);
+    try std.testing.expectEqualStrings("PORT=6677\nDB_ENGINE=sqlite\nDB_DATABASE=shop.db\n", database);
 }
 
 test "the data page warning and the enabling path share one rule" {
@@ -7026,7 +7026,7 @@ test "the commented example whose value matches is the one switched on" {
         \\# DB_ENGINE=postgres
         \\# DB_DATABASE=myapp
         \\
-        \\PORT=8080
+        \\PORT=6677
         \\
     ;
 
@@ -7043,7 +7043,7 @@ test "the commented example whose value matches is the one switched on" {
         \\DB_ENGINE=postgres
         \\# DB_DATABASE=myapp
         \\
-        \\PORT=8080
+        \\PORT=6677
         \\
     , engine);
     try std.testing.expect(activeEnvLine(engine, "DB_ENGINE"));
@@ -7063,7 +7063,7 @@ test "the commented example whose value matches is the one switched on" {
         \\DB_DATABASE=shop
         \\# DB_DATABASE=myapp
         \\
-        \\PORT=8080
+        \\PORT=6677
         \\
     , database);
 }
@@ -7075,13 +7075,13 @@ test "a key no line mentions is appended, and comments are not settings" {
     defer allocator.free(appended);
     try std.testing.expectEqualStrings("# Norsa environment.\nDB_DATABASE=db/app.db\n", appended);
 
-    const without_trailing_newline = try setEnvValue(allocator, "PORT=8080", "DB_ENGINE", "sqlite");
+    const without_trailing_newline = try setEnvValue(allocator, "PORT=6677", "DB_ENGINE", "sqlite");
     defer allocator.free(without_trailing_newline);
-    try std.testing.expectEqualStrings("PORT=8080\nDB_ENGINE=sqlite\n", without_trailing_newline);
+    try std.testing.expectEqualStrings("PORT=6677\nDB_ENGINE=sqlite\n", without_trailing_newline);
 
     // A comment mentioning a value is still a comment: it never counts as the
     // setting being on.
-    const commented = "# DB_ENGINE=postgres\nPORT=8080\n";
+    const commented = "# DB_ENGINE=postgres\nPORT=6677\n";
     try std.testing.expect(!activeEnvLine(commented, "DB_ENGINE"));
     try std.testing.expect(activeEnvLine(commented, "PORT"));
 }
@@ -7102,7 +7102,7 @@ test "only explicit on-values enable the proxy header" {
 }
 
 test "parse port accepts default values" {
-    try std.testing.expect(try parsePort("8080") == 8080);
+    try std.testing.expect(try parsePort("6677") == 6677);
     try std.testing.expect(try parsePort("3000") == 3000);
 }
 
