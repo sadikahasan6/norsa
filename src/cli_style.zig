@@ -124,6 +124,57 @@ pub fn clockUtc(buf: []u8, io: std.Io) []const u8 {
     return full;
 }
 
+/// The C library `struct tm` as POSIX lays it out (the fields localtime_r
+/// fills). Windows uses its own layout, so it falls back to UTC instead.
+const Tm = extern struct {
+    sec: c_int,
+    min: c_int,
+    hour: c_int,
+    mday: c_int,
+    mon: c_int,
+    year: c_int,
+    wday: c_int,
+    yday: c_int,
+    isdst: c_int,
+    gmtoff: c_long,
+    zone: ?[*:0]const u8,
+};
+
+extern "c" fn localtime_r(timep: *const i64, result: *Tm) ?*Tm;
+
+/// Local wall-clock stamp with its offset: `2026-12-20 23:35:51 +0600`.
+/// UTC is unambiguous but unfriendly while debugging on your own machine;
+/// local time alone hides the zone. With the offset you get both. Falls back
+/// to UTC on Windows, where the C runtime's `tm` has a different shape.
+pub fn dateTimeLocal(buf: []u8, io: std.Io) []const u8 {
+    if (@import("builtin").os.tag == .windows) return dateTimeUtc(buf, io);
+    const ns = std.Io.Clock.real.now(io).toNanoseconds();
+    const secs: i64 = @intCast(@divFloor(ns, std.time.ns_per_s));
+    var tm: Tm = undefined;
+    if (localtime_r(&secs, &tm) == null) return dateTimeUtc(buf, io);
+    const off_minutes: i64 = @divTrunc(tm.gmtoff, 60);
+    const sign: u8 = if (off_minutes < 0) '-' else '+';
+    const magnitude: u64 = @abs(off_minutes);
+    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2} {c}{d:0>2}:{d:0>2}", .{
+        @as(u32, @intCast(tm.year + 1900)),
+        @as(u32, @intCast(tm.mon + 1)),
+        @as(u32, @intCast(tm.mday)),
+        @as(u32, @intCast(tm.hour)),
+        @as(u32, @intCast(tm.min)),
+        @as(u32, @intCast(tm.sec)),
+        sign,
+        @as(u32, @intCast(@divTrunc(magnitude, 60))),
+        @as(u32, @intCast(@mod(magnitude, 60))),
+    }) catch "";
+}
+
+/// Just the local clock, for per-line logs: `23:00:27`.
+pub fn clockLocal(buf: []u8, io: std.Io) []const u8 {
+    const full = dateTimeLocal(buf, io);
+    if (full.len >= 19) return full[11..19];
+    return full;
+}
+
 test "utc stamps have a stable shape" {
     var buf: [32]u8 = undefined;
     const stamp = dateTimeUtc(&buf, std.testing.io);

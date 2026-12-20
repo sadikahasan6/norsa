@@ -3936,7 +3936,7 @@ fn serveBundle(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8, st
     {
         std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green("production server") });
         var time_buf: [32]u8 = undefined;
-        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeUtc(&time_buf, io)) });
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeLocal(&time_buf, io)) });
         std.debug.print("\n", .{});
     }
     if (trust_proxy_proto) {
@@ -4076,7 +4076,7 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
             cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("use --host 0.0.0.0 to expose") });
         }
         var time_buf: [32]u8 = undefined;
-        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeUtc(&time_buf, io)) });
+        cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeLocal(&time_buf, io)) });
         std.debug.print("\n", .{});
     }
     warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
@@ -4168,7 +4168,10 @@ fn serveDevStep(ctx: *DevServeCtx, job: *DevConnJob) worker_pool_mod.Step {
         }
         return devConnFail(ctx, job, err);
     };
-    std.debug.print("Received request: {s} {s}\n", .{ @tagName(request.head.method), request.head.target });
+    {
+        var time_buf: [32]u8 = undefined;
+        std.debug.print("{f} {s} {s}\n", .{ cli_style.dim(cli_style.clockLocal(&time_buf, io)), @tagName(request.head.method), request.head.target });
+    }
     job.guard.touch();
 
     const persistent = request.head.keep_alive;
