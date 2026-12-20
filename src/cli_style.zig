@@ -17,11 +17,17 @@ const std = @import("std");
 /// Escape codes are worth emitting: a terminal is attached and NO_COLOR is unset.
 var enabled: bool = false;
 
-/// Decides once per process whether styling is emitted. `no_color` is true when
-/// the environment carries NO_COLOR (any value, even empty).
-pub fn init(io: std.Io, no_color: bool) void {
+/// Stamps print in UTC instead of local time (LOG_TIME_UTC): the canonical
+/// form when logs from several machines are collected together.
+var utc_only: bool = false;
+
+/// Decides once per process whether styling is emitted and which clock stamps
+/// use. `no_color` is true when the environment carries NO_COLOR (any value,
+/// even empty); `utc` when LOG_TIME_UTC asks for UTC stamps.
+pub fn init(io: std.Io, no_color: bool, utc: bool) void {
     const tty = std.Io.File.stderr().isTty(io) catch false;
     enabled = tty and !no_color;
+    utc_only = utc;
 }
 
 /// Whether escape codes are emitted (a terminal, and NO_COLOR unset).
@@ -97,8 +103,9 @@ pub fn info(comptime fmt: []const u8, args: anytype) void {
     std.debug.print("{f}  " ++ fmt ++ "\n", .{cyan("➜")} ++ args);
 }
 
-/// A short date-time stamp in UTC, for banners and log lines:
-/// `2026-12-19 23:00:27 UTC`. Writes into `buf` and returns the slice.
+/// A short date-time stamp at zero offset, for banners and log lines:
+/// `2026-12-19 23:00:27 +00:00` (the same numeric offset form as local
+/// stamps, so scripts parse one shape). Writes into `buf` and returns it.
 pub fn dateTimeUtc(buf: []u8, io: std.Io) []const u8 {
     const ns = std.Io.Clock.real.now(io).toNanoseconds();
     const secs: u64 = @intCast(@divFloor(ns, std.time.ns_per_s));
@@ -107,7 +114,7 @@ pub fn dateTimeUtc(buf: []u8, io: std.Io) []const u8 {
     const year_day = day.calculateYearDay();
     const month_day = year_day.calculateMonthDay();
     const day_secs = epoch_secs.getDaySeconds();
-    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2} UTC", .{
+    return std.fmt.bufPrint(buf, "{d:0>4}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2} +00:00", .{
         year_day.year,
         month_day.month.numeric(),
         month_day.day_index + 1,
@@ -147,6 +154,7 @@ extern "c" fn localtime_r(timep: *const i64, result: *Tm) ?*Tm;
 /// local time alone hides the zone. With the offset you get both. Falls back
 /// to UTC on Windows, where the C runtime's `tm` has a different shape.
 pub fn dateTimeLocal(buf: []u8, io: std.Io) []const u8 {
+    if (utc_only) return dateTimeUtc(buf, io);
     if (@import("builtin").os.tag == .windows) return dateTimeUtc(buf, io);
     const ns = std.Io.Clock.real.now(io).toNanoseconds();
     const secs: i64 = @intCast(@divFloor(ns, std.time.ns_per_s));
@@ -178,7 +186,16 @@ pub fn clockLocal(buf: []u8, io: std.Io) []const u8 {
 test "utc stamps have a stable shape" {
     var buf: [32]u8 = undefined;
     const stamp = dateTimeUtc(&buf, std.testing.io);
-    try std.testing.expect(stamp.len == "2026-12-19 23:00:27 UTC".len);
+    try std.testing.expect(stamp.len == "2026-12-19 23:00:27 +00:00".len);
     try std.testing.expect(stamp[4] == '-');
-    try std.testing.expectEqualStrings(" UTC", stamp[stamp.len - 4 ..]);
+    try std.testing.expectEqualStrings("+00:00", stamp[stamp.len - 6 ..]);
+}
+
+test "LOG_TIME_UTC switches stamps to the zero offset" {
+    init(std.testing.io, true, true);
+    defer init(std.testing.io, true, false);
+    var buf: [32]u8 = undefined;
+    const stamp = dateTimeLocal(&buf, std.testing.io);
+    try std.testing.expectEqualStrings("+00:00", stamp[stamp.len - 6 ..]);
+    try std.testing.expect(stamp[13] == ':' and stamp[16] == ':');
 }

@@ -1862,7 +1862,11 @@ pub fn run(init: std.process.Init) !void {
     // it for a child. Ask once here. A redirected stream, or a console too old
     // to support it, simply keeps its default output.
     std.Io.File.stderr().enableAnsiEscapeCodes(init.io) catch {};
-    cli_style.init(init.io, getEnv(init, "NO_COLOR") != null);
+    const log_time_utc = if (envSetting(init, init.io, std.heap.page_allocator, "LOG_TIME_UTC") catch null) |v|
+        std.mem.eql(u8, v, "1") or std.ascii.eqlIgnoreCase(v, "true")
+    else
+        false;
+    cli_style.init(init.io, getEnv(init, "NO_COLOR") != null, log_time_utc);
 
     // `initAllocator` works on every target; the plain `init` refuses to
     // compile for Windows, where the command line is WTF-16 encoded.
