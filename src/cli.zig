@@ -3974,6 +3974,115 @@ fn bundleExists(io: std.Io, path: []const u8) bool {
 }
 
 /// Names the process holding `port` (when it can be read) and stops the CLI.
+/// `struct ifaddrs` prefix as Linux lays it out (the fields the Network line
+/// reads). Declared here, not inside the function, so the list can point at
+/// itself.
+const IfAddrs = extern struct {
+    next: ?*IfAddrs,
+    name: ?[*:0]const u8,
+    flags: c_uint,
+    addr: ?*const RawSockaddr,
+    netmask: ?*const RawSockaddr,
+    ifu: ?*const RawSockaddr,
+    data: ?*anyopaque,
+};
+
+const RawSockaddr = extern struct {
+    family: u16,
+    data: [14]u8,
+};
+
+const RawSockaddrIn = extern struct {
+    family: u16,
+    port: u16,
+    address: u32,
+    zero: [8]u8,
+};
+
+extern "c" fn getifaddrs(ifap: *?*IfAddrs) c_int;
+extern "c" fn freeifaddrs(ifa: ?*IfAddrs) void;
+
+/// One addressable interface: its IPv4 address and name, for the `Network:`
+/// line of the dev banner.
+const NetworkAddress = struct {
+    address: []const u8,
+    interface: []const u8,
+};
+
+/// The first non-loopback IPv4 interface (like Vite's Network line). Linux
+/// only: other platforms keep the generic "--host" hint. The returned slices
+/// are allocated with `allocator`.
+fn localNetworkAddressAlloc(allocator: std.mem.Allocator) ?NetworkAddress {
+    if (build_target.os.tag != .linux) return null;
+    const IFF_UP: c_uint = 0x1;
+    const IFF_LOOPBACK: c_uint = 0x8;
+
+    var list: ?*IfAddrs = null;
+    if (getifaddrs(&list) != 0) return null;
+    defer freeifaddrs(list);
+
+    var cursor = list;
+    while (cursor) |entry| : (cursor = entry.next) {
+        if (entry.name == null or entry.addr == null) continue;
+        if (entry.flags & IFF_UP == 0 or entry.flags & IFF_LOOPBACK != 0) continue;
+        const addr: *const RawSockaddrIn = @ptrCast(@alignCast(entry.addr.?));
+        if (addr.family != 2) continue; // AF_INET
+        const bytes: [4]u8 = @bitCast(addr.address);
+        if (bytes[0] == 127) continue;
+        const text = std.fmt.allocPrint(allocator, "{d}.{d}.{d}.{d}", .{ bytes[0], bytes[1], bytes[2], bytes[3] }) catch return null;
+        const iface = allocator.dupe(u8, std.mem.span(entry.name.?)) catch {
+            allocator.free(text);
+            return null;
+        };
+        return .{ .address = text, .interface = iface };
+    }
+    return null;
+}
+
+/// Reads shortcut lines on the dev terminal: h help, u url, c clear, o open
+/// the browser, q quit. A piped stdin simply ends at EOF.
+fn devShortcuts(io: std.Io, port: u16) void {
+    var buf: [256]u8 = undefined;
+    var reader = std.Io.File.stdin().reader(io, &buf);
+    while (true) {
+        const line = (reader.interface.takeDelimiter('\n') catch return) orelse return;
+        const key = std.mem.trim(u8, line, " \t\r");
+        if (key.len == 0) continue;
+        switch (key[0]) {
+            'h' => std.debug.print(
+                "\n  Shortcuts\n" ++
+                    "  h + enter  show this help\n" ++
+                    "  u + enter  show the server url\n" ++
+                    "  c + enter  clear this console\n" ++
+                    "  o + enter  open the url in the browser\n" ++
+                    "  q + enter  quit the dev server\n\n",
+                .{},
+            ),
+            'u' => std.debug.print("http://127.0.0.1:{d}/\n", .{port}),
+            'c' => std.debug.print("\x1b[2J\x1b[H", .{}),
+            'o' => {
+                var url_buf: [64]u8 = undefined;
+                const url = std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}/", .{port}) catch continue;
+                const argv: []const []const u8 = switch (build_target.os.tag) {
+                    .windows => &.{ "cmd", "/c", "start", url },
+                    .macos => &.{ "open", url },
+                    else => &.{ "xdg-open", url },
+                };
+                var child = std.process.spawn(io, .{ .argv = argv }) catch {
+                    std.debug.print("could not open a browser\n", .{});
+                    continue;
+                };
+                _ = child.wait(io) catch {};
+            },
+            'q' => {
+                std.posix.raise(std.posix.SIG.INT) catch {};
+                return;
+            },
+            else => std.debug.print("unknown shortcut '{c}' (press h for help)\n", .{key[0]}),
+        }
+    }
+}
+
 fn reportPortInUse(port: u16, conflict: ?port_owner.Conflict) noreturn {
     if (conflict) |found| {
         cli_style.warn("Port {d} is already in use by {f}", .{ port, cli_style.bold(found.owner) });
@@ -4075,15 +4184,30 @@ fn dev(init: std.process.Init, cli_port: ?u16, cli_host: ?[]const u8) !void {
         std.debug.print("\n  {f} v{s}  {f}\n\n", .{ cli_style.bold("Norsa"), build_options.version, cli_style.green(ready) });
         cli_style.info("{f}  {f}", .{ cli_style.bold("Local:  "), cli_style.cyan(url) });
         if (wildcard) {
-            cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("listening on all interfaces") });
+            if (localNetworkAddressAlloc(std.heap.page_allocator)) |local| {
+                defer {
+                    std.heap.page_allocator.free(local.address);
+                    std.heap.page_allocator.free(local.interface);
+                }
+                var net_buf: [96]u8 = undefined;
+                const net_url = std.fmt.bufPrint(&net_buf, "http://{s}:{d}/", .{ local.address, port }) catch "";
+                cli_style.info("{f}  {f} {f}", .{ cli_style.bold("Network:"), cli_style.cyan(net_url), cli_style.dim(local.interface) });
+            } else {
+                cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("listening on all interfaces") });
+            }
         } else {
             cli_style.info("{f}  {f}", .{ cli_style.bold("Network:"), cli_style.dim("use --host 0.0.0.0 to expose") });
         }
         var time_buf: [32]u8 = undefined;
         cli_style.info("{f}  {f}", .{ cli_style.bold("Started:"), cli_style.dim(cli_style.dateTimeLocal(&time_buf, io)) });
-        cli_style.info("{f}", .{cli_style.dim("Press Ctrl+C to stop")});
+        cli_style.info("{f}", .{cli_style.dim("Press h + enter for shortcuts, Ctrl+C to stop")});
         std.debug.print("\n", .{});
     }
+
+    // Shortcut keys on the dev terminal (detached: it ends with the process).
+    if (std.Thread.spawn(.{}, devShortcuts, .{ io, port })) |thread| {
+        thread.detach();
+    } else |_| {}
     warnDataPageNeedsAnonymousQueries(init, query_allow_anonymous);
 
     // Bounded worker pool: a browser opens speculative connections and
