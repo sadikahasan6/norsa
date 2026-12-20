@@ -1009,6 +1009,7 @@ fn printHelp() !void {
             "  jobs:schedule Manage recurring (cron) job entries\n" ++
             "  jobs:retry    Requeue a failed or finished job by id\n" ++
             "  create        Create a project in a new folder (ns create my-app)\n" ++
+            "  role          Manage roles and permissions (ns role --help)\n" ++
             "  init          Create a project in place (ns init db, ns init auth, ns init data configure it)\n" ++
             "  upgrade       Download and install the newest Norsa release\n" ++
             "  version       Show the Norsa version\n" ++
@@ -2151,6 +2152,15 @@ pub fn run(init: std.process.Init) !void {
         }
         return createProject(init, raw);
     }
+    if (std.mem.eql(u8, first_arg, "role")) {
+        var role_args: std.ArrayList([]const u8) = .empty;
+        defer role_args.deinit(std.heap.page_allocator);
+        while (args_it.next()) |argument| {
+            try role_args.append(std.heap.page_allocator, argument);
+            if (std.mem.eql(u8, argument, "--help") or std.mem.eql(u8, argument, "-h")) return printRoleHelp();
+        }
+        return runRole(init, role_args.items);
+    }
     if (std.mem.eql(u8, first_arg, "init")) {
         const next_arg = args_it.next() orelse return initializeProject(init, null, null);
         if (std.mem.eql(u8, next_arg, "--help") or std.mem.eql(u8, next_arg, "-h")) return printInitHelp();
@@ -2460,6 +2470,138 @@ fn createProject(init: std.process.Init, raw_name: []const u8) !void {
     try cwd.createDirPath(io, slug);
     try changeWorkingDir(allocator, slug);
     try initializeProject(init, slug, slug);
+}
+
+fn roleCellText(cell: db.PgCell) ?[]const u8 {
+    return switch (cell) {
+        .text => |value| value,
+        else => null,
+    };
+}
+
+fn roleCellInteger(cell: db.PgCell) ?i64 {
+    return switch (cell) {
+        .integer => |value| value,
+        else => null,
+    };
+}
+
+fn printRoleHelp() !void {
+    std.debug.print(
+        "\x1b[32mManage roles and their permissions.\x1b[0m\n" ++
+            "Usage: ns role <list|add|grant|revoke> [...]\n" ++
+            "\x1b[34mCommands:\x1b[0m\n" ++
+            "  list                          show every role and its permissions\n" ++
+            "  add <name> [permission ...]   create a role (or add permissions to it)\n" ++
+            "  grant <username> <role>       give a user a role\n" ++
+            "  revoke <username> <role>      take a role away\n" ++
+            "\x1b[34mNotes:\x1b[0m\n" ++
+            "  A permission is a plain string (invoices.read, admin.*, *). Pages read\n" ++
+            "  them as norsa.user.permissions and check them with can(\"invoices.read\").\n",
+        .{},
+    );
+}
+
+/// `ns role …`: read and edit the role tables of the project database.
+fn runRole(init: std.process.Init, args: []const []const u8) !void {
+    const io = init.io;
+    const allocator = std.heap.page_allocator;
+    if (args.len == 0) return printRoleHelp();
+
+    const settings = (try resolveDbSettings(init, io, allocator)) orelse {
+        cli_style.fail("No database is configured. Run `ns init db` first.", .{});
+        std.process.exit(2);
+    };
+    try applyDbSettings(io, settings);
+    db.configured = true;
+    try auth.ensureSchema(io, allocator);
+
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const sub = args[0];
+    if (std.mem.eql(u8, sub, "list")) {
+        const result = try db.pgQuery(io, arena,
+            "SELECT r.name, rp.permission FROM norsa_roles r " ++
+                "LEFT JOIN norsa_role_permissions rp ON rp.role_id = r.id " ++
+                "ORDER BY r.name, rp.permission",
+            &.{});
+        if (result.rows.len == 0) {
+            std.debug.print("No roles yet. Create one with `ns role add <name> [permission ...]`.\n", .{});
+            return;
+        }
+        var current: []const u8 = "";
+        for (result.rows) |row| {
+            const name = roleCellText(row[0]) orelse continue;
+            if (!std.mem.eql(u8, name, current)) {
+                if (current.len > 0) std.debug.print("\n", .{});
+                current = name;
+                std.debug.print("{f}\n", .{cli_style.bold(name)});
+            }
+            if (row.len > 1) {
+                if (roleCellText(row[1])) |permission| std.debug.print("  {s}\n", .{permission});
+            }
+        }
+        return;
+    }
+
+    if (std.mem.eql(u8, sub, "add")) {
+        if (args.len < 2) return printRoleHelp();
+        const name = args[1];
+        const find_params = [_]std.json.Value{.{ .string = name }};
+        const existing = try db.pgQuery(io, arena, "SELECT id FROM norsa_roles WHERE name = $1", &find_params);
+        var role_id: i64 = 0;
+        if (existing.rows.len > 0) {
+            role_id = roleCellInteger(existing.rows[0][0]) orelse 0;
+            cli_style.warn("Role {s} already exists; adding to it", .{name});
+        } else {
+            const insert_params = [_]std.json.Value{.{ .string = name }};
+            const inserted = try db.pgQuery(io, arena, "INSERT INTO norsa_roles (name) VALUES ($1) RETURNING id", &insert_params);
+            role_id = roleCellInteger(inserted.rows[0][0]) orelse return error.NoRoleId;
+            cli_style.ok("Created role {s}", .{name});
+        }
+        for (args[2..]) |permission| {
+            const params = [_]std.json.Value{ .{ .integer = role_id }, .{ .string = permission } };
+            _ = db.pgQuery(io, arena, "INSERT INTO norsa_role_permissions (role_id, permission) VALUES ($1, $2) ON CONFLICT DO NOTHING", &params) catch |err| {
+                cli_style.fail("Could not add {s}: {}", .{ permission, err });
+                continue;
+            };
+            cli_style.ok("Permission {s}", .{permission});
+        }
+        return;
+    }
+
+    if (std.mem.eql(u8, sub, "grant") or std.mem.eql(u8, sub, "revoke")) {
+        if (args.len < 3) return printRoleHelp();
+        const username = args[1];
+        const role = args[2];
+        const user_params = [_]std.json.Value{.{ .string = username }};
+        const users = try db.pgQuery(io, arena, "SELECT id FROM norsa_users WHERE username = $1", &user_params);
+        if (users.rows.len == 0) {
+            cli_style.fail("No user named {s}", .{username});
+            std.process.exit(1);
+        }
+        const user_id = roleCellInteger(users.rows[0][0]) orelse return error.NoUserId;
+        const role_params = [_]std.json.Value{.{ .string = role }};
+        const roles = try db.pgQuery(io, arena, "SELECT id FROM norsa_roles WHERE name = $1", &role_params);
+        if (roles.rows.len == 0) {
+            cli_style.fail("No role named {s}. Create it with `ns role add {s}` first.", .{ role, role });
+            std.process.exit(1);
+        }
+        const role_id = roleCellInteger(roles.rows[0][0]) orelse return error.NoRoleId;
+        const params = [_]std.json.Value{ .{ .integer = user_id }, .{ .integer = role_id } };
+        if (std.mem.eql(u8, sub, "grant")) {
+            _ = try db.pgQuery(io, arena, "INSERT INTO norsa_user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", &params);
+            cli_style.ok("Granted {s} to {s}", .{ role, username });
+        } else {
+            _ = try db.pgQuery(io, arena, "DELETE FROM norsa_user_roles WHERE user_id = $1 AND role_id = $2", &params);
+            cli_style.ok("Revoked {s} from {s}", .{ role, username });
+        }
+        return;
+    }
+
+    return printRoleHelp();
 }
 
 fn initializeProject(init: std.process.Init, app_name_override: ?[]const u8, folder: ?[]const u8) !void {

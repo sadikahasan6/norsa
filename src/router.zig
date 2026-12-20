@@ -679,7 +679,16 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
         if (u.avatar) |a| try bindings.appendJsonString(allocator, &norsa_literal, a) else try norsa_literal.appendSlice(allocator, "null");
         try norsa_literal.appendSlice(allocator, ", verified: ");
         try norsa_literal.appendSlice(allocator, if (u.verified) "true" else "false");
-        try norsa_literal.appendSlice(allocator, " }, version: ");
+        try norsa_literal.appendSlice(allocator, ", permissions: [");
+        var permission_iter = std.mem.splitScalar(u8, u.permissions, ',');
+        var first_permission = true;
+        while (permission_iter.next()) |permission| {
+            if (permission.len == 0) continue;
+            if (!first_permission) try norsa_literal.appendSlice(allocator, ", ");
+            first_permission = false;
+            try bindings.appendJsonString(allocator, &norsa_literal, permission);
+        }
+        try norsa_literal.appendSlice(allocator, "] }, version: ");
         try bindings.appendJsonString(allocator, &norsa_literal, build_options.version);
         try norsa_literal.appendSlice(allocator, " }");
     } else {
@@ -689,7 +698,11 @@ fn resolveInner(io: std.Io, allocator: std.mem.Allocator, request_target: []cons
     }
     const with_norsa_state = try std.fmt.allocPrint(
         allocator,
-        "<norsa:script>const norsa = {s};</norsa:script>\n{s}",
+        "<norsa:script>const norsa = {s};\n" ++
+            // Permission check for scripts and templates: exact match, a
+            // subtree (`invoices.*`) or everything (`*`).
+            "const can = (permission) => {{ const list = norsa.user && Array.isArray(norsa.user.permissions) ? norsa.user.permissions : []; const wanted = String(permission || \"\"); for (const granted of list) {{ if (granted === \"*\" || granted === wanted) return true; if (granted.endsWith(\".*\") && wanted.startsWith(granted.slice(0, -1))) return true; }} return false; }};\n" ++
+            "</norsa:script>\n{s}",
         .{ norsa_literal.items, with_page_state },
     );
     defer allocator.free(with_norsa_state);

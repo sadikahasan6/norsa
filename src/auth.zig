@@ -289,6 +289,36 @@ pub const schema =
     \\    expires_at TIMESTAMPTZ NOT NULL DEFAULT now() + interval '30 days'
     \\);
     \\CREATE INDEX IF NOT EXISTS norsa_sessions_user_id ON norsa_sessions (user_id);
+    \\CREATE TABLE IF NOT EXISTS norsa_roles (
+    \\    id SERIAL PRIMARY KEY,
+    \\    name TEXT NOT NULL UNIQUE,
+    \\    description TEXT,
+    \\    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_role_permissions (
+    \\    role_id INTEGER NOT NULL REFERENCES norsa_roles(id) ON DELETE CASCADE,
+    \\    permission TEXT NOT NULL,
+    \\    PRIMARY KEY (role_id, permission)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_user_roles (
+    \\    user_id INTEGER NOT NULL REFERENCES norsa_users(id) ON DELETE CASCADE,
+    \\    role_id INTEGER NOT NULL REFERENCES norsa_roles(id) ON DELETE CASCADE,
+    \\    PRIMARY KEY (user_id, role_id)
+    \\);
+    \\-- Append-only trail of security-relevant events (sign in, writes, role
+    \\-- changes). Never carries secrets or bound parameter values.
+    \\CREATE TABLE IF NOT EXISTS norsa_audit (
+    \\    id SERIAL PRIMARY KEY,
+    \\    at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    \\    user_id INTEGER,
+    \\    username TEXT,
+    \\    action TEXT NOT NULL,
+    \\    target TEXT,
+    \\    status INTEGER,
+    \\    detail TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS norsa_audit_at ON norsa_audit (at);
+    \\CREATE INDEX IF NOT EXISTS norsa_audit_username ON norsa_audit (username);
 ;
 
 /// The same two tables for a project that configured SQLite instead of
@@ -311,6 +341,34 @@ pub const sqlite_schema =
     \\    expires_at TEXT NOT NULL DEFAULT (datetime('now', '+30 days'))
     \\);
     \\CREATE INDEX IF NOT EXISTS norsa_sessions_user_id ON norsa_sessions (user_id);
+    \\CREATE TABLE IF NOT EXISTS norsa_roles (
+    \\    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    \\    name TEXT NOT NULL UNIQUE,
+    \\    description TEXT,
+    \\    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_role_permissions (
+    \\    role_id INTEGER NOT NULL REFERENCES norsa_roles(id) ON DELETE CASCADE,
+    \\    permission TEXT NOT NULL,
+    \\    PRIMARY KEY (role_id, permission)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_user_roles (
+    \\    user_id INTEGER NOT NULL REFERENCES norsa_users(id) ON DELETE CASCADE,
+    \\    role_id INTEGER NOT NULL REFERENCES norsa_roles(id) ON DELETE CASCADE,
+    \\    PRIMARY KEY (user_id, role_id)
+    \\);
+    \\CREATE TABLE IF NOT EXISTS norsa_audit (
+    \\    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    \\    at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    \\    user_id INTEGER,
+    \\    username TEXT,
+    \\    action TEXT NOT NULL,
+    \\    target TEXT,
+    \\    status INTEGER,
+    \\    detail TEXT
+    \\);
+    \\CREATE INDEX IF NOT EXISTS norsa_audit_at ON norsa_audit (at);
+    \\CREATE INDEX IF NOT EXISTS norsa_audit_username ON norsa_audit (username);
 ;
 
 pub const User = struct {
@@ -319,6 +377,10 @@ pub const User = struct {
     username: []u8,
     avatar: ?[]u8,
     verified: bool = true,
+    /// Permissions held through roles, comma separated (empty when none).
+    /// An entry is exact (`invoices.read`), a subtree (`invoices.*`) or
+    /// everything (`*`).
+    permissions: []const u8 = "",
 };
 
 pub const Session = struct {
@@ -340,6 +402,66 @@ pub fn freeUser(allocator: std.mem.Allocator, user: User) void {
     allocator.free(user.name);
     allocator.free(user.username);
     if (user.avatar) |a| allocator.free(a);
+    if (user.permissions.len > 0) allocator.free(user.permissions);
+}
+
+/// The permissions a user holds through their roles, comma separated and
+/// sorted (empty when none). One query per signed-in request; a project with
+/// no roles pays a single indexed lookup returning nothing.
+fn permissionsAlloc(io: std.Io, allocator: std.mem.Allocator, user_id: i64) ![]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const params = [_]std.json.Value{.{ .integer = user_id }};
+    const result = try query(
+        io,
+        arena,
+        "SELECT DISTINCT rp.permission FROM norsa_user_roles ur " ++
+            "JOIN norsa_role_permissions rp ON rp.role_id = ur.role_id " ++
+            "WHERE ur.user_id = $1 ORDER BY rp.permission",
+        &params,
+    );
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    for (result.rows) |row| {
+        const permission = cellText(row[0]) orelse continue;
+        if (permission.len == 0) continue;
+        if (out.items.len > 0) try out.append(allocator, ',');
+        try out.appendSlice(allocator, permission);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+/// Appends one audit row. Best effort by design: a missing table, a database
+/// outage or an oversized value never fails the request it describes, and the
+/// row never carries secrets - no passwords, session tokens or bound parameter
+/// values, only what the action was and what it touched.
+pub fn audit(
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    user: ?User,
+    action: []const u8,
+    target: ?[]const u8,
+    status: ?u16,
+    detail: ?[]const u8,
+) void {
+    var arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const params = [_]std.json.Value{
+        if (user) |u| .{ .integer = u.id } else .null,
+        if (user) |u| .{ .string = u.username } else .null,
+        .{ .string = action },
+        if (target) |t| .{ .string = t } else .null,
+        if (status) |s| .{ .integer = s } else .null,
+        if (detail) |d| .{ .string = d } else .null,
+    };
+    _ = query(
+        io,
+        arena,
+        "INSERT INTO norsa_audit (user_id, username, action, target, status, detail) VALUES ($1, $2, $3, $4, $5, $6)",
+        &params,
+    ) catch {};
 }
 
 /// Creates the auth tables when they are missing. Runs once at startup; a
@@ -479,12 +601,14 @@ pub fn session(io: std.Io, allocator: std.mem.Allocator, token: []const u8) !?Us
     if (result.rows.len == 0) return null;
     const row = result.rows[0];
     const avatar_text = if (row.len > 3) cellText(row[3]) else null;
+    const id = cellInteger(row[0]) orelse return null;
     return User{
-        .id = cellInteger(row[0]) orelse return null,
+        .id = id,
         .name = try allocator.dupe(u8, cellText(row[1]) orelse return null),
         .username = try allocator.dupe(u8, cellText(row[2]) orelse return null),
         .avatar = if (avatar_text) |a| try allocator.dupe(u8, a) else null,
         .verified = if (row.len > 4) (cellInteger(row[4]) orelse 0) != 0 else true,
+        .permissions = if (db.configured) permissionsAlloc(io, allocator, id) catch "" else "",
     };
 }
 
@@ -532,6 +656,7 @@ fn openSession(
             .username = try allocator.dupe(u8, username),
             .avatar = if (avatar) |a| try allocator.dupe(u8, a) else null,
             .verified = verified,
+            .permissions = if (db.configured) permissionsAlloc(io, allocator, user_id) catch "" else "",
         },
     };
 }
@@ -696,7 +821,16 @@ pub fn handle(
                 if (user.avatar) |a| try db.appendJsonString(allocator, &out, a) else try out.appendSlice(allocator, "null");
                 try out.appendSlice(allocator, ",\"verified\":");
                 try out.appendSlice(allocator, if (user.verified) "true" else "false");
-                try out.appendSlice(allocator, "}}");
+                try out.appendSlice(allocator, ",\"permissions\":[");
+                var permission_iter = std.mem.splitScalar(u8, user.permissions, ',');
+                var first_permission = true;
+                while (permission_iter.next()) |permission| {
+                    if (permission.len == 0) continue;
+                    if (!first_permission) try out.appendSlice(allocator, ",");
+                    first_permission = false;
+                    try db.appendJsonString(allocator, &out, permission);
+                }
+                try out.appendSlice(allocator, "]}");
                 const body = try allocator.dupe(u8, out.items);
                 defer allocator.free(body);
                 return respondJson(request, body);
