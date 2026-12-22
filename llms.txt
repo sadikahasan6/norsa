@@ -25,7 +25,7 @@ Version 0.1.7. Every page below is also one plain-text file, so a client can rea
 
 ## Components
 
-All 56 components, each with a live preview, install snippet, usage code, and API reference:
+All 59 components, each with a live preview, install snippet, usage code, and API reference:
 
 - [Accordion](https://sadikahasan6.github.io/norsa/components/accordion/): A vertically stacked set of headings that reveal content.
 - [Alert](https://sadikahasan6.github.io/norsa/components/alert/): Displays a callout for user attention.
@@ -44,8 +44,10 @@ All 56 components, each with a live preview, install snippet, usage code, and AP
 - [Checkbox](https://sadikahasan6.github.io/norsa/components/checkbox/): A control that allows the user to toggle between checked and unchecked.
 - [Collapsible](https://sadikahasan6.github.io/norsa/components/collapsible/): An interactive component that expands and collapses a panel.
 - [ColorPicker](https://sadikahasan6.github.io/norsa/components/color-picker/): A swatch, hex field and preset palette for picking a color.
+- [Combobox](https://sadikahasan6.github.io/norsa/components/combobox/): A searchable picker: an input that filters a listbox and writes the choice to a form value.
 - [Command](https://sadikahasan6.github.io/norsa/components/command/): A command palette for fast, keyboard-driven navigation.
 - [ContextMenu](https://sadikahasan6.github.io/norsa/components/context-menu/): Displays a menu triggered by a right click.
+- [DataTable](https://sadikahasan6.github.io/norsa/components/data-table/): A table with search, column sorting, paging and row selection over an array of rows.
 - [DatePicker](https://sadikahasan6.github.io/norsa/components/date-picker/): A calendar in a popover that fills a date field.
 - [Dialog](https://sadikahasan6.github.io/norsa/components/dialog/): A modal dialog that overlays the page.
 - [Drawer](https://sadikahasan6.github.io/norsa/components/drawer/): A panel that slides in from the bottom of the screen.

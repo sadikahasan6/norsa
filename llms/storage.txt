@@ -6,9 +6,10 @@
 
 ```
 # .env (all optional)
-STORAGE_PATH=storage/uploads   # where files are written
-STORAGE_MAX_BYTES=8388608      # 8 MiB per file
-STORAGE_MAX_DIMENSION=8000    # largest image edge in pixels
+STORAGE_PATH=storage/uploads          # where files are written
+STORAGE_MAX_BYTES=8388608             # 8 MiB per file
+STORAGE_MAX_TOTAL_BYTES=268435456     # 256 MiB for local uploads
+STORAGE_MAX_DIMENSION=8000            # largest image edge in pixels
 ```
 
 ## Upload from a page
@@ -31,7 +32,7 @@ STORAGE_MAX_DIMENSION=8000    # largest image edge in pixels
 <img src={avatarUrl} alt="" />
 ```
 
-`upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use.
+`upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use. The endpoint is limited to 5 uploads per client per minute.
 
 ## Image metadata
 
@@ -60,7 +61,7 @@ shrinkImage(file, 1024).then((small) => {
 - application/pdf — Stored and served inline.
 - SVG and everything else — Refused with 415 : SVG can carry script, so it is never served inline.
 
-The type comes from the file's leading bytes, never from the client's filename or `content-type`, and the stored name is random with an extension chosen from the sniffed type. Files larger than `STORAGE_MAX_BYTES` are refused with `413`.
+The type comes from the file's leading bytes, never from the client's filename or `content-type`, and the stored name is random with an extension chosen from the sniffed type. Files larger than `STORAGE_MAX_BYTES` are refused with `413`. With local storage, the files under `STORAGE_PATH` are counted against `STORAGE_MAX_TOTAL_BYTES` (256 MiB by default), and an upload that would pass it is refused with `507`.
 
 ## Where the files live
 

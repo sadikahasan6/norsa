@@ -133,7 +133,7 @@ my-app/
 The generated `.env` documents every setting. All variables are optional; exported environment variables win over the file.
 
 ```
-PORT=8080
+PORT=6677
 # HOST=127.0.0.1
 # STUDIO_PORT=4983
 
@@ -147,7 +147,7 @@ PORT=8080
 ```
 ns build              # dist/ bundle
 ns build --binary     # dist/ + ./norsa-server
-./norsa-server --port 8080
+./norsa-server --port 6677
 ```
 
 The binary is embedded in `ns` when the framework itself is compiled. A project that only needs to deploy can copy `dist/` and `norsa-server` to a machine with no Zig toolchain.
@@ -176,7 +176,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
 
-[08 · Components Browse all 56 norsa-components with previews and API references. Browse components →](/components)
+[08 · Components Browse all 59 norsa-components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 
@@ -185,7 +185,7 @@ mkdir my-app && cd my-app
 ns init
 ns dev
 ns build --binary
-./norsa-server --port 8080
+./norsa-server --port 6677
 ```
 
 Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.
@@ -296,7 +296,7 @@ Static conditions are folded while the page builds. Dynamic ones ship as lightwe
 
 ## Using norsa-components
 
-`ns init` unpacks 57 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
+`ns init` unpacks 59 components into `src/lib/norsa-components/`. Use the file name as the tag; children pass through `<slot />`. Single-file components sit at the top level; a component with sub-components keeps its whole family in a folder of the same name (`Card/Card.nsn` plus `Card/CardHeader.nsn` and friends).
 
 ```
 <Card title="Deploy faster" description="One binary, zero runtime.">
@@ -564,10 +564,10 @@ DB_PORT=5432
 DB_DATABASE=myapp
 DB_USERNAME=postgres
 DB_PASSWORD=secret
-DB_SSLMODE=require
+DB_SSLMODE=verify-full
 ```
 
-Connections use TLS by default: `require` encrypts the connection without verifying the server certificate, `verify-full` verifies it against the system CA bundle (or `DB_SSLROOTCERT`), and `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (`DB_POOL`, default 8, range 1–64), so queries do not pay a fresh handshake each time, and repeat statements reuse a prepared statement cached on their connection.
+Connections use TLS by default and verify the server certificate and host name (`verify-full`) against the system CA bundle, or `DB_SSLROOTCERT`. For a local server with a self-signed certificate, point `DB_SSLROOTCERT` at its `server.crt`. `require` encrypts the connection without verifying the certificate, so an active attacker on the network can impersonate the server — use it only on a trusted network. `disable` is plain TCP, only for a trusted local socket — a local server with `ssl = off` needs it. The password is checked with SCRAM-SHA-256, and parameter values are bound by the protocol, never pasted into the SQL text. Open connections are pooled and reused (`DB_POOL`, default 8, range 1–64), so queries do not pay a fresh handshake each time, and repeat statements reuse a prepared statement cached on their connection.
 
 ## Query from a page
 
@@ -583,7 +583,7 @@ Connections use TLS by default: `require` encrypts the connection without verify
 </ul>
 ```
 
-`query(sql, params)` is synchronous and returns `{ rows }`, so the page script reads the rows before the first render; no `await` is needed. The same call works with PostgreSQL. PostgreSQL statements use `$1` placeholders; SQLite accepts both `$1` and `?`.
+`query(sql, params)` is synchronous and returns `{ rows }`, so the page script reads the rows before the first render; no `await` is needed. The same call works with PostgreSQL. PostgreSQL statements use `$1` placeholders; SQLite accepts both `$1` and `?`. SQLite parameters become SQL literals: strings are quoted, text with a NUL byte is rejected, and number strings are checked to be plain numbers before interpolation.
 
 ## Server data with <norsa:data>
 
@@ -681,7 +681,7 @@ With mail configured, the auth module can mail a reset link. Two extra endpoints
 - POST — /_norsa/auth/forgot — username → mails a reset link
 - POST — /_norsa/auth/reset — token + password → new password
 
-The answer to `forgot` is always the same, so it never reveals whether an account exists. Only a SHA-256 hash of the one-hour token is stored (`norsa_resets`), and it is deleted as soon as the password changes. The link points at `/auth?mode=reset&token=…`; set `SITE_URL` in `.env` so the link uses your public address instead of the request's Host.
+The answer to `forgot` is always the same, so it never reveals whether an account exists. Only a SHA-256 hash of the one-hour token is stored (`norsa_resets`), and it is deleted as soon as the password changes. The link points at `/auth?mode=reset&token=…`; set `SITE_URL` in `.env` to your public origin (for example `https://example.com`). Without `SITE_URL`, links are made only for a loopback Host such as `localhost`.
 
 ## Email verification
 
@@ -693,7 +693,7 @@ New accounts start unverified (`norsa_users.verified = 0`) and a confirmation li
 {/if}
 ```
 
-The link is `GET /_norsa/auth/verify?token=…` (valid for an hour, single use, stored as a SHA-256 hash in `norsa_verifications`). Resend it with `POST /_norsa/auth/verify-email` (`username` field) - it always answers the same way, so it never reveals whether an account exists. Set `SITE_URL` so links use your public address.
+The link is `GET /_norsa/auth/verify?token=…` (valid for an hour, single use, stored as a SHA-256 hash in `norsa_verifications`). Resend it with `POST /_norsa/auth/verify-email` (`username` field) - it always answers the same way, so it never reveals whether an account exists. Set `SITE_URL` so links use your public address; without it, links work only on a loopback Host such as `localhost`.
 
 ## CSRF protection
 
@@ -725,7 +725,7 @@ One binary scaffolds, runs, builds, and ships a Norsa app. Every command works f
 - ns init db — Configure PostgreSQL or SQLite in .env .
 - ns init data — Write the sample todo page at /data , and allow its browser queries in .env .
 - ns init auth — Add session auth with login, register, and logout routes.
-- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:8080 .
+- ns dev — Start the development server with hot reload and the [development toolbar](/docs/devtools) . Defaults to 127.0.0.1:6677 .
 - ns build — Build the production bundle into dist/ .
 - ns build --binary — Emit a standalone server binary that runs without Zig installed.
 - ns build --static — Write a self-contained static site to dist-static/ for any static host.
@@ -750,7 +750,7 @@ ns dev
 
 ```
 ns build --binary
-./my-app --port 8080   # named after APP_NAME (norsa-server when unset)
+./my-app --port 6677   # named after APP_NAME (norsa-server when unset)
 ```
 
 ### Build a static site
@@ -787,7 +787,7 @@ ns db:studio
 
 - Flag — Commands — Description
 
-- --port <port> — dev, serve — Port to listen on. Defaults to 8080 .
+- --port <port> — dev, serve — Port to listen on. Defaults to 6677 .
 - --host <host> — dev, serve — Host to bind. Defaults to 127.0.0.1 .
 - --binary — build — Emit a standalone executable instead of only the bundle.
 - --static — build, serve — Build to, or serve from, dist-static/ .
@@ -856,7 +856,7 @@ Norsa builds a static bundle plus a small server that can resolve dynamic routes
 ```
 ns build
 ns build --no-minify
-ns serve --port 8080
+ns serve --port 6677
 ```
 
 `dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
@@ -876,8 +876,8 @@ The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: 
 
 ```
 ns build --binary
-./my-app --port 8080
-HOST=0.0.0.0 PORT=8080 ./my-app
+./my-app --port 6677
+HOST=0.0.0.0 PORT=6677 ./my-app
 ```
 
 The server is named after the project's `APP_NAME` (written by `ns init`; `norsa-server` when unset), so the same name follows `ns build --binary` and `ns build --vercel`.
@@ -897,7 +897,7 @@ No npm, Python, or runtime packages. Copy `dist/`, the binary, and your `db/` fo
 The standalone server reads the project's `.env`, the same way `ns dev` and `ns serve` do. An exported environment variable wins over the file. Run the binary from the project root so it finds `.env`, `dist/`, the SQLite `db/` folder, and the dynamic route sources.
 
 ```
-PORT=8080
+PORT=6677
 HOST=0.0.0.0
 DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
@@ -974,8 +974,8 @@ FROM scratch
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/norsa-server /app/norsa-server
 WORKDIR /app
-ENV HOST=0.0.0.0 PORT=8080
-EXPOSE 8080
+ENV HOST=0.0.0.0 PORT=6677
+EXPOSE 6677
 ENTRYPOINT ["/app/norsa-server"]
 ```
 
@@ -1032,13 +1032,36 @@ src/pages/+admin/<table>/[slug]/page.nsn
                                       edit one row, or create with /new
 ```
 
-The `+admin` folder needs a signed-in session, so run `ns init auth` too (or put the pages behind your own guard).
+The `+admin` folder needs a signed-in session, so run `ns init auth` too. The generated admin pages also check the `admin` or `admin.*` permission (or `*`), so create an admin role and grant it to your account:
+
+```
+ns role add admin admin.*
+ns role grant your-username admin
+```
+
+A signed-in user without that permission sees an "Admin permission required" message. The SQL statements that appear only in `+admin` pages are also refused by `POST /_norsa/query` with 403, so hiding the page is not the only barrier.
+
+## Auth management
+
+Because `ns init admin` skips `norsa_*` tables, it writes dedicated pages for the auth tables under `src/pages/+admin/auth/`. The folder is separate so a project table named `users` or `roles` keeps its own CRUD pages.
+
+```
+src/pages/+admin/auth/users/          list, edit name/username/verified, roles, delete, revoke sessions
+src/pages/+admin/auth/roles/          list, create/edit, add/remove permissions, delete
+src/pages/+admin/auth/sessions/       active sessions per user, revoke all for a user
+src/pages/+admin/auth/audit/          read-only search and paging over security events
+```
+
+- Password hashes and session tokens are never selected or shown. New accounts sign up at `/auth`.
+- The audit log page is read-only: the trail is append-only.
+- All `+admin` pages require `admin` or `admin.*`; edit the files freely if you want another permission name.
 
 ## Nothing is magic
 - The pages are ordinary `.nsn` files: edit them, rename them, or delete the ones you do not want.
 - Writes go through `query(sql, params)` with the SQL written literally in the page, so the statement allowlist accepts it and values travel as parameters.
 - Re-running `ns init admin` overwrites the generated pages - customize after generating, or regenerate into a clean tree.
 - Generated forms are generic: business rules (approvals, stock, permissions) still belong in your own code.
+- The generated admin shell includes a dark mode toggle and a mobile hamburger menu for navigation; edit or remove either in the generated files.
 
 [← Testing](/docs/testing) [Production →](/docs/production)
 
@@ -1118,7 +1141,7 @@ Fields are looked up in the bound parameters (body, query, slug, user, header) a
 ```
 curl -s -X POST -b 'norsa_csrf=TOKEN' -H 'X-CSRF-Token: TOKEN' \
      -H 'Content-Type: application/json' \
-     -d '{"title": "from curl"}' http://127.0.0.1:8080/api/notes
+     -d '{"title": "from curl"}' http://127.0.0.1:6677/api/notes
 ```
 
 ## Versioning and protection
@@ -1319,7 +1342,7 @@ Without `--to` it sends to `admin@localhost`. The message is plain text with a p
 <button onclick={subscribe}>Subscribe</button>
 ```
 
-`mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address.
+`mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address. The endpoint works without a signed-in session, so it is limited to 5 requests per client per minute.
 
 ## Read mail (IMAP)
 
@@ -1380,9 +1403,10 @@ Locally delivered mail often lands in Junk: SPF, DKIM, and DMARC have nothing to
 
 ```
 # .env (all optional)
-STORAGE_PATH=storage/uploads   # where files are written
-STORAGE_MAX_BYTES=8388608      # 8 MiB per file
-STORAGE_MAX_DIMENSION=8000    # largest image edge in pixels
+STORAGE_PATH=storage/uploads          # where files are written
+STORAGE_MAX_BYTES=8388608             # 8 MiB per file
+STORAGE_MAX_TOTAL_BYTES=268435456     # 256 MiB for local uploads
+STORAGE_MAX_DIMENSION=8000            # largest image edge in pixels
 ```
 
 ## Upload from a page
@@ -1405,7 +1429,7 @@ STORAGE_MAX_DIMENSION=8000    # largest image edge in pixels
 <img src={avatarUrl} alt="" />
 ```
 
-`upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use.
+`upload(file, fields?)` posts `multipart/form-data` to `POST /_norsa/upload` (same-origin and CSRF checked, like `query()` and `mail()`) and returns `{ key, url, size, type }`. Extra `fields` travel with the file for future server-side use. The endpoint is limited to 5 uploads per client per minute.
 
 ## Image metadata
 
@@ -1434,7 +1458,7 @@ shrinkImage(file, 1024).then((small) => {
 - application/pdf — Stored and served inline.
 - SVG and everything else — Refused with 415 : SVG can carry script, so it is never served inline.
 
-The type comes from the file's leading bytes, never from the client's filename or `content-type`, and the stored name is random with an extension chosen from the sniffed type. Files larger than `STORAGE_MAX_BYTES` are refused with `413`.
+The type comes from the file's leading bytes, never from the client's filename or `content-type`, and the stored name is random with an extension chosen from the sniffed type. Files larger than `STORAGE_MAX_BYTES` are refused with `413`. With local storage, the files under `STORAGE_PATH` are counted against `STORAGE_MAX_TOTAL_BYTES` (256 MiB by default), and an upload that would pass it is refused with `507`.
 
 ## Where the files live
 

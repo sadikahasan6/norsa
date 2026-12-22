@@ -55,7 +55,7 @@ Without `--to` it sends to `admin@localhost`. The message is plain text with a p
 <button onclick={subscribe}>Subscribe</button>
 ```
 
-`mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address.
+`mail(to, subject, body, html?)` runs from a page script and posts to `/_norsa/mail`, which the server answers with the same CSRF check as form actions. Like `query()`, only calls written in the project's sources are accepted: the server scans `src/` for `mail(...)` calls, literal arguments must match exactly, and non-literals match anything. The recipient must be a string literal, so the browser can never pick an arbitrary address. The endpoint works without a signed-in session, so it is limited to 5 requests per client per minute.
 
 ## Read mail (IMAP)
 

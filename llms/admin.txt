@@ -19,12 +19,35 @@ src/pages/+admin/<table>/[slug]/page.nsn
                                       edit one row, or create with /new
 ```
 
-The `+admin` folder needs a signed-in session, so run `ns init auth` too (or put the pages behind your own guard).
+The `+admin` folder needs a signed-in session, so run `ns init auth` too. The generated admin pages also check the `admin` or `admin.*` permission (or `*`), so create an admin role and grant it to your account:
+
+```
+ns role add admin admin.*
+ns role grant your-username admin
+```
+
+A signed-in user without that permission sees an "Admin permission required" message. The SQL statements that appear only in `+admin` pages are also refused by `POST /_norsa/query` with 403, so hiding the page is not the only barrier.
+
+## Auth management
+
+Because `ns init admin` skips `norsa_*` tables, it writes dedicated pages for the auth tables under `src/pages/+admin/auth/`. The folder is separate so a project table named `users` or `roles` keeps its own CRUD pages.
+
+```
+src/pages/+admin/auth/users/          list, edit name/username/verified, roles, delete, revoke sessions
+src/pages/+admin/auth/roles/          list, create/edit, add/remove permissions, delete
+src/pages/+admin/auth/sessions/       active sessions per user, revoke all for a user
+src/pages/+admin/auth/audit/          read-only search and paging over security events
+```
+
+- Password hashes and session tokens are never selected or shown. New accounts sign up at `/auth`.
+- The audit log page is read-only: the trail is append-only.
+- All `+admin` pages require `admin` or `admin.*`; edit the files freely if you want another permission name.
 
 ## Nothing is magic
 - The pages are ordinary `.nsn` files: edit them, rename them, or delete the ones you do not want.
 - Writes go through `query(sql, params)` with the SQL written literally in the page, so the statement allowlist accepts it and values travel as parameters.
 - Re-running `ns init admin` overwrites the generated pages - customize after generating, or regenerate into a clean tree.
 - Generated forms are generic: business rules (approvals, stock, permissions) still belong in your own code.
+- The generated admin shell includes a dark mode toggle and a mobile hamburger menu for navigation; edit or remove either in the generated files.
 
 [← Testing](/docs/testing) [Production →](/docs/production)

@@ -16,7 +16,7 @@ Norsa turns a folder of `.nsn` files into a fast, self-contained web app. This g
 
 [07 · Dev toolbar The ns dev taskbar: requests, timers, every route, components, database state, and logs. Inspect as you build →](/docs/devtools)
 
-[08 · Components Browse all 56 norsa-components with previews and API references. Browse components →](/components)
+[08 · Components Browse all 59 norsa-components with previews and API references. Browse components →](/components)
 
 ## The whole loop
 
@@ -25,7 +25,7 @@ mkdir my-app && cd my-app
 ns init
 ns dev
 ns build --binary
-./norsa-server --port 8080
+./norsa-server --port 6677
 ```
 
 Development re-renders pages as you save. Production precompiles what it can, then serves static routes from memory and resolves dynamic ones in the same binary. Either way, the source tree stays the source of truth — no generated framework code to commit.

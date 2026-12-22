@@ -7,7 +7,7 @@ Norsa builds a static bundle plus a small server that can resolve dynamic routes
 ```
 ns build
 ns build --no-minify
-ns serve --port 8080
+ns serve --port 6677
 ```
 
 `dist/` contains pre-rendered HTML, the compiled stylesheet, copied assets, and a filled `404.html`. Routes that need request-time data — dynamic slugs, protected pages, form actions, and queries — are resolved by the server.
@@ -27,8 +27,8 @@ The mapping is written to `dist/_norsa-mangle.json`. Rewrites are conservative: 
 
 ```
 ns build --binary
-./my-app --port 8080
-HOST=0.0.0.0 PORT=8080 ./my-app
+./my-app --port 6677
+HOST=0.0.0.0 PORT=6677 ./my-app
 ```
 
 The server is named after the project's `APP_NAME` (written by `ns init`; `norsa-server` when unset), so the same name follows `ns build --binary` and `ns build --vercel`.
@@ -48,7 +48,7 @@ No npm, Python, or runtime packages. Copy `dist/`, the binary, and your `db/` fo
 The standalone server reads the project's `.env`, the same way `ns dev` and `ns serve` do. An exported environment variable wins over the file. Run the binary from the project root so it finds `.env`, `dist/`, the SQLite `db/` folder, and the dynamic route sources.
 
 ```
-PORT=8080
+PORT=6677
 HOST=0.0.0.0
 DB_ENGINE=sqlite
 DB_DATABASE=db/app.db
@@ -125,8 +125,8 @@ FROM scratch
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/norsa-server /app/norsa-server
 WORKDIR /app
-ENV HOST=0.0.0.0 PORT=8080
-EXPOSE 8080
+ENV HOST=0.0.0.0 PORT=6677
+EXPOSE 6677
 ENTRYPOINT ["/app/norsa-server"]
 ```
 
